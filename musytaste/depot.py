@@ -34,7 +34,10 @@ def expliquer_erreur(erreur: Exception) -> str:
     if "401" in texte or "Invalid API key" in texte or "JWT" in texte or "Unauthorized" in texte:
         return "Clé refusée : vérifiez supabase.cle_secrete (clé secret ou service_role, pas la clé publique)."
     if "permission denied" in texte or "42501" in texte:
-        return "Accès refusé : la clé utilisée est probablement la clé publique (anon / publishable)."
+        return (
+            "Accès refusé. Soit la clé est la clé publique (anon / publishable) au lieu de la clé secrète, "
+            "soit les droits manquent : relancez supabase/schema.sql en entier dans le SQL Editor."
+        )
     if "getaddrinfo" in texte or "ConnectError" in texte or "Name or service not known" in texte or "timed out" in texte.lower():
         return "Serveur injoignable : adresse erronée, projet en pause (relancez-le dans Supabase) ou réseau coupé."
     return f"Erreur inattendue : {texte[:200]}"

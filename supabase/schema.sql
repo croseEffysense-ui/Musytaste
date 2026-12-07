@@ -48,3 +48,10 @@ $$;
 
 -- Les fonctions sont appelables par tout le monde par défaut : on réserve celle-ci à l'app.
 revoke execute on function ajouter_carte(uuid, text, int) from public, anon, authenticated;
+
+-- Droits explicites pour l'app (rôle service_role, utilisé avec la clé secrète).
+-- Certains projets Supabase ne donnent plus ces droits automatiquement sur les nouvelles tables.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on joueurs, collection, boosters to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant execute on function ajouter_carte(uuid, text, int) to service_role;

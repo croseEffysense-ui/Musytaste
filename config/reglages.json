@@ -9,6 +9,19 @@
     "cout_fabrication": { "commune": 40, "peu_commune": 100, "rare": 400, "epique": 1600, "legendaire": 6400 }
   },
 
+  "categories": {
+    "morceau": { "label": "Morceau", "raretes": ["commune", "peu_commune"] },
+    "artiste": { "label": "Artiste", "raretes": ["peu_commune", "rare"] },
+    "album": { "label": "Album", "raretes": ["peu_commune", "rare"] },
+    "genre": { "label": "Genre", "raretes": ["peu_commune"] },
+    "label": { "label": "Label", "raretes": ["rare"] },
+    "producteur": { "label": "Producteur", "raretes": ["rare"] },
+    "salle": { "label": "Salle de concert", "raretes": ["rare", "epique"] },
+    "festival": { "label": "Festival", "raretes": ["epique"] },
+    "moment": { "label": "Moment historique", "raretes": ["epique", "legendaire"] },
+    "objet": { "label": "Objet culte", "raretes": ["epique", "legendaire"] }
+  },
+
   "boosters": {
     "quotidien": {
       "cartes": 6,

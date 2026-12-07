@@ -32,7 +32,7 @@ Tout ce qui est poussé est visible par tous : jamais de secret, de vraie donné
 - [ ] Vérifier que les deux liens s'ouvrent bien depuis un téléphone et une tablette.
 
 Limites à connaître :
-- Le stockage de fichiers de l'app est effacé à chaque redémarrage : la progression des joueurs devra vivre dans une base de données externe (à choisir plus tard ; pour le prototype, profils de test en mémoire).
+- Le stockage de fichiers de l'app est effacé à chaque redémarrage : la progression des joueurs vit dans Supabase (section 7). Sans Supabase configuré, l'app garde les données en mémoire et les perd au redémarrage.
 - L'app se met en veille après une période sans visite ; la première ouverture prend alors quelques secondes.
 - Streamlit sert au prototype. L'app Android (lecture du morceau en cours) sera un projet séparé qui réutilisera la logique de jeu.
 
@@ -61,3 +61,22 @@ Limites actuelles : la liaison n'est gardée que dans la session du navigateur (
 ## 6. Données et droits
 - [ ] Aucun export d'écoute réel dans le dépôt.
 - [ ] Aucune image prise sur le web dans le dépôt : visuels générés par l'app (initiales, couleur du genre, motif).
+
+## 7. Base de données Supabase
+- [ ] Créer un compte sur https://supabase.com (connexion avec GitHub possible), puis **New project** : région Europe (Paris ou Francfort), mot de passe de base généré et rangé dans un gestionnaire de mots de passe.
+- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`.
+- [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
+  - la **Project URL** (`https://xxxx.supabase.co`) ;
+  - la clé **secret** (`sb_secret_…`) ou, sur un ancien projet, la clé **service_role**.
+- [ ] Les coller dans `.streamlit/secrets.toml` et dans les secrets de chaque app Streamlit :
+  ```toml
+  [supabase]
+  url = "https://xxxx.supabase.co"
+  cle_secrete = "sb_secret_…"
+  ```
+- [ ] Vérifier : le bandeau « Base de données non configurée » disparaît ; après connexion Spotify et ouverture du booster, une ligne apparaît dans `joueurs`, `boosters` et `collection`.
+
+Sécurité :
+- La clé secrète donne tous les droits sur la base : uniquement dans les secrets, jamais dans le code, une capture d'écran ou un message.
+- Les tables ont la sécurité par ligne (RLS) activée sans règle : la clé publique (anon / publishable) ne peut rien lire. Ne pas ajouter de règle sans en parler.
+- Le projet gratuit se met en pause après une semaine sans activité : le relancer d'un clic depuis le tableau de bord Supabase.

@@ -136,6 +136,7 @@ Parts identiques pour les deux boosters. La part Écoute ami reste toujours sup�
 | Au moins 1 épique | ~32 % | ~8,5 % |
 | Au moins 1 légendaire | ~6 % (environ 1 tous les 17 jours) | ~1,5 % |
 
+- **Nouveau jour** : le booster quotidien redevient disponible à minuit, heure de Paris (fuseau réglable dans `config/reglages.json`).
 - **Filet de sécurité** : après 25 boosters quotidiens sans légendaire, le suivant en contient une.
 - **Booster d'écoute** : 1 toutes les 60 min d'écoute valide, 4 par jour à plein rendement, puis 1 toutes les 120 min jusqu'à 6 par jour.
 - **Réserve** : 2 boosters d'écoute non réclamés au maximum ; il faut ouvrir l'app pour les réclamer.

@@ -1,3 +1,5 @@
+import uuid
+
 from streamlit.testing.v1 import AppTest
 
 
@@ -8,6 +10,23 @@ def test_l_app_affiche_six_cartes_apres_ouverture():
     assert not app.exception
     cartes = [m for m in app.markdown if "border-radius:14px" in m.value]
     assert len(cartes) == 6
+
+
+def test_joueur_connecte_un_seul_booster_par_jour():
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    assert any(b.label == "Ouvrir mon booster du jour" for b in app.button)
+    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
+    assert not app.exception
+    assert not any(b.label == "Ouvrir mon booster du jour" for b in app.button)
+    assert any("cartes différentes" in m.value and "**0**" not in m.value for m in app.markdown)
+
+    # Nouvelle visite le même jour : plus de bouton, message « déjà ouvert ».
+    retour = AppTest.from_file("../app.py")
+    retour.session_state["joueur_id"] = app.session_state["joueur_id"]
+    retour.run()
+    assert any("déjà ouvert" in i.value for i in retour.info)
 
 
 def test_onglet_spotify_sans_configuration():

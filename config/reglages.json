@@ -9,6 +9,11 @@
     "cout_fabrication": { "commune": 40, "peu_commune": 100, "rare": 400, "epique": 1600, "legendaire": 6400 }
   },
 
+  "temps": {
+    "fuseau_horaire": "Europe/Paris",
+    "nouveau_jour": "minuit, heure du fuseau"
+  },
+
   "categories": {
     "morceau": { "label": "Morceau", "raretes": ["commune", "peu_commune"] },
     "artiste": { "label": "Artiste", "raretes": ["peu_commune", "rare"] },

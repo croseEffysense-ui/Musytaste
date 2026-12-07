@@ -1,19 +1,23 @@
-"""Démo Musytaste : ouvrir un booster quotidien."""
+"""Démo Musytaste : booster quotidien, collection et compte Spotify."""
 
 import html
 import random
+from datetime import datetime, timezone
 
 import streamlit as st
 
 from musytaste import spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import catalogue_demo
+from musytaste.depot import DepotMemoire, DepotSupabase
+from musytaste.jeu import BoosterDejaOuvert, booster_quotidien_disponible, ouvrir_booster_quotidien
 from musytaste.reglages import charger
 
 st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout="centered")
 
 REGLAGES = charger()
 CATALOGUE = catalogue_demo(REGLAGES)
+CARTES_PAR_ID = {carte.id: carte for carte in CATALOGUE}
 
 COULEURS = {
     "commune": "#8a8f98",
@@ -43,6 +47,40 @@ def carte_html(carte) -> str:
         f'<div style="font-size:0.75rem;font-weight:700;color:{couleur};text-transform:uppercase;'
         f'margin-top:8px">{LIBELLES[carte.rarete]}</div></div>'
     )
+
+
+def secrets_section(nom: str) -> dict:
+    try:
+        return dict(st.secrets.get(nom, {}))
+    except FileNotFoundError:
+        return {}
+
+
+def mode_apercu() -> bool:
+    try:
+        return str(st.secrets.get("MODE_APERCU", "false")).lower() == "true"
+    except FileNotFoundError:
+        return False
+
+
+@st.cache_resource
+def depot():
+    """Supabase si configuré, sinon stockage en mémoire (perdu au redémarrage de l'app)."""
+    conf = secrets_section("supabase")
+    url, cle = str(conf.get("url", "")).strip(), str(conf.get("cle_secrete", "")).strip()
+    if url and cle:
+        return DepotSupabase.depuis_config(url, cle)
+    return DepotMemoire()
+
+
+def afficher_cartes(cartes, exemplaires: dict | None = None) -> None:
+    for debut in range(0, len(cartes), 3):
+        colonnes = st.columns(3)
+        for colonne, carte in zip(colonnes, cartes[debut:debut + 3]):
+            with colonne:
+                st.markdown(carte_html(carte), unsafe_allow_html=True)
+                if exemplaires and exemplaires.get(carte.id, 1) > 1:
+                    st.caption(f"× {exemplaires[carte.id]}")
 
 
 @st.cache_resource
@@ -76,7 +114,10 @@ def traiter_retour_spotify(conf: dict) -> None:
             try:
                 jetons = spotify.echanger_code(conf["client_id"], conf["redirect_uri"], params["code"], verificateur)
                 st.session_state["spotify_jeton"] = jetons["access_token"]
-                st.session_state["spotify_profil"] = spotify.profil(jetons["access_token"])
+                profil = spotify.profil(jetons["access_token"])
+                st.session_state["spotify_profil"] = profil
+                # La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur).
+                st.session_state["joueur_id"] = depot().joueur_par_spotify(profil["id"], profil.get("display_name"))
             except spotify.ErreurSpotify as erreur:
                 st.session_state["spotify_erreur"] = str(erreur)
     else:
@@ -115,7 +156,7 @@ def onglet_spotify() -> None:
         for e in ecoutes:
             st.write(f"- **{e['titre']}** — {e['artistes']}")
     if st.button("Délier"):
-        for cle in ("spotify_jeton", "spotify_profil"):
+        for cle in ("spotify_jeton", "spotify_profil", "joueur_id", "booster"):
             st.session_state.pop(cle, None)
         st.rerun()
 
@@ -124,22 +165,59 @@ conf_spotify = config_spotify()
 if conf_spotify:
     traiter_retour_spotify(conf_spotify)
 
-onglet_booster, onglet_compte = st.tabs(["🎴 Booster", "🎧 Spotify"])
-
-with onglet_booster:
+def onglet_booster() -> None:
     st.title("Booster quotidien")
-    st.caption("Démo : catalogue fictif, taux de tirage lus dans config/reglages.json.")
+    joueur_id = st.session_state.get("joueur_id")
 
-    if st.button("Ouvrir un booster", type="primary"):
-        st.session_state["booster"] = tirer_booster("quotidien", CATALOGUE, REGLAGES, random.Random())
+    if joueur_id is None:
+        st.caption("Mode démo : reliez votre compte dans l'onglet Spotify pour garder vos cartes.")
+        if st.button("Ouvrir un booster", type="primary"):
+            st.session_state["booster"] = tirer_booster("quotidien", CATALOGUE, REGLAGES, random.Random())
+    else:
+        maintenant = datetime.now(timezone.utc)
+        ignorer = mode_apercu() and st.checkbox("Outil de test : ignorer la limite d'un booster par jour")
+        disponible = booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
+        if disponible or ignorer:
+            if st.button("Ouvrir mon booster du jour", type="primary"):
+                try:
+                    st.session_state["booster"] = ouvrir_booster_quotidien(
+                        depot(), joueur_id, CATALOGUE, REGLAGES, random.Random(), maintenant, ignorer_limite=ignorer
+                    )
+                    st.rerun()  # réaffiche la page : le bouton disparaît, la collection est à jour
+                except BoosterDejaOuvert:
+                    st.warning("Booster déjà ouvert aujourd'hui.")
+        elif "booster" not in st.session_state:
+            st.info("Booster du jour déjà ouvert. Revenez demain, après minuit (heure de Paris) !")
 
-    booster = st.session_state.get("booster")
-    if booster:
-        for debut in range(0, len(booster), 3):
-            colonnes = st.columns(3)
-            for colonne, carte in zip(colonnes, booster[debut:debut + 3]):
-                with colonne:
-                    st.markdown(carte_html(carte), unsafe_allow_html=True)
+    if booster := st.session_state.get("booster"):
+        afficher_cartes(booster)
 
-with onglet_compte:
+
+def onglet_collection() -> None:
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id is None:
+        st.info("Reliez votre compte dans l'onglet Spotify pour voir votre collection.")
+        return
+    possedees = depot().collection(joueur_id)
+    ordre = REGLAGES["raretes"]["ordre"]
+    cartes = sorted(
+        (CARTES_PAR_ID[i] for i in possedees if i in CARTES_PAR_ID),
+        key=lambda c: (-ordre.index(c.rarete), c.categorie_label, c.nom),
+    )
+    st.write(f"**{len(cartes)}** cartes différentes sur {len(CATALOGUE)}.")
+    afficher_cartes(cartes, possedees)
+
+
+if isinstance(depot(), DepotMemoire):
+    st.caption("⚠️ Base de données non configurée : les cartes sont perdues au redémarrage de l'app.")
+
+tab_booster, tab_collection, tab_compte = st.tabs(["🎴 Booster", "📚 Collection", "🎧 Spotify"])
+
+with tab_booster:
+    onglet_booster()
+
+with tab_collection:
+    onglet_collection()
+
+with tab_compte:
     onglet_spotify()

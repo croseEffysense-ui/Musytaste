@@ -1,2 +1,4 @@
 streamlit>=1.40
 requests>=2.31
+supabase>=2.10
+tzdata>=2024.1

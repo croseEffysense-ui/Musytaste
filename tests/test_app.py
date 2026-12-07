@@ -24,6 +24,13 @@ def test_onglet_spotify_configure_propose_la_connexion():
     assert any("Reliez votre compte" in m.value for m in app.markdown)
 
 
+def test_adresse_de_retour_affichee_sans_espaces():
+    app = AppTest.from_file("../app.py")
+    app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": " http://127.0.0.1:8501 \n"}
+    app.run()
+    assert [c.value for c in app.code] == ["http://127.0.0.1:8501"]
+
+
 def test_retour_spotify_avec_demande_inconnue():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}

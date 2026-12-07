@@ -56,8 +56,10 @@ def config_spotify() -> dict | None:
         conf = st.secrets.get("spotify", {})
     except FileNotFoundError:
         return None
-    if conf.get("client_id") and conf.get("redirect_uri"):
-        return {"client_id": conf["client_id"], "redirect_uri": conf["redirect_uri"]}
+    client_id = str(conf.get("client_id", "")).strip()
+    redirect_uri = str(conf.get("redirect_uri", "")).strip()  # un espace en trop suffit à faire échouer Spotify
+    if client_id and redirect_uri:
+        return {"client_id": client_id, "redirect_uri": redirect_uri}
     return None
 
 
@@ -98,6 +100,8 @@ def onglet_spotify() -> None:
         state, verificateur = demandes_spotify().creer()
         url = spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
         st.link_button("Relier mon compte Spotify", url, type="primary")
+        st.caption("Adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
+        st.code(conf["redirect_uri"], language=None)
         return
 
     st.success(f"Compte relié : {profil.get('display_name') or profil['id']}")

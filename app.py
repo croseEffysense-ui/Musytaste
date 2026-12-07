@@ -5,6 +5,7 @@ import random
 
 import streamlit as st
 
+from musytaste import spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import catalogue_demo
 from musytaste.reglages import charger
@@ -44,16 +45,97 @@ def carte_html(carte) -> str:
     )
 
 
-st.title("🎴 Booster quotidien")
-st.caption("Démo : catalogue fictif, taux de tirage lus dans config/reglages.json.")
+@st.cache_resource
+def demandes_spotify() -> spotify.DemandesEnAttente:
+    """Partagé entre les sessions : le retour depuis Spotify ouvre une nouvelle session."""
+    return spotify.DemandesEnAttente()
 
-if st.button("Ouvrir un booster", type="primary"):
-    st.session_state["booster"] = tirer_booster("quotidien", CATALOGUE, REGLAGES, random.Random())
 
-booster = st.session_state.get("booster")
-if booster:
-    for debut in range(0, len(booster), 3):
-        colonnes = st.columns(3)
-        for colonne, carte in zip(colonnes, booster[debut:debut + 3]):
-            with colonne:
-                st.markdown(carte_html(carte), unsafe_allow_html=True)
+def config_spotify() -> dict | None:
+    try:
+        conf = st.secrets.get("spotify", {})
+    except FileNotFoundError:
+        return None
+    if conf.get("client_id") and conf.get("redirect_uri"):
+        return {"client_id": conf["client_id"], "redirect_uri": conf["redirect_uri"]}
+    return None
+
+
+def traiter_retour_spotify(conf: dict) -> None:
+    """Au retour de Spotify, l'adresse contient ?code=...&state=... (ou ?error=...)."""
+    params = st.query_params
+    if "error" in params:
+        st.session_state["spotify_erreur"] = "Connexion Spotify annulée."
+    elif "code" in params and "state" in params:
+        verificateur = demandes_spotify().consommer(params["state"])
+        if verificateur is None:
+            st.session_state["spotify_erreur"] = "Demande de connexion expirée : recommencez."
+        else:
+            try:
+                jetons = spotify.echanger_code(conf["client_id"], conf["redirect_uri"], params["code"], verificateur)
+                st.session_state["spotify_jeton"] = jetons["access_token"]
+                st.session_state["spotify_profil"] = spotify.profil(jetons["access_token"])
+            except spotify.ErreurSpotify as erreur:
+                st.session_state["spotify_erreur"] = str(erreur)
+    else:
+        return
+    st.query_params.clear()  # un code ne sert qu'une fois
+
+
+def onglet_spotify() -> None:
+    conf = config_spotify()
+    if conf is None:
+        st.info("Spotify n'est pas configuré : ajoutez client_id et redirect_uri dans les secrets (voir docs/SETUP.md).")
+        return
+
+    if erreur := st.session_state.pop("spotify_erreur", None):
+        st.error(erreur)
+
+    profil = st.session_state.get("spotify_profil")
+    if profil is None:
+        st.write("Reliez votre compte pour que le jeu suive ce que vous écoutez.")
+        st.caption("Prototype : seuls les 5 testeurs déclarés dans l'app Spotify peuvent se connecter.")
+        state, verificateur = demandes_spotify().creer()
+        url = spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
+        st.link_button("Relier mon compte Spotify", url, type="primary")
+        return
+
+    st.success(f"Compte relié : {profil.get('display_name') or profil['id']}")
+    try:
+        ecoutes = spotify.ecoutes_recentes(st.session_state["spotify_jeton"])
+    except spotify.ErreurSpotify as erreur:
+        st.error(str(erreur))
+        ecoutes = []
+    if ecoutes:
+        st.write("Vos dernières écoutes :")
+        for e in ecoutes:
+            st.write(f"- **{e['titre']}** — {e['artistes']}")
+    if st.button("Délier"):
+        for cle in ("spotify_jeton", "spotify_profil"):
+            st.session_state.pop(cle, None)
+        st.rerun()
+
+
+conf_spotify = config_spotify()
+if conf_spotify:
+    traiter_retour_spotify(conf_spotify)
+
+onglet_booster, onglet_compte = st.tabs(["🎴 Booster", "🎧 Spotify"])
+
+with onglet_booster:
+    st.title("Booster quotidien")
+    st.caption("Démo : catalogue fictif, taux de tirage lus dans config/reglages.json.")
+
+    if st.button("Ouvrir un booster", type="primary"):
+        st.session_state["booster"] = tirer_booster("quotidien", CATALOGUE, REGLAGES, random.Random())
+
+    booster = st.session_state.get("booster")
+    if booster:
+        for debut in range(0, len(booster), 3):
+            colonnes = st.columns(3)
+            for colonne, carte in zip(colonnes, booster[debut:debut + 3]):
+                with colonne:
+                    st.markdown(carte_html(carte), unsafe_allow_html=True)
+
+with onglet_compte:
+    onglet_spotify()

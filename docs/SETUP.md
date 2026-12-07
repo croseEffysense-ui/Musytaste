@@ -44,10 +44,19 @@ Limites à connaître :
 - [ ] Ajouter un contrôle GitHub Actions qui lance `pytest` (tests, simulations, cohérence de `config/reglages.json`) à chaque demande de fusion.
 
 ## 5. Spotify (prototype, 5 personnes maximum)
-- [ ] Créer une app dans l'espace développeur Spotify avec un compte Premium.
-- [ ] Déclarer l'adresse de l'app Streamlit principale comme adresse de retour.
-- [ ] Ajouter les 5 testeurs autorisés.
-- [ ] Mettre l'identifiant client dans `secrets.toml` et dans les secrets Streamlit, jamais dans le code.
+- [ ] Sur https://developer.spotify.com/dashboard (compte Premium) : Create app, cocher **Web API**.
+- [ ] Redirect URIs : l'adresse de l'app Streamlit principale (`https://….streamlit.app`) et, pour le PC, `http://127.0.0.1:8501` (Spotify refuse le mot `localhost`).
+- [ ] User Management : ajouter les testeurs (5 maximum, propriétaire compris).
+- [ ] Copier le **Client ID** (pas besoin du Client Secret : connexion PKCE) dans `.streamlit/secrets.toml` et dans les secrets de l'app Streamlit :
+  ```toml
+  [spotify]
+  client_id = "…"
+  redirect_uri = "http://127.0.0.1:8501"   # sur Streamlit Cloud : l'adresse https de l'app
+  ```
+- [ ] Tester : onglet « Spotify » → « Relier mon compte Spotify ». Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
+- En local, ouvrir l'app par `http://127.0.0.1:8501` (et non `localhost`), sinon l'adresse de retour ne correspond pas.
+
+Limites actuelles : la liaison n'est gardée que dans la session du navigateur (pas encore de base de données), et l'interdiction de lier un compte Spotify à deux joueurs est codée mais pas encore branchée (pas encore de comptes joueurs).
 
 ## 6. Données et droits
 - [ ] Aucun export d'écoute réel dans le dépôt.

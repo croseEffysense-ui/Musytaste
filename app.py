@@ -3,13 +3,14 @@
 import html
 import random
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
 from musytaste import spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import catalogue_demo
-from musytaste.depot import DepotMemoire, DepotSupabase
+from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
 from musytaste.jeu import BoosterDejaOuvert, booster_quotidien_disponible, ouvrir_booster_quotidien
 from musytaste.reglages import charger
 
@@ -63,14 +64,50 @@ def mode_apercu() -> bool:
         return False
 
 
-@st.cache_resource
+def config_supabase() -> tuple[str, str]:
+    conf = secrets_section("supabase")
+    return str(conf.get("url", "")).strip(), str(conf.get("cle_secrete", "")).strip()
+
+
 def depot():
     """Supabase si configuré, sinon stockage en mémoire (perdu au redémarrage de l'app)."""
-    conf = secrets_section("supabase")
-    url, cle = str(conf.get("url", "")).strip(), str(conf.get("cle_secrete", "")).strip()
+    return depot_pour(*config_supabase())
+
+
+@st.cache_resource(show_spinner=False)
+def depot_pour(url: str, cle: str):
     if url and cle:
-        return DepotSupabase.depuis_config(url, cle)
+        try:
+            return DepotSupabase.depuis_config(url, cle)
+        except Exception as erreur:  # noqa: BLE001 — affiché dans l'indicateur d'état
+            return DepotIndisponible(erreur=erreur)
     return DepotMemoire()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def etat_base(_depot, cle_cache: str) -> EtatBase:
+    """Vérifié au plus une fois par minute par configuration, pour ne pas interroger la base à chaque clic."""
+    return _depot.verifier()
+
+
+def indicateur_base() -> None:
+    url, cle = config_supabase()
+    etat = etat_base(depot(), f"{url}|{hash(cle)}")
+    pastille = {"ok": "🟢", "memoire": "🟠", "erreur": "🔴"}[etat.niveau]
+    resume = f"{pastille} {etat.titre}"
+    if etat.latence_ms is not None:
+        resume += f" · {etat.latence_ms} ms"
+    with st.expander(resume, expanded=etat.niveau == "erreur"):
+        if etat.detail:
+            (st.error if etat.niveau == "erreur" else st.info)(etat.detail)
+        if url:
+            st.write(f"Projet : `{url}`")  # l'adresse n'est pas secrète, la clé n'est jamais affichée
+        if etat.lignes:
+            st.write("Contenu de la base : " + " · ".join(f"{table} **{n}**" for table, n in etat.lignes.items()))
+        st.caption(f"Vérifié à {datetime.now(ZoneInfo(REGLAGES['temps']['fuseau_horaire'])):%H:%M:%S}.")
+        if st.button("Revérifier maintenant"):
+            etat_base.clear()
+            st.rerun()
 
 
 def afficher_cartes(cartes, exemplaires: dict | None = None) -> None:
@@ -208,8 +245,7 @@ def onglet_collection() -> None:
     afficher_cartes(cartes, possedees)
 
 
-if isinstance(depot(), DepotMemoire):
-    st.caption("⚠️ Base de données non configurée : les cartes sont perdues au redémarrage de l'app.")
+indicateur_base()
 
 tab_booster, tab_collection, tab_compte = st.tabs(["🎴 Booster", "📚 Collection", "🎧 Spotify"])
 

@@ -5,8 +5,39 @@ Deux implémentations de la même interface :
 - DepotSupabase : la vraie base (schéma dans supabase/schema.sql).
 """
 
+import time
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime
+
+TABLES = ("joueurs", "collection", "boosters")
+
+
+@dataclass
+class EtatBase:
+    """Résultat d'une vérification de la connexion à la base."""
+
+    niveau: str  # "ok", "memoire" ou "erreur"
+    titre: str
+    detail: str = ""
+    latence_ms: int | None = None
+    lignes: dict = field(default_factory=dict)  # nombre de lignes par table
+
+
+def expliquer_erreur(erreur: Exception) -> str:
+    """Traduit une erreur technique de Supabase en cause probable et action à faire."""
+    texte = f"{type(erreur).__name__} {erreur}"
+    if "PGRST205" in texte or "42P01" in texte or "Could not find the table" in texte or "does not exist" in texte:
+        return "Tables absentes : exécutez supabase/schema.sql dans le SQL Editor de Supabase."
+    if "Invalid URL" in texte:
+        return "Adresse invalide : vérifiez supabase.url (du type https://xxxx.supabase.co)."
+    if "401" in texte or "Invalid API key" in texte or "JWT" in texte or "Unauthorized" in texte:
+        return "Clé refusée : vérifiez supabase.cle_secrete (clé secret ou service_role, pas la clé publique)."
+    if "permission denied" in texte or "42501" in texte:
+        return "Accès refusé : la clé utilisée est probablement la clé publique (anon / publishable)."
+    if "getaddrinfo" in texte or "ConnectError" in texte or "Name or service not known" in texte or "timed out" in texte.lower():
+        return "Serveur injoignable : adresse erronée, projet en pause (relancez-le dans Supabase) ou réseau coupé."
+    return f"Erreur inattendue : {texte[:200]}"
 
 
 class DepotMemoire:
@@ -33,6 +64,14 @@ class DepotMemoire:
 
     def collection(self, joueur_id: str) -> dict[str, int]:
         return {carte: n for (joueur, carte), n in self._collection.items() if joueur == joueur_id}
+
+    def verifier(self) -> EtatBase:
+        return EtatBase(
+            "memoire",
+            "Base de données non configurée : données en mémoire, perdues au redémarrage",
+            "Ajoutez la section [supabase] dans les secrets (voir docs/SETUP.md, section 7).",
+            lignes={"joueurs": len(self._joueurs), "collection": len(self._collection), "boosters": len(self._boosters)},
+        )
 
 
 class DepotSupabase:
@@ -68,3 +107,32 @@ class DepotSupabase:
     def collection(self, joueur_id: str) -> dict[str, int]:
         reponse = self.db.table("collection").select("carte_id, exemplaires").eq("joueur_id", joueur_id).execute()
         return {ligne["carte_id"]: ligne["exemplaires"] for ligne in reponse.data}
+
+    def verifier(self) -> EtatBase:
+        """Interroge chaque table (comptage seul, aucune donnée lue) et mesure le temps de réponse."""
+        debut = time.perf_counter()
+        lignes = {}
+        try:
+            for table in TABLES:
+                lignes[table] = self.db.table(table).select("*", count="exact", head=True).execute().count
+        except Exception as erreur:  # noqa: BLE001 — toute erreur est affichée telle quelle à l'équipe
+            return EtatBase("erreur", "Connexion à la base impossible", expliquer_erreur(erreur), lignes=lignes)
+        latence = round((time.perf_counter() - debut) * 1000 / len(TABLES))
+        return EtatBase("ok", "Base de données connectée (Supabase)", latence_ms=latence, lignes=lignes)
+
+
+@dataclass
+class DepotIndisponible(DepotMemoire):
+    """Supabase est configuré mais le client n'a pas pu être créé : on joue en mémoire et on le signale."""
+
+    erreur: Exception = None
+
+    def __post_init__(self):
+        DepotMemoire.__init__(self)
+
+    def verifier(self) -> EtatBase:
+        return EtatBase(
+            "erreur",
+            "Connexion à la base impossible : données en mémoire, perdues au redémarrage",
+            expliquer_erreur(self.erreur),
+        )

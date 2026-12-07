@@ -66,3 +66,66 @@ def test_outil_de_test_ignore_la_limite():
     maintenant = datetime.now(UTC)
     for graine in range(3):
         ouvrir_booster_quotidien(depot, joueur, CATALOGUE, REGLAGES, random.Random(graine), maintenant, ignorer_limite=True)
+
+
+# --- État de la connexion à la base ---
+
+from musytaste.depot import DepotIndisponible, DepotSupabase, expliquer_erreur  # noqa: E402
+
+
+@pytest.mark.parametrize("message,attendu", [
+    ("{'code': 'PGRST205', 'message': \"Could not find the table 'public.joueurs'\"}", "schema.sql"),
+    ("Invalid URL", "Adresse invalide"),
+    ("{'message': 'Invalid API key'}", "Clé refusée"),
+    ("permission denied for table joueurs", "clé publique"),
+    ("[Errno 11001] getaddrinfo failed", "injoignable"),
+])
+def test_erreurs_expliquees(message, attendu):
+    assert attendu in expliquer_erreur(Exception(message))
+
+
+def test_etat_memoire():
+    depot, joueur = nouveau_joueur()
+    ouvrir_booster_quotidien(depot, joueur, CATALOGUE, REGLAGES, random.Random(1), datetime.now(UTC))
+    etat = depot.verifier()
+    assert etat.niveau == "memoire"
+    assert etat.lignes["joueurs"] == 1 and etat.lignes["boosters"] == 1
+
+
+def test_etat_indisponible():
+    assert DepotIndisponible(erreur=Exception("Invalid URL")).verifier().niveau == "erreur"
+
+
+class FausseRequete:
+    def __init__(self, compte=None, erreur=None):
+        self.compte, self.erreur = compte, erreur
+
+    def select(self, *a, **kw):
+        return self
+
+    def execute(self):
+        if self.erreur:
+            raise self.erreur
+        return type("Reponse", (), {"count": self.compte})()
+
+
+class FauxClient:
+    def __init__(self, comptes, erreur=None):
+        self.comptes, self.erreur = comptes, erreur
+
+    def table(self, nom):
+        return FausseRequete(self.comptes.get(nom), self.erreur if nom == "collection" else None)
+
+
+def test_etat_supabase_ok():
+    etat = DepotSupabase(FauxClient({"joueurs": 2, "collection": 9, "boosters": 3})).verifier()
+    assert etat.niveau == "ok"
+    assert etat.lignes == {"joueurs": 2, "collection": 9, "boosters": 3}
+    assert etat.latence_ms is not None
+
+
+def test_etat_supabase_table_manquante():
+    erreur = Exception("{'code': 'PGRST205'}")
+    etat = DepotSupabase(FauxClient({"joueurs": 1}, erreur)).verifier()
+    assert etat.niveau == "erreur"
+    assert "schema.sql" in etat.detail

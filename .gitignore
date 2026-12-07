@@ -1,0 +1,41 @@
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+*.keystore
+*.jks
+
+# Données d'écoute réelles (exports Spotify, historiques Last.fm)
+donnees-reelles/
+**/my_spotify_data*/
+**/StreamingHistory*.json
+**/Streaming_History*.json
+
+# Images prises sur le web (usage local uniquement, jamais publiées)
+images-web/
+
+# Réglages locaux de Claude Code
+.claude/settings.local.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Builds
+dist/
+build/
+*.apk
+*.aab
+
+# Système
+.DS_Store
+Thumbs.db
+desktop.ini

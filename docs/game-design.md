@@ -1,0 +1,325 @@
+# Musytaste – Document de conception du jeu de cartes (v3)
+
+Version du 2026-12-07. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
+Ce fichier est la référence des règles du jeu dans le dépôt. Tous les chiffres sont repris dans `config/reglages.json`.
+
+## 1. Synthèse
+
+Le jeu combine une collection à sets (concept A) et des « cartes vivantes » dont la maîtrise monte avec l'écoute réelle (concept C), avec des échanges entre amis. L'avatar évolutif est hors périmètre pour l'instant. Pas de monétisation à ce stade, sans engagement à n'en jamais ajouter.
+
+| Sujet | Décision |
+| --- | --- |
+| Concept | Collection à sets (A) + maîtrise liée à l'écoute (C) + échanges entre amis |
+| Catalogue | 10 catégories de cartes, catalogue le plus large possible, généré à partir des métadonnées |
+| Boosters | Quotidien : 6 cartes, 1 par jour. Écoute : 2 cartes toutes les 60 min, 4 par jour à plein rendement |
+| Tirage | Ton écoute 45 %, Affinité 25 %, Écoute ami 18 %, Découverte 12 % |
+| Doublons | Vinyles + 10 % du seuil de maîtrise suivant + copie gardée en stock (5 max par carte) |
+| Échanges | Entre amis mutuels, copies en stock seulement, 1 contre 1 à rareté égale ; légendaires 1 fois par semaine |
+| Progression | Niveaux 1 à 50, XP totale = 6 × (N − 1)^2,6 ; collection permanente + saisons de 10 semaines |
+| Données d'écoute | Spotify visé ; stratégie multi-sources (Android, Last.fm, export RGPD, API Spotify) |
+| Compte | Un compte de la source d'écoute ne peut être lié qu'à un seul compte joueur |
+| Développement | Dépôt GitHub privé, Claude sur un PC distant, vérification sur téléphone via un aperçu web protégé |
+
+**Point bloquant.** La politique développeur de Spotify interdit les fonctionnalités de jeu et limite le mode développement à 5 utilisateurs. Le jeu ne doit pas dépendre de l'API Spotify pour son lancement public (section 7).
+
+## 2. Les cartes
+
+### 2.1 Catégories
+
+| Catégorie | Exemples | Rareté habituelle | Source |
+| --- | --- | --- | --- |
+| Morceaux | Un titre précis | Commune → Peu commune | Automatique |
+| Artistes | Solo ou groupe | Peu commune → Rare | Automatique |
+| Albums | LP, EP | Peu commune → Rare | Automatique |
+| Genres | Shoegaze, afrobeat | Peu commune | Automatique |
+| Labels | Un label indé | Rare | Automatique |
+| Producteurs et ingés son | — | Rare | Automatique |
+| Salles de concert | Une salle mythique | Rare → Épique | Liste curée |
+| Festivals | — | Épique | Liste curée |
+| Moments historiques | Un concert légendaire | Épique → Légendaire | Liste curée |
+| Objets cultes | Une platine, un Walkman | Épique → Légendaire | Liste curée |
+
+- Une carte Morceau n'est tirable que si le joueur l'a écoutée ou si elle dépasse un seuil de popularité.
+- Une musique absente du catalogue devient une carte créée à la volée à partir des métadonnées de la source d'écoute.
+
+### 2.2 Raretés
+
+| Rareté | Taux sur un emplacement standard | Valeur d'un doublon (Vinyles) | Coût de fabrication (Vinyles) |
+| --- | --- | --- | --- |
+| Commune | 62 % | 5 | 40 |
+| Peu commune | 25 % | 15 | 100 |
+| Rare | 9 % | 50 | 400 |
+| Épique | 3,5 % | 200 | 1 600 |
+| Légendaire | 0,5 % | 800 | 6 400 |
+
+Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant.
+
+### 2.3 Maîtrise
+
+| Palier | Artiste | Morceau | Album, label, genre, producteur |
+| --- | --- | --- | --- |
+| Bronze | 0 (à l'obtention) | 0 | 0 |
+| Argent | 10 pts | 5 pts | 15 pts |
+| Or | 50 pts | 20 pts | 60 pts |
+| Platine | 150 pts | 50 pts | 180 pts |
+| Holo | 500 pts | 100 pts | 500 pts |
+
+- **Artiste** : 1 pt par écoute valide d'un de ses morceaux.
+- **Morceau** : 1 pt par écoute dépassant 50 % de sa durée.
+- **Album** : 1 pt par morceau distinct écouté, +10 pts pour l'album écouté en entier dans une session.
+- **Label, genre, producteur** : 1 pt par écoute d'un artiste ou morceau rattaché.
+- **Salle, festival** : 1 pt par écoute d'un artiste qui s'y est produit.
+- **Moments historiques, objets cultes** : pas de maîtrise par l'écoute ; ils montent via les sets et les missions.
+- **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or.
+
+### 2.4 Attributs d'une carte
+
+| Attribut | Rôle |
+| --- | --- |
+| Identifiant, catégorie, nom | Identité |
+| Rareté | Fixe, règle la probabilité de tirage |
+| Maîtrise (palier, points) | Propre au joueur, évolue avec l'écoute |
+| Liens vers d'autres entités | Maîtrise croisée, sets, réserve Affinité |
+| Données descriptives (année, pays, genre) | Affichage et filtres |
+| Origine (booster, échange, fabrication, set) | Historique |
+| Date d'obtention, numéro personnel | Attachement |
+| Copies en stock (0 à 5) | Matière des échanges |
+| Lien profond vers la source d'écoute | Écouter la carte en un tap |
+
+### 2.5 Sets
+
+| Type | Exemple | Taille | Création |
+| --- | --- | --- | --- |
+| Découverte | « Les bases du jazz » | 8–12 | Curés, débloqués tôt |
+| Personnels | « Discographie de [artiste écouté] » | Variable | Générés automatiquement |
+| Thématiques | « Labels de la soul » | 10–20 | Curés |
+| Saisonniers | « Été 2027 » | 15 | Curés, durée limitée |
+| Maîtrise | « 5 artistes en Or » | 5 | Objectif de maîtrise |
+
+Avec un catalogue de plusieurs millions de cartes, la satisfaction vient des sets finis et atteignables, pas du catalogue complet.
+
+## 3. Tirage lié à l'écoute
+
+Pour chaque carte : on tire la rareté, puis la réserve, puis la carte.
+
+| Réserve | Contenu | Part |
+| --- | --- | --- |
+| Ton écoute | Booster quotidien : 7 derniers jours. Booster d'écoute : dernière heure | 45 % |
+| Affinité | Entités liées à ton écoute (genre, label, producteur, artistes proches) | 25 % |
+| Écoute ami | Entités écoutées par tes amis ces 7 derniers jours | 18 % |
+| Découverte | Tout le catalogue tirable | 12 % |
+
+Parts identiques pour les deux boosters. La part Écoute ami reste toujours supérieure à la part Découverte.
+
+- **Repli** : réserve sans carte de la rareté tirée → Affinité, puis Découverte. La rareté n'est jamais réduite.
+- **Fraîcheur** : carte déjà possédée → poids ÷3 dans Ton écoute.
+- **Liste de souhaits** : dans Écoute ami, carte recherchée par un ami → poids ×3.
+- **Tendance du groupe** : carte écoutée par plusieurs amis → poids ×2.
+- **Sans ami** : les 18 % passent à Affinité ; l'app propose d'ajouter des amis.
+- **Nouveau joueur** : Ton écoute = genres choisis à l'inscription, ou historique importé.
+- **Mention « Vue chez [ami] »** sur les cartes de la réserve Écoute ami.
+
+## 4. Boosters et doublons
+
+### 4.1 Garanties de rareté
+
+| Emplacement | Booster quotidien (6 cartes) | Booster d'écoute (2 cartes) |
+| --- | --- | --- |
+| Cartes 1–4 | Taux standard | — |
+| Carte 5 | Peu commune ou mieux : PC 78 %, R 16 %, É 5 %, L 1 % | — |
+| Carte 6 | Rare ou mieux : R 80 %, É 17 %, L 3 % | — |
+| Carte A | — | Taux standard |
+| Carte B | — | Peu commune ou mieux |
+
+| Probabilité | Booster quotidien | Booster d'écoute |
+| --- | --- | --- |
+| Au moins 1 épique | ~32 % | ~8,5 % |
+| Au moins 1 légendaire | ~6 % (environ 1 tous les 17 jours) | ~1,5 % |
+
+- **Filet de sécurité** : après 25 boosters quotidiens sans légendaire, le suivant en contient une.
+- **Booster d'écoute** : 1 toutes les 60 min d'écoute valide, 4 par jour à plein rendement, puis 1 toutes les 120 min jusqu'à 6 par jour.
+- **Réserve** : 2 boosters d'écoute non réclamés au maximum ; il faut ouvrir l'app pour les réclamer.
+
+### 4.2 Doublons
+
+Un doublon tiré dans un booster donne :
+1. des Vinyles selon la rareté (C 5, PC 15, R 50, É 200, L 800) ;
+2. +10 % du seuil de maîtrise suivant, hors plafond quotidien d'écoute ;
+3. la copie, gardée en stock pour les échanges.
+
+- **Stock** : 5 copies max par carte ; au-delà, seuls les Vinyles sont donnés.
+- **Carte reçue par échange** : ni Vinyles ni bonus de maîtrise.
+- **Économie** : suivre Vinyles gagnés et dépensés ; relever les coûts de fabrication si besoin.
+
+## 5. Communauté et échanges
+
+| Règle | Détail | Raison |
+| --- | --- | --- |
+| Qui | Amis mutuels, amis depuis 48 h ou plus | Freine les faux comptes |
+| Quelles cartes | Copies en stock seulement, jamais le dernier exemplaire | On ne perd jamais une carte ni sa maîtrise |
+| Format | 1 contre 1, même rareté | Empêche de transférer de la valeur vers un compte principal |
+| Fréquence | 3 échanges par jour par joueur | Un échange reste un événement |
+| Légendaires | 1 échange par semaine | Protège leur valeur |
+| Carte reçue neuve | Arrive en Bronze avec sa pré-maîtrise (plafonnée à Or) | Cohérence avec la maîtrise |
+| Carte reçue déjà possédée | Part en stock, sans Vinyles ni bonus | Anti-boucle |
+| XP | +30 XP chacun, sur les 3 premiers échanges du jour | Récompense le geste social |
+| Liste de souhaits | 10 cartes recherchées, visibles par les amis | Poids ×3 du tirage, notifications |
+| Niveau 25 | Échanges plusieurs contre plusieurs, rareté ±1 compensée en Vinyles | Profondeur pour les vétérans |
+
+Saisons de 10 semaines : classement entre amis (cartes nouvelles, maîtrise gagnée, échanges), sans remise à zéro de la collection.
+
+## 6. Progression
+
+### 6.1 Sources d'XP
+
+| Action | XP |
+| --- | --- |
+| Ouvrir le booster quotidien | 50 |
+| Ouvrir un booster d'écoute (4 par jour max) | 20 |
+| Nouvelle carte : C / PC / R / É / L | 5 / 10 / 25 / 60 / 150 |
+| Palier de maîtrise : Argent / Or / Platine / Holo | 20 / 50 / 100 / 250 |
+| Mission quotidienne (3 par jour) | 40 |
+| Échange (3 premiers du jour) | 30 |
+| Set complété | 100 à 1 000 selon la taille |
+| Série de jours consécutifs | +10 % par jour, plafonné à +50 % |
+
+Joueur régulier : ~380 XP par jour. Joueur léger : ~180 XP par jour.
+
+### 6.2 Courbe de niveaux
+
+XP totale pour atteindre le niveau N = 6 × (N − 1)^2,6
+
+| Niveau | XP cumulée | XP vers le niveau suivant | Joueur régulier | Joueur léger |
+| --- | --- | --- | --- | --- |
+| 1 | 0 | 6 | Jour 1 | Jour 1 |
+| 5 | 221 | 173 | Jour 1 | Jour 2 |
+| 10 | 1 816 | 572 | Jour 5 | Jour 10 |
+| 25 | 23 263 | 2 610 | ~2 mois | ~4 mois |
+| 50 | 148 860 | 7 944 | ~13 mois | ~2 ans et plus |
+
+### 6.3 Paliers
+
+| Niveau | Débloque | Pourquoi à ce moment |
+| --- | --- | --- |
+| 1 | Booster quotidien, collection, maîtrise, ajout d'amis | Cœur du jeu et invitation dès la première session |
+| 2 | Booster d'écoute | Premier déblocage le jour même |
+| 3 | Sets découverte, liste de souhaits | Assez de cartes pour savoir ce qui manque |
+| 5 | Échanges entre amis | Premiers doublons en stock vers le 2e jour |
+| 6 | 1 mission d'écoute par jour | Missions utiles avec une petite collection |
+| 8 | 3 missions par jour, dont une mission sociale | Ancre l'habitude, y compris sociale |
+| 10 | Fabrication de communes et peu communes | Débouché pour les Vinyles |
+| 12 | Sets personnels | La collection devient « la mienne » |
+| 15 | Choisir le thème d'un emplacement du booster quotidien | Relance vers 3 semaines de jeu |
+| 18 | Fabrication de rares | Nouveau débouché pour les Vinyles |
+| 20 | Vitrine, classements de saison entre amis | Des cartes Or ou Platine à montrer |
+| 25 | Échanges plusieurs contre plusieurs, rareté ±1 | Profondeur pour les joueurs installés |
+| 30 | Sets saisonniers, missions hebdomadaires | Contenu renouvelé |
+| 35 | Fabrication d'épiques | Objectif de long terme |
+| 40 | Réserve « Moments historiques » renforcée | Récompense les vétérans |
+| 50 | Prestige : finition Holo prisme et titre | Récompense ultime, sans avantage de jeu |
+
+## 7. Données d'écoute
+
+### 7.1 Contraintes Spotify
+
+- La politique développeur classe les fonctionnalités de jeu et de quiz parmi les usages interdits : https://developer.spotify.com/policy/ et https://developer.spotify.com/policy/complying/
+- Des réponses du forum officiel indiquent que récompenser l'écoute enfreint les règles (texte exact à vérifier).
+- Mode développement limité à 5 utilisateurs autorisés (février 2026).
+- Accès élargi réservé aux services établis depuis mai 2025 ; seuil d'environ 250 000 utilisateurs actifs par mois rapporté par des développeurs, non confirmé officiellement.
+
+### 7.2 Sources
+
+| Source | Ce qu'elle donne | Plateformes | Temps réel | Confiance |
+| --- | --- | --- | --- | --- |
+| A. Lecture système Android | Titre, artiste, album, état, position, volume | Android, tous lecteurs | Oui | Haute |
+| B. Last.fm | Historique horodaté, « en écoute » | Android et iOS | Quasi | Moyenne |
+| C. API officielle Spotify | Historique récent, lecteur en cours, volume | Toutes | Oui | Haute |
+| D. Export de données Spotify (RGPD) | Historique complet avec durées | Toutes | Non | Historique |
+| E. Autres services | Écoutes récentes | Selon le service | Variable | Variable |
+
+| Situation | Sources |
+| --- | --- |
+| Android | A en principal, B en secours |
+| iOS + Spotify | B |
+| Inscription | D en option : booster de bienvenue |
+| Prototype à 5 personnes | C |
+
+- Format commun : morceau, artiste, album, début, durée écoutée, source, confiance.
+- Une écoute vue par deux sources compte une fois ; des sources contradictoires signalent l'écoute.
+- Exclu : demander les identifiants Spotify, utiliser l'API interne ou extraire le lecteur web, multiplier les identifiants d'app.
+- RGPD : consentement explicite, politique de confidentialité, suppression du compte avec ses données.
+
+## 8. Garde-fous
+
+| Règle | Contre quoi |
+| --- | --- |
+| Écoute valide après 30 s ou plus | Passer les morceaux en boucle rapide |
+| Un même morceau compte au plus 3 fois par heure | Un morceau en boucle |
+| Plafond de maîtrise par carte et par jour | Atteindre Holo en une nuit |
+| Validation côté serveur | Une app modifiée |
+| Volume à 0 % exclu quand la source le donne | Lecture en sourdine (signal partiel) |
+| Boosters à réclamer, 2 en réserve max | Musique qui tourne sans ouvrir l'app |
+| Alertes sur anomalies, récompenses réduites sans bannissement | Fermes de comptes |
+
+| Confiance | Sources | Boosters d'écoute à plein rendement | Maîtrise max par carte et par jour |
+| --- | --- | --- | --- |
+| Haute | A, C | 4 par jour | 20 pts |
+| Moyenne | B, E | 3 par jour | 12 pts |
+| Historique | D | Aucun | Pré-maîtrise seulement, plafonnée à Or |
+
+- Au-delà de 4 h d'écoute, le temps rapporte de moins en moins (gros auditeur ≈ 1,5 × un joueur régulier).
+- L'XP vient surtout des missions, sets, échanges et de la découverte.
+- Missions orientées variété plutôt que quantité.
+- Un identifiant de source d'écoute = un seul compte joueur ; délier bloque une nouvelle liaison 30 jours.
+
+## 9. Spécificités de développement
+
+Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant modifie le dossier → branche GitHub + demande de fusion → contrôles automatiques et aperçu web → vérification sur téléphone → fusion, ou correction demandée.
+
+- **Prototype en Python + Streamlit** (écoutes simulées), **app Android ensuite** (projet séparé qui réutilise la logique de jeu).
+- **Dépôt GitHub public** : jamais de secret, de vraie donnée d'écoute ni d'image prise sur le web dans le dépôt.
+- **Aperçu** : Streamlit Community Cloud, une app principale sur `main` (adresse fixe, utilisée aussi comme adresse de retour Spotify) et une app de test sur la branche `preview`.
+- **Logique de jeu en Python pur** dans `musytaste/`, séparée de l'interface Streamlit (`app.py`).
+- **Stockage** : le disque de Streamlit Community Cloud est effacé au redémarrage ; la progression des joueurs ira dans une base externe.
+- **Outils de test dans l'aperçu uniquement** : avancer le temps, simuler une écoute, profils types, faux amis, forcer un tirage, fixer le niveau, journal du tirage.
+- **Tous les chiffres dans `config/reglages.json`**, jamais dans le code.
+- **Contrôles automatiques** : simulation de 100 000 boosters, simulation de progression, scénarios de triche, cohérence des réglages.
+
+Ordre de développement :
+1. Réglages, catalogue fictif (~200 cartes), booster quotidien, collection.
+2. Outils de test.
+3. Maîtrise, doublons, Vinyles, XP et niveaux.
+4. Tirage par réserves, faux amis, échanges, liste de souhaits.
+5. Sets, missions, paliers.
+6. Connexion Spotify en mode développement.
+7. App Android avec lecture du morceau en cours.
+8. Last.fm et import de l'export Spotify.
+
+## 10. Métriques
+
+| Domaine | Métrique | Signal d'alerte |
+| --- | --- | --- |
+| Rétention | Actifs à J1, J7, J30 | J7 sous 20 % |
+| Rétention | Rétention J30 selon le nombre d'amis | Pas d'écart avec ou sans amis |
+| Habitude | Part des actifs qui ouvrent le booster quotidien | En baisse sur 2 semaines |
+| Écoute | Boosters d'écoute réclamés / disponibles | Sous 50 % |
+| Écoute | Minutes d'écoute vs groupe témoin | Pas de hausse |
+| Découverte | Cartes Découverte et Écoute ami écoutées sous 48 h | — |
+| Progression | Niveau où les joueurs décrochent | Pic avant un palier |
+| Collection | Taux de doublons par booster | Au-dessus de 40 % |
+| Communauté | Joueurs avec ≥ 1 et ≥ 3 amis ; échanges par semaine | — |
+| Communauté | Part des échanges issus de la réserve Écoute ami | Faible |
+| Économie | Vinyles gagnés et dépensés | Accumulation sans dépense |
+| Triche | Comptes signalés ; échanges entre comptes récents | Hausse soudaine |
+
+## 11. Questions ouvertes
+
+- [ ] Conditions de l'API Last.fm pour un usage commercial.
+- [ ] Règles du Play Store sur la permission d'accès aux notifications.
+- [ ] Tester l'export de données Spotify (format, délai).
+- [ ] Sources du catalogue : Spotify, MusicBrainz, Wikidata.
+- [ ] Source pour « qui a joué où ».
+- [ ] Visuels générés avant tout test extérieur à l'équipe.
+- [ ] Vérification juridique de l'usage des noms d'artistes.
+- [ ] Publier ou non les taux de tirage dans l'app.
+- [ ] Base de données pour la progression des joueurs (le stockage Streamlit est temporaire).

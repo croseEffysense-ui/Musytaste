@@ -1,0 +1,54 @@
+# Configuration de l'environnement de travail
+
+Liste de contrôle à suivre une fois. Cochez au fur et à mesure.
+Choix retenus : dépôt GitHub **public**, prototype en **Python + Streamlit**, aperçu sur **Streamlit Community Cloud**.
+
+## 1. PC distant
+- [x] Git installé et compte GitHub connecté (`gh auth status`).
+- [x] Claude Code (application de bureau) ouvert sur le dossier `Musytaste` : il lit `CLAUDE.md`.
+- [x] Dépôt Git local initialisé, branche `main`.
+- [x] Python installé (3.14).
+- [ ] Créer l'environnement Python du projet et installer les dépendances (voir section 4).
+- [ ] Créer `.streamlit/secrets.toml` à partir de `.streamlit/secrets.toml.example` (jamais poussé).
+- [ ] Empêcher la mise en veille du PC pendant les sessions (Windows : Écran et veille → Jamais sur secteur, ou option « garder éveillé » de l'application Claude).
+- [ ] Optionnel : activer le contrôle à distance (Remote Control) dans les réglages Code de l'application Claude.
+
+## 2. Dépôt GitHub (public)
+Dépôt : https://github.com/croseEffysense-ui/Musytaste
+Tout ce qui est poussé est visible par tous : jamais de secret, de vraie donnée d'écoute, ni d'image protégée par le droit d'auteur.
+- [ ] Relier le dossier au dépôt et pousser le premier commit.
+- [ ] Protéger `main` (Settings → Branches → Add rule, ou Rulesets) : demande de fusion obligatoire, contrôles au vert obligatoires, pas de force push. Gratuit sur un dépôt public.
+- [ ] Activer Settings → Code security → **Secret scanning** et **Push protection** : GitHub bloque un envoi qui contient une clé.
+- [ ] Ajouter les membres de l'équipe comme collaborateurs (Settings → Collaborators).
+- [ ] Installer l'application GitHub Mobile sur les téléphones pour relire et fusionner.
+
+## 3. Aperçu sur Streamlit Community Cloud
+- [ ] Se connecter sur https://share.streamlit.io avec le compte GitHub.
+- [ ] Créer l'app **principale** : dépôt `Musytaste`, branche `main`, fichier `app.py`. Son adresse fixe sert aussi d'adresse de retour Spotify.
+- [ ] Créer une app **de test** reliée à une branche `preview` : on y fusionne une branche à vérifier avant `main`.
+- [ ] Dans les réglages avancés de chaque app : choisir la version de Python la plus proche de celle du PC, et coller le contenu de `secrets.toml` dans **Secrets**.
+- [ ] Ajouter `MODE_APERCU = true` dans les secrets de l'app de test uniquement (outils de test visibles).
+- [ ] Optionnel : limiter l'accès à l'app aux e-mails de l'équipe (réglages de partage de l'app), surtout si des images prises sur le web sont affichées.
+- [ ] Vérifier que les deux liens s'ouvrent bien depuis un téléphone et une tablette.
+
+Limites à connaître :
+- Le stockage de fichiers de l'app est effacé à chaque redémarrage : la progression des joueurs devra vivre dans une base de données externe (à choisir plus tard ; pour le prototype, profils de test en mémoire).
+- L'app se met en veille après une période sans visite ; la première ouverture prend alors quelques secondes.
+- Streamlit sert au prototype. L'app Android (lecture du morceau en cours) sera un projet séparé qui réutilisera la logique de jeu.
+
+## 4. Environnement Python et contrôles automatiques
+- [ ] Créer l'environnement virtuel : `python -m venv .venv`, puis l'activer.
+- [ ] Installer les dépendances : `pip install -r requirements.txt` (fichier créé avec la première version de l'app).
+- [ ] Lancer l'app en local : `streamlit run app.py`.
+- [ ] Lancer les tests : `pytest`.
+- [ ] Ajouter un contrôle GitHub Actions qui lance `pytest` (tests, simulations, cohérence de `config/reglages.json`) à chaque demande de fusion.
+
+## 5. Spotify (prototype, 5 personnes maximum)
+- [ ] Créer une app dans l'espace développeur Spotify avec un compte Premium.
+- [ ] Déclarer l'adresse de l'app Streamlit principale comme adresse de retour.
+- [ ] Ajouter les 5 testeurs autorisés.
+- [ ] Mettre l'identifiant client dans `secrets.toml` et dans les secrets Streamlit, jamais dans le code.
+
+## 6. Données et droits
+- [ ] Aucun export d'écoute réel dans le dépôt.
+- [ ] Aucune image prise sur le web dans le dépôt : visuels générés par l'app (initiales, couleur du genre, motif).

@@ -1,0 +1,133 @@
+{
+  "version": "3.0",
+  "source": "docs/game-design.md",
+
+  "raretes": {
+    "ordre": ["commune", "peu_commune", "rare", "epique", "legendaire"],
+    "taux_standard": { "commune": 62, "peu_commune": 25, "rare": 9, "epique": 3.5, "legendaire": 0.5 },
+    "vinyles_doublon": { "commune": 5, "peu_commune": 15, "rare": 50, "epique": 200, "legendaire": 800 },
+    "cout_fabrication": { "commune": 40, "peu_commune": 100, "rare": 400, "epique": 1600, "legendaire": 6400 }
+  },
+
+  "boosters": {
+    "quotidien": {
+      "cartes": 6,
+      "par_jour": 1,
+      "emplacements": [
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
+        { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
+      ],
+      "filet_legendaire_apres": 25
+    },
+    "ecoute": {
+      "cartes": 2,
+      "minutes_par_booster": 60,
+      "plein_rendement_par_jour": 4,
+      "minutes_par_booster_au_dela": 120,
+      "max_par_jour": 6,
+      "reserve_max_non_reclames": 2,
+      "emplacements": [
+        { "taux": "standard" },
+        { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } }
+      ]
+    }
+  },
+
+  "tirage": {
+    "reserves": { "ton_ecoute": 45, "affinite": 25, "ecoute_ami": 18, "decouverte": 12 },
+    "fenetre_ton_ecoute_jours": { "quotidien": 7, "ecoute": 0.0417 },
+    "fenetre_ecoute_ami_jours": 7,
+    "ordre_repli": ["affinite", "decouverte"],
+    "poids_carte_possedee": 0.3333,
+    "poids_souhait_ami": 3,
+    "poids_tendance_groupe": 2,
+    "sans_ami_vers": "affinite",
+    "regle": "ecoute_ami doit rester strictement superieur a decouverte"
+  },
+
+  "doublons": {
+    "bonus_maitrise_pct_seuil_suivant": 10,
+    "bonus_hors_plafond_quotidien": true,
+    "stock_max_par_carte": 5,
+    "carte_recue_par_echange_donne_bonus": false
+  },
+
+  "maitrise": {
+    "paliers": ["bronze", "argent", "or", "platine", "holo"],
+    "seuils": {
+      "artiste": [0, 10, 50, 150, 500],
+      "morceau": [0, 5, 20, 50, 100],
+      "album_label_genre_producteur": [0, 15, 60, 180, 500]
+    },
+    "bonus_album_complet": 10,
+    "pre_maitrise_plafond": "or"
+  },
+
+  "echanges": {
+    "niveau_requis": 5,
+    "amitie_min_heures": 48,
+    "par_jour": 3,
+    "legendaires_par_semaine": 1,
+    "meme_rarete": true,
+    "dernier_exemplaire_echangeable": false,
+    "xp_par_echange": 30,
+    "liste_souhaits_max": 10,
+    "niveau_echanges_multiples": 25
+  },
+
+  "progression": {
+    "formule_xp_totale": "6 * (N - 1) ^ 2.6",
+    "coefficient": 6,
+    "exposant": 2.6,
+    "niveau_max": 50,
+    "xp": {
+      "booster_quotidien": 50,
+      "booster_ecoute": 20,
+      "nouvelle_carte": { "commune": 5, "peu_commune": 10, "rare": 25, "epique": 60, "legendaire": 150 },
+      "palier_maitrise": { "argent": 20, "or": 50, "platine": 100, "holo": 250 },
+      "mission_quotidienne": 40,
+      "missions_par_jour": 3,
+      "set_complete_min": 100,
+      "set_complete_max": 1000,
+      "serie_bonus_pct_par_jour": 10,
+      "serie_bonus_pct_max": 50
+    },
+    "paliers": [
+      { "niveau": 1, "debloque": ["booster_quotidien", "collection", "maitrise", "amis"] },
+      { "niveau": 2, "debloque": ["booster_ecoute"] },
+      { "niveau": 3, "debloque": ["sets_decouverte", "liste_souhaits"] },
+      { "niveau": 5, "debloque": ["echanges"] },
+      { "niveau": 6, "debloque": ["mission_1_par_jour"] },
+      { "niveau": 8, "debloque": ["missions_3_par_jour", "mission_sociale"] },
+      { "niveau": 10, "debloque": ["fabrication_commune", "fabrication_peu_commune"] },
+      { "niveau": 12, "debloque": ["sets_personnels"] },
+      { "niveau": 15, "debloque": ["theme_emplacement_quotidien"] },
+      { "niveau": 18, "debloque": ["fabrication_rare"] },
+      { "niveau": 20, "debloque": ["vitrine", "classements_saison"] },
+      { "niveau": 25, "debloque": ["echanges_multiples"] },
+      { "niveau": 30, "debloque": ["sets_saisonniers", "missions_hebdomadaires"] },
+      { "niveau": 35, "debloque": ["fabrication_epique"] },
+      { "niveau": 40, "debloque": ["reserve_moments_historiques"] },
+      { "niveau": 50, "debloque": ["prestige_holo_prisme"] }
+    ],
+    "saison_semaines": 10
+  },
+
+  "anti_triche": {
+    "ecoute_valide_secondes": 30,
+    "morceau_max_par_heure": 3,
+    "heures_avant_rendement_decroissant": 4,
+    "alerte_heures_par_jour": 12,
+    "volume_zero_exclu": true,
+    "confiance": {
+      "haute": { "sources": ["android", "spotify_api"], "boosters_plein_rendement": 4, "maitrise_max_par_carte_jour": 20 },
+      "moyenne": { "sources": ["lastfm", "autre_service"], "boosters_plein_rendement": 3, "maitrise_max_par_carte_jour": 12 },
+      "historique": { "sources": ["export_rgpd"], "boosters_plein_rendement": 0, "maitrise_max_par_carte_jour": 0 }
+    },
+    "delai_reliaison_compte_jours": 30
+  }
+}

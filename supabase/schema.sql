@@ -30,9 +30,18 @@ create table if not exists boosters (
 );
 create index if not exists boosters_joueur_type_date on boosters (joueur_id, type, ouvert_le desc);
 
+-- Sessions de connexion : le navigateur garde le jeton, la base seulement son empreinte (SHA-256).
+create table if not exists sessions (
+    empreinte text primary key,
+    joueur_id uuid not null references joueurs(id) on delete cascade,
+    cree_le timestamptz not null default now(),
+    expire_le timestamptz not null
+);
+
 alter table joueurs enable row level security;
 alter table collection enable row level security;
 alter table boosters enable row level security;
+alter table sessions enable row level security;
 
 -- Ajoute une carte à la collection en une seule opération : +1 exemplaire, plafonné à p_max.
 create or replace function ajouter_carte(p_joueur uuid, p_carte text, p_max int)
@@ -52,6 +61,6 @@ revoke execute on function ajouter_carte(uuid, text, int) from public, anon, aut
 -- Droits explicites pour l'app (rôle service_role, utilisé avec la clé secrète).
 -- Certains projets Supabase ne donnent plus ces droits automatiquement sur les nouvelles tables.
 grant usage on schema public to service_role;
-grant select, insert, update, delete on joueurs, collection, boosters to service_role;
+grant select, insert, update, delete on joueurs, collection, boosters, sessions to service_role;
 grant usage, select on all sequences in schema public to service_role;
 grant execute on function ajouter_carte(uuid, text, int) to service_role;

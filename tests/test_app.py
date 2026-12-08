@@ -1,6 +1,23 @@
 import uuid
 
+from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
+
+from musytaste.catalogue import catalogue_demo
+from musytaste.reglages import charger
+from musytaste.sessions import NOM_COOKIE
+
+NB_CARTES_CATALOGUE = len(catalogue_demo(charger()))
+SPOTIFY = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
+
+
+def cartes_affichees(bloc) -> list:
+    return [m for m in bloc.markdown if "border-radius:14px" in m.value]
+
+
+def simuler_cookie(monkeypatch, jeton: str) -> None:
+    """AppTest ne sait pas envoyer de cookie : on remplace ce que lit st.context.cookies."""
+    monkeypatch.setattr(ContextProxy, "cookies", property(lambda self: {NOM_COOKIE: jeton}))
 
 
 def test_l_app_affiche_six_cartes_apres_ouverture():
@@ -8,7 +25,7 @@ def test_l_app_affiche_six_cartes_apres_ouverture():
     assert not app.exception
     next(b for b in app.button if b.label == "Ouvrir un booster").click().run()
     assert not app.exception
-    cartes = [m for m in app.markdown if "border-radius:14px" in m.value]
+    cartes = [m for m in app.tabs[0].markdown if "border-radius:14px" in m.value]
     assert len(cartes) == 6
 
 
@@ -72,3 +89,92 @@ def test_indicateur_adresse_invalide():
     assert not app.exception
     assert any(e.label.startswith("🔴") for e in app.expander)
     assert any("Adresse invalide" in e.value for e in app.error)
+
+
+# --- Rester connecté ---
+
+
+def test_le_cookie_reconnecte_le_joueur(monkeypatch):
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    jeton = app.session_state["session_jeton"]
+    assert any("document.cookie" in h.proto.body for h in app.get("html"))
+
+    simuler_cookie(monkeypatch, jeton)
+    retour = AppTest.from_file("../app.py").run()
+    assert not retour.exception
+    assert retour.session_state["joueur_id"] == app.session_state["joueur_id"]
+
+
+def test_cookie_inconnu_ne_connecte_personne(monkeypatch):
+    simuler_cookie(monkeypatch, "jeton-invente")
+    app = AppTest.from_file("../app.py").run()
+    assert not app.exception
+    assert "joueur_id" not in app.session_state
+
+
+def test_deconnexion_invalide_le_cookie(monkeypatch):
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    jeton = app.session_state["session_jeton"]
+
+    simuler_cookie(monkeypatch, jeton)
+    retour = AppTest.from_file("../app.py")
+    retour.secrets["spotify"] = SPOTIFY
+    retour.run()
+    next(b for b in retour.button if b.label == "Se déconnecter").click().run()
+    assert not retour.exception
+    assert "joueur_id" not in retour.session_state
+
+    encore = AppTest.from_file("../app.py").run()
+    assert "joueur_id" not in encore.session_state
+
+
+# --- Collection complète ---
+
+
+def test_tout_le_catalogue_est_consultable():
+    app = AppTest.from_file("../app.py").run()
+    assert len(cartes_affichees(app.tabs[1])) == NB_CARTES_CATALOGUE
+
+
+def test_filtre_cartes_possedees():
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
+    app.tabs[1].selectbox[0].select("Possédées").run()
+    affichees = cartes_affichees(app.tabs[1])
+    assert 1 <= len(affichees) <= 6
+    assert not any("grayscale" in m.value for m in affichees)
+    app.tabs[1].selectbox[0].select("Manquantes").run()
+    assert all("grayscale" in m.value for m in cartes_affichees(app.tabs[1]))
+
+
+# --- Bouton de debug ---
+
+
+def ouvrir_booster_du_jour(mode_apercu: bool) -> AppTest:
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    if mode_apercu:
+        app.secrets["MODE_APERCU"] = "true"
+    app.run()
+    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
+    return app
+
+
+def test_bouton_debug_cache_hors_apercu():
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    assert not any("Debug" in b.label for b in app.button)
+
+
+def test_bouton_debug_ouvre_un_autre_booster():
+    app = ouvrir_booster_du_jour(mode_apercu=True)
+    premier = app.session_state["booster"]
+    next(b for b in app.button if "Debug" in b.label).click().run()
+    assert not app.exception
+    assert app.session_state["booster"] is not premier
+    assert any("Debug" in b.label for b in app.button)  # toujours disponible pour un 3e booster

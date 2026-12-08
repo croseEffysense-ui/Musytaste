@@ -1,13 +1,14 @@
 """Démo Musytaste : booster quotidien, collection et compte Spotify."""
 
 import html
+import json
 import random
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from musytaste import spotify
+from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import catalogue_demo
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -36,12 +37,14 @@ LIBELLES = {
 }
 
 
-def carte_html(carte) -> str:
+def carte_html(carte, possedee: bool = True) -> str:
+    """Une carte ; grisée si le joueur ne la possède pas encore."""
     couleur = COULEURS[carte.rarete]
     initiales = "".join(mot[0] for mot in carte.nom.split()[:2]).upper()
+    grise = "" if possedee else "filter:grayscale(1);opacity:0.45;"
     return (
         f'<div style="border:3px solid {couleur};border-radius:14px;padding:16px 10px;'
-        f'text-align:center;margin-bottom:12px;background:{couleur}1a">'
+        f'text-align:center;margin-bottom:12px;background:{couleur}1a;{grise}">'
         f'<div style="font-size:2.4rem;font-weight:700;color:{couleur}">{html.escape(initiales)}</div>'
         f'<div style="font-weight:600;margin-top:6px">{html.escape(carte.nom)}</div>'
         f'<div style="font-size:0.85rem;opacity:0.75">{html.escape(carte.categorie_label)}</div>'
@@ -110,12 +113,13 @@ def indicateur_base() -> None:
             st.rerun()
 
 
-def afficher_cartes(cartes, exemplaires: dict | None = None) -> None:
+def afficher_cartes(cartes, exemplaires: dict | None = None, griser_absentes: bool = False) -> None:
     for debut in range(0, len(cartes), 3):
         colonnes = st.columns(3)
         for colonne, carte in zip(colonnes, cartes[debut:debut + 3]):
             with colonne:
-                st.markdown(carte_html(carte), unsafe_allow_html=True)
+                possedee = not griser_absentes or carte.id in (exemplaires or {})
+                st.markdown(carte_html(carte, possedee), unsafe_allow_html=True)
                 if exemplaires and exemplaires.get(carte.id, 1) > 1:
                     st.caption(f"× {exemplaires[carte.id]}")
 
@@ -155,11 +159,54 @@ def traiter_retour_spotify(conf: dict) -> None:
                 st.session_state["spotify_profil"] = profil
                 # La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur).
                 st.session_state["joueur_id"] = depot().joueur_par_spotify(profil["id"], profil.get("display_name"))
+                st.session_state.pop("deconnecte", None)
             except spotify.ErreurSpotify as erreur:
                 st.session_state["spotify_erreur"] = str(erreur)
     else:
         return
     st.query_params.clear()  # un code ne sert qu'une fois
+
+
+def maintenir_session() -> None:
+    """Reconnecte le joueur grâce au cookie de session, ou ouvre une session s'il vient de se connecter."""
+    if st.session_state.get("deconnecte"):
+        return
+    maintenant = datetime.now(timezone.utc)
+    try:
+        if "joueur_id" not in st.session_state:
+            jeton = st.context.cookies.get(sessions.NOM_COOKIE)
+            if joueur := sessions.joueur_de_session(depot(), jeton, maintenant):
+                st.session_state["joueur_id"] = joueur
+                st.session_state["session_jeton"] = jeton
+        elif "session_jeton" not in st.session_state:
+            jeton = sessions.ouvrir_session(depot(), st.session_state["joueur_id"], maintenant)
+            st.session_state["session_jeton"] = jeton
+            st.session_state["cookie_a_ecrire"] = (jeton, sessions.DUREE_SESSION_JOURS * 86400)
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        pass
+
+
+def ecrire_cookie_en_attente() -> None:
+    """Écrit (ou efface, avec une durée de 0) le cookie de session dans le navigateur."""
+    en_attente = st.session_state.pop("cookie_a_ecrire", None)
+    if en_attente is None:
+        return
+    valeur, duree = en_attente
+    cookie = json.dumps(f"{sessions.NOM_COOKIE}={valeur}; path=/; max-age={duree}; SameSite=Lax")
+    st.html(
+        f"<script>document.cookie = {cookie} + (location.protocol === 'https:' ? '; Secure' : '');</script>",
+        unsafe_allow_javascript=True,
+    )
+
+
+def bouton_deconnexion() -> None:
+    if st.button("Se déconnecter"):
+        sessions.fermer_session(depot(), st.session_state.get("session_jeton"))
+        for cle in ("spotify_jeton", "spotify_profil", "joueur_id", "booster", "session_jeton"):
+            st.session_state.pop(cle, None)
+        st.session_state["deconnecte"] = True  # le cookie reste lisible jusqu'au rechargement de la page
+        st.session_state["cookie_a_ecrire"] = ("", 0)
+        st.rerun()
 
 
 def onglet_spotify() -> None:
@@ -173,13 +220,21 @@ def onglet_spotify() -> None:
 
     profil = st.session_state.get("spotify_profil")
     if profil is None:
-        st.write("Reliez votre compte pour que le jeu suive ce que vous écoutez.")
-        st.caption("Prototype : seuls les 5 testeurs déclarés dans l'app Spotify peuvent se connecter.")
+        joueur_id = st.session_state.get("joueur_id")
+        if joueur_id:
+            # Reconnecté par le cookie : le compte joueur est retrouvé, mais pas le jeton Spotify.
+            st.success(f"Connecté : {depot().nom_joueur(joueur_id) or 'joueur'}")
+            st.write("Reconnectez Spotify pour voir vos dernières écoutes.")
+        else:
+            st.write("Reliez votre compte pour que le jeu suive ce que vous écoutez.")
+            st.caption("Prototype : seuls les 5 testeurs déclarés dans l'app Spotify peuvent se connecter.")
         state, verificateur = demandes_spotify().creer()
         url = spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
-        st.link_button("Relier mon compte Spotify", url, type="primary")
+        st.link_button("Reconnecter Spotify" if joueur_id else "Relier mon compte Spotify", url, type="primary")
         st.caption("Adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
         st.code(conf["redirect_uri"], language=None)
+        if joueur_id:
+            bouton_deconnexion()
         return
 
     st.success(f"Compte relié : {profil.get('display_name') or profil['id']}")
@@ -192,15 +247,13 @@ def onglet_spotify() -> None:
         st.write("Vos dernières écoutes :")
         for e in ecoutes:
             st.write(f"- **{e['titre']}** — {e['artistes']}")
-    if st.button("Délier"):
-        for cle in ("spotify_jeton", "spotify_profil", "joueur_id", "booster"):
-            st.session_state.pop(cle, None)
-        st.rerun()
+    bouton_deconnexion()
 
 
 conf_spotify = config_spotify()
 if conf_spotify:
     traiter_retour_spotify(conf_spotify)
+maintenir_session()
 
 def onglet_booster() -> None:
     st.title("Booster quotidien")
@@ -212,37 +265,58 @@ def onglet_booster() -> None:
             st.session_state["booster"] = tirer_booster("quotidien", CATALOGUE, REGLAGES, random.Random())
     else:
         maintenant = datetime.now(timezone.utc)
-        ignorer = mode_apercu() and st.checkbox("Outil de test : ignorer la limite d'un booster par jour")
         disponible = booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
-        if disponible or ignorer:
+        if disponible:
             if st.button("Ouvrir mon booster du jour", type="primary"):
                 try:
                     st.session_state["booster"] = ouvrir_booster_quotidien(
-                        depot(), joueur_id, CATALOGUE, REGLAGES, random.Random(), maintenant, ignorer_limite=ignorer
+                        depot(), joueur_id, CATALOGUE, REGLAGES, random.Random(), maintenant
                     )
                     st.rerun()  # réaffiche la page : le bouton disparaît, la collection est à jour
                 except BoosterDejaOuvert:
                     st.warning("Booster déjà ouvert aujourd'hui.")
-        elif "booster" not in st.session_state:
-            st.info("Booster du jour déjà ouvert. Revenez demain, après minuit (heure de Paris) !")
+        else:
+            if "booster" not in st.session_state:
+                st.info("Booster du jour déjà ouvert. Revenez demain, après minuit (heure de Paris) !")
+            # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU).
+            if mode_apercu() and st.button("🛠️ Debug : ouvrir un autre booster"):
+                st.session_state["booster"] = ouvrir_booster_quotidien(
+                    depot(), joueur_id, CATALOGUE, REGLAGES, random.Random(), maintenant, ignorer_limite=True
+                )
+                st.rerun()
 
     if booster := st.session_state.get("booster"):
         afficher_cartes(booster)
 
 
 def onglet_collection() -> None:
+    """Tout le catalogue, par catégorie ; les cartes pas encore obtenues sont grisées."""
     joueur_id = st.session_state.get("joueur_id")
+    possedees = depot().collection(joueur_id) if joueur_id else {}
     if joueur_id is None:
-        st.info("Reliez votre compte dans l'onglet Spotify pour voir votre collection.")
-        return
-    possedees = depot().collection(joueur_id)
+        st.info("Reliez votre compte dans l'onglet Spotify pour garder vos cartes. Voici toutes les cartes du jeu.")
+    else:
+        obtenues = sum(1 for carte_id in possedees if carte_id in CARTES_PAR_ID)
+        st.write(f"**{obtenues}** cartes différentes sur {len(CATALOGUE)}.")
+
     ordre = REGLAGES["raretes"]["ordre"]
-    cartes = sorted(
-        (CARTES_PAR_ID[i] for i in possedees if i in CARTES_PAR_ID),
-        key=lambda c: (-ordre.index(c.rarete), c.categorie_label, c.nom),
-    )
-    st.write(f"**{len(cartes)}** cartes différentes sur {len(CATALOGUE)}.")
-    afficher_cartes(cartes, possedees)
+    colonne_affichage, colonne_rarete = st.columns(2)
+    affichage = colonne_affichage.selectbox("Afficher", ["Toutes", "Possédées", "Manquantes"])
+    rarete = colonne_rarete.selectbox("Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"))
+
+    for categorie, info in REGLAGES["categories"].items():
+        de_la_categorie = [c for c in CATALOGUE if c.categorie == categorie]
+        cartes = [
+            c for c in de_la_categorie
+            if rarete in ("toutes", c.rarete)
+            and (affichage == "Toutes" or (c.id in possedees) == (affichage == "Possédées"))
+        ]
+        if not cartes:
+            continue
+        obtenues = sum(c.id in possedees for c in de_la_categorie)
+        st.subheader(f"{info['label']} · {obtenues}/{len(de_la_categorie)}")
+        cartes.sort(key=lambda c: (-ordre.index(c.rarete), c.nom))
+        afficher_cartes(cartes, possedees, griser_absentes=True)
 
 
 indicateur_base()
@@ -257,3 +331,5 @@ with tab_collection:
 
 with tab_compte:
     onglet_spotify()
+
+ecrire_cookie_en_attente()

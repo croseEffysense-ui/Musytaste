@@ -118,9 +118,10 @@ class FauxClient:
 
 
 def test_etat_supabase_ok():
-    etat = DepotSupabase(FauxClient({"joueurs": 2, "collection": 9, "boosters": 3})).verifier()
+    comptes = {"joueurs": 2, "collection": 9, "boosters": 3, "sessions": 4}
+    etat = DepotSupabase(FauxClient(comptes)).verifier()
     assert etat.niveau == "ok"
-    assert etat.lignes == {"joueurs": 2, "collection": 9, "boosters": 3}
+    assert etat.lignes == comptes
     assert etat.latence_ms is not None
 
 

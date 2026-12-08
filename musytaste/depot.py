@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 
-TABLES = ("joueurs", "collection", "boosters")
+TABLES = ("joueurs", "collection", "boosters", "sessions")
 
 
 @dataclass
@@ -48,11 +48,25 @@ class DepotMemoire:
         self._joueurs: dict[str, dict] = {}       # spotify_id -> joueur
         self._collection: dict[tuple, int] = {}   # (joueur_id, carte_id) -> exemplaires
         self._boosters: list[dict] = []
+        self._sessions: dict[str, tuple[str, datetime]] = {}  # empreinte du jeton -> (joueur_id, expire_le)
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
         joueur["nom"] = nom
         return joueur["id"]
+
+    def nom_joueur(self, joueur_id: str) -> str | None:
+        return next((j["nom"] for j in self._joueurs.values() if j["id"] == joueur_id), None)
+
+    def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime) -> None:
+        self._sessions[empreinte] = (joueur_id, expire_le)
+
+    def joueur_de_session(self, empreinte: str, maintenant: datetime) -> str | None:
+        session = self._sessions.get(empreinte)
+        return session[0] if session and session[1] > maintenant else None
+
+    def supprimer_session(self, empreinte: str) -> None:
+        self._sessions.pop(empreinte, None)
 
     def dernier_booster(self, joueur_id: str, type_booster: str) -> datetime | None:
         dates = [b["ouvert_le"] for b in self._boosters if b["joueur_id"] == joueur_id and b["type"] == type_booster]
@@ -73,7 +87,12 @@ class DepotMemoire:
             "memoire",
             "Base de données non configurée : données en mémoire, perdues au redémarrage",
             "Ajoutez la section [supabase] dans les secrets (voir docs/SETUP.md, section 7).",
-            lignes={"joueurs": len(self._joueurs), "collection": len(self._collection), "boosters": len(self._boosters)},
+            lignes={
+                "joueurs": len(self._joueurs),
+                "collection": len(self._collection),
+                "boosters": len(self._boosters),
+                "sessions": len(self._sessions),
+            },
         )
 
 
@@ -90,6 +109,26 @@ class DepotSupabase:
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         reponse = self.db.table("joueurs").upsert({"spotify_id": spotify_id, "nom": nom}, on_conflict="spotify_id").execute()
         return reponse.data[0]["id"]
+
+    def nom_joueur(self, joueur_id: str) -> str | None:
+        reponse = self.db.table("joueurs").select("nom").eq("id", joueur_id).limit(1).execute()
+        return reponse.data[0]["nom"] if reponse.data else None
+
+    def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime) -> None:
+        self.db.table("sessions").insert(
+            {"empreinte": empreinte, "joueur_id": joueur_id, "expire_le": expire_le.isoformat()}
+        ).execute()
+
+    def joueur_de_session(self, empreinte: str, maintenant: datetime) -> str | None:
+        reponse = (
+            self.db.table("sessions").select("joueur_id")
+            .eq("empreinte", empreinte).gt("expire_le", maintenant.isoformat())
+            .limit(1).execute()
+        )
+        return reponse.data[0]["joueur_id"] if reponse.data else None
+
+    def supprimer_session(self, empreinte: str) -> None:
+        self.db.table("sessions").delete().eq("empreinte", empreinte).execute()
 
     def dernier_booster(self, joueur_id: str, type_booster: str) -> datetime | None:
         reponse = (

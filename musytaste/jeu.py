@@ -1,12 +1,14 @@
 """Actions de jeu qui touchent aux données d'un joueur."""
 
 import random
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from musytaste import maitrise
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
-from musytaste.ecoutes import Ecoute, ecoutes_valides
+from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
 
 
 class BoosterDejaOuvert(Exception):
@@ -17,13 +19,38 @@ class CatalogueVide(Exception):
     pass
 
 
-def importer_ecoutes(depot, joueur_id: str, ecoutes: list[Ecoute], reglages: dict, maintenant: datetime) -> int:
-    """Ajoute au catalogue les artistes, albums et morceaux des écoutes valides.
+@dataclass(frozen=True)
+class ResultatImport:
+    elements_crees: int      # artistes, albums et morceaux entrés dans le catalogue
+    ecoutes_ajoutees: int    # écoutes valides nouvelles dans l'historique du joueur
 
-    Un élément déjà présent n'est pas recréé : il garde son créateur. Rend le nombre d'éléments créés.
+
+def importer_ecoutes(
+    depot, joueur_id: str, ecoutes: list[Ecoute], reglages: dict, maintenant: datetime
+) -> ResultatImport:
+    """Ajoute au catalogue les artistes, albums et morceaux des écoutes valides, puis garde ces
+    écoutes dans l'historique du joueur (elles font monter la maîtrise).
+
+    Un élément déjà présent n'est pas recréé : il garde son créateur. Une écoute déjà dans
+    l'historique (même morceau, même fin) n'est pas comptée deux fois.
     """
-    lot = lot_depuis_ecoutes(ecoutes_valides(ecoutes, reglages), reglages)
-    return depot.enregistrer_lot(lot, joueur_id, maintenant) if lot else 0
+    valides = ecoutes_valides(ecoutes, reglages)
+    if not valides:
+        return ResultatImport(0, 0)
+    crees = depot.enregistrer_lot(lot_depuis_ecoutes(valides, reglages), joueur_id, maintenant)
+    ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in valides])
+    return ResultatImport(crees, ajoutees)
+
+
+def import_spotify_du(dernier_import: datetime | None, maintenant: datetime, reglages: dict) -> bool:
+    """Les écoutes Spotify sont réimportées à chaque visite, au plus toutes les `import_intervalle_minutes`."""
+    intervalle = timedelta(minutes=reglages["catalogue"]["import_intervalle_minutes"])
+    return dernier_import is None or maintenant - dernier_import >= intervalle
+
+
+def maitrises(depot, joueur_id: str, entites: list, reglages: dict) -> dict[str, maitrise.Maitrise]:
+    """Maîtrise des cartes du joueur et pré-maîtrise des cartes écoutées qu'il n'a pas encore."""
+    return maitrise.calculer(depot.historique(joueur_id), entites, depot.obtentions(joueur_id), reglages)
 
 
 def catalogue_du_jeu(depot, reglages: dict) -> list[Carte]:
@@ -72,6 +99,6 @@ def ouvrir_booster_quotidien(
     tirees = tirer_booster("quotidien", catalogue, reglages, rng)
     depot.enregistrer_booster(joueur_id, "quotidien", [c.id for c in tirees], maintenant)
     for carte in tirees:
-        depot.ajouter_carte(joueur_id, carte.id, exemplaires_max(reglages))
+        depot.ajouter_carte(joueur_id, carte.id, exemplaires_max(reglages), maintenant)
     depot.marquer_premier_tirage([c.id for c in tirees], joueur_id, maintenant)
     return tirees

@@ -90,7 +90,7 @@ def test_les_cartes_entrent_dans_la_collection():
 def test_exemplaires_plafonnes_au_stock_maximum():
     depot, joueur = nouveau_joueur()
     for _ in range(20):
-        depot.ajouter_carte(joueur, "carte-x", exemplaires_max(REGLAGES))
+        depot.ajouter_carte(joueur, "carte-x", exemplaires_max(REGLAGES), datetime.now(UTC))
     assert depot.collection(joueur)["carte-x"] == 1 + REGLAGES["doublons"]["stock_max_par_carte"]
 
 
@@ -152,7 +152,10 @@ class FauxClient:
 
 
 def test_etat_supabase_ok():
-    comptes = {"joueurs": 2, "collection": 9, "boosters": 3, "sessions": 4, "artistes": 5, "albums": 6, "morceaux": 7}
+    comptes = {
+        "joueurs": 2, "collection": 9, "boosters": 3, "sessions": 4, "artistes": 5, "albums": 6, "morceaux": 7,
+        "ecoutes": 8, "jetons_spotify": 1,
+    }
     etat = DepotSupabase(FauxClient(comptes)).verifier()
     assert etat.niveau == "ok"
     assert etat.lignes == comptes

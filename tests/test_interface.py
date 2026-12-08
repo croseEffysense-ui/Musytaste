@@ -2,6 +2,9 @@ from datetime import datetime, timezone
 
 from interface import date_lisible, echapper_markdown, provenance
 from musytaste.catalogue import Entite
+from musytaste.reglages import charger
+
+REGLAGES = charger()
 
 PARIS = "Europe/Paris"
 NOMS = {"j-alice": "Alice", "j-bob": "Bob"}
@@ -41,3 +44,22 @@ def test_nom_de_joueur_lu_comme_du_texte():
     assert echapper_markdown("*Star*_[x](y)") == r"\*Star\*\_\[x\]\(y\)"
     entite = morceau(cree_par="j-x", cree_le=datetime(2026, 12, 8, tzinfo=timezone.utc))
     assert "**\\*Star\\***" in provenance(entite, None, {"j-x": "*Star*"}.get, PARIS)[0]
+
+
+def test_comment_gagner_reprend_les_reglages():
+    from interface import comment_gagner
+
+    conf = REGLAGES["maitrise"]
+    assert f"{conf['morceau_part_ecoutee_min_pct']} %" in comment_gagner("morceau", REGLAGES)
+    assert "featurings" in comment_gagner("artiste", REGLAGES)
+    assert "Or" in comment_gagner("album", REGLAGES)
+
+
+def test_badge_de_maitrise():
+    from interface import badge_maitrise
+    from musytaste.maitrise import Maitrise
+
+    assert "Argent" in badge_maitrise(Maitrise(5, "argent", 20, "or"))
+    assert "⏳ 3 pts" in badge_maitrise(Maitrise(3, None, None, None, en_attente=3))
+    assert badge_maitrise(Maitrise(0, None, None, None)) == ""
+    assert badge_maitrise(None) == ""

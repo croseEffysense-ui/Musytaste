@@ -24,7 +24,7 @@ Tout ce qui est poussé est visible par tous : jamais de secret, de vraie donné
 
 ## 3. Aperçu sur Streamlit Community Cloud
 - [ ] Se connecter sur https://share.streamlit.io avec le compte GitHub.
-- [ ] Créer l'app **principale** : dépôt `Musytaste`, branche `main`, fichier `app.py`. Son adresse fixe sert aussi d'adresse de retour Spotify.
+- [ ] Créer l'app **principale** : dépôt `Musytaste`, branche `main`, fichier `app.py`. Son adresse fixe sert aussi d'adresse de retour Spotify. Provisoirement, l'app suit `feature/demo-booster` tant que cette branche n'est pas fusionnée dans `main`.
 - [ ] Créer une app **de test** reliée à une branche `preview` : on y fusionne une branche à vérifier avant `main`.
 - [ ] Dans les réglages avancés de chaque app : choisir la version de Python la plus proche de celle du PC, et coller le contenu de `secrets.toml` dans **Secrets**.
 - [ ] Ajouter `MODE_APERCU = true` dans les secrets de l'app de test uniquement (outils de test visibles).
@@ -38,7 +38,7 @@ Limites à connaître :
 
 ## 4. Environnement Python et contrôles automatiques
 - [ ] Créer l'environnement virtuel : `python -m venv .venv`, puis l'activer.
-- [ ] Installer les dépendances : `pip install -r requirements.txt` (fichier créé avec la première version de l'app).
+- [ ] Installer les dépendances : `pip install -r requirements.txt`.
 - [ ] Lancer l'app en local : `streamlit run app.py`.
 - [ ] Lancer les tests : `pytest`.
 - [ ] Ajouter un contrôle GitHub Actions qui lance `pytest` (tests, simulations, cohérence de `config/reglages.json`) à chaque demande de fusion.
@@ -56,7 +56,10 @@ Limites à connaître :
 - [ ] Tester : écran « Compte » → « Relier mon compte Spotify ». Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
 - En local, ouvrir l'app par `http://127.0.0.1:8501` (et non `localhost`), sinon l'adresse de retour ne correspond pas.
 
-Limites actuelles : la liaison n'est gardée que dans la session du navigateur (pas encore de base de données), et l'interdiction de lier un compte Spotify à deux joueurs est codée mais pas encore branchée (pas encore de comptes joueurs).
+Limites actuelles :
+- La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur), qui reste connecté 30 jours grâce à un cookie.
+- L'accès Spotify (jeton de renouvellement) est gardé dans Supabase : les écoutes sont importées à chaque visite, au plus toutes les 15 min. Seules les 50 dernières écoutes sont visibles à chaque import.
+- Le délai de 30 jours après avoir délié un compte est codé mais pas branché (pas encore de bouton « délier »).
 
 ## 6. Données et droits
 - [ ] Aucun export d'écoute réel dans le dépôt.
@@ -64,8 +67,9 @@ Limites actuelles : la liaison n'est gardée que dans la session du navigateur (
 
 ## 7. Base de données Supabase
 - [ ] Créer un compte sur https://supabase.com (connexion avec GitHub possible), puis **New project** : région Europe (Paris ou Francfort), mot de passe de base généré et rangé dans un gestionnaire de mots de passe.
-- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `artistes`, `albums`, `morceaux`.
+- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `sessions`, `artistes`, `albums`, `morceaux`, `album_artistes`, `morceau_artistes`, `ecoutes`, `jetons_spotify`.
 - Base déjà créée avant le catalogue dynamique : appliquer une fois `supabase/migrations/20261208120000_catalogue_dynamique.sql` (⚠️ efface joueurs, collections et boosters). Les migrations ne sont jamais lancées automatiquement.
+- Base déjà créée avant la maîtrise : appliquer une fois `supabase/migrations/20261208180000_historique_maitrise.sql` (n'efface rien ; ajoute l'historique d'écoute et l'accès Spotify gardé). À faire avant de déployer le code qui l'utilise.
 - [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
   - la **Project URL** (`https://xxxx.supabase.co`) ;
   - la clé **secret** (`sb_secret_…`) ou, sur un ancien projet, la clé **service_role**.

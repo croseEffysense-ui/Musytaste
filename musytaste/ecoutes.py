@@ -55,6 +55,31 @@ class Ecoute:
     duree_estimee: bool = False  # True quand la source ne donne pas la durée (Spotify)
 
 
+@dataclass(frozen=True)
+class EcouteHistorique:
+    """Une écoute valide gardée dans l'historique d'un joueur : de quoi calculer la maîtrise.
+
+    Le morceau renvoie au catalogue (son album et ses artistes y sont). Une même écoute importée
+    deux fois (Spotify rend les 50 dernières à chaque import) est reconnue par (morceau, fin).
+    """
+
+    morceau_id: str
+    debut: datetime
+    duree_ecoutee_s: float
+    source: str
+    confiance: str
+    duree_estimee: bool = False
+
+    @property
+    def fin(self) -> datetime:
+        return self.debut + timedelta(seconds=self.duree_ecoutee_s)
+
+    @classmethod
+    def depuis(cls, ecoute: Ecoute) -> "EcouteHistorique":
+        return cls(ecoute.morceau.id, ecoute.debut, ecoute.duree_ecoutee_s, ecoute.source, ecoute.confiance,
+                   ecoute.duree_estimee)
+
+
 def confiance_de(source: str, reglages: dict) -> str:
     for niveau, info in reglages["anti_triche"]["confiance"].items():
         if source in info["sources"]:

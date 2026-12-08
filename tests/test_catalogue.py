@@ -119,7 +119,7 @@ def test_import_seulement_les_ecoutes_valides():
 
 def test_import_remplit_les_trois_categories():
     depot, alice, _ = nouveau_depot()
-    crees = importer_ecoutes(depot, alice, [ecoute()], REGLAGES, MAINTENANT)
+    crees = importer_ecoutes(depot, alice, [ecoute()], REGLAGES, MAINTENANT).elements_crees
     assert crees == 4  # 2 artistes, 1 album, 1 morceau
     assert {e.categorie for e in depot.entites_catalogue()} == set(CATEGORIES_DYNAMIQUES)
 
@@ -128,7 +128,7 @@ def test_element_deja_present_non_recree_et_createur_conserve():
     depot, alice, bob = nouveau_depot()
     importer_ecoutes(depot, alice, [ecoute()], REGLAGES, MAINTENANT)
     plus_tard = MAINTENANT + timedelta(hours=1)
-    crees = importer_ecoutes(depot, bob, [ecoute(), ecoute("sim:track:2")], REGLAGES, plus_tard)
+    crees = importer_ecoutes(depot, bob, [ecoute(), ecoute("sim:track:2")], REGLAGES, plus_tard).elements_crees
     assert crees == 1  # seul le nouveau morceau
     elements = par_cle(depot)
     assert len(elements) == 5
@@ -182,7 +182,9 @@ def test_deux_joueurs_simules_se_recoupent_sans_doublon():
     depot, alice, bob = nouveau_depot()
     importer_ecoutes(depot, alice, ecoutes_simulees(REGLAGES, random.Random(1), MAINTENANT), REGLAGES, MAINTENANT)
     avant = len(depot.entites_catalogue())
-    crees = importer_ecoutes(depot, bob, ecoutes_simulees(REGLAGES, random.Random(2), MAINTENANT), REGLAGES, MAINTENANT)
+    crees = importer_ecoutes(
+        depot, bob, ecoutes_simulees(REGLAGES, random.Random(2), MAINTENANT), REGLAGES, MAINTENANT
+    ).elements_crees
     assert len(depot.entites_catalogue()) == avant + crees
     assert crees < avant  # univers fictif commun : une partie était déjà là
 

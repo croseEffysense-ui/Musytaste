@@ -18,7 +18,7 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | Progression | Niveaux 1 à 50, XP totale = 6 × (N − 1)^2,6 ; collection permanente + saisons de 10 semaines |
 | Données d'écoute | Spotify visé ; stratégie multi-sources (Android, Last.fm, export RGPD, API Spotify) |
 | Compte | Un compte de la source d'écoute ne peut être lié qu'à un seul compte joueur |
-| Développement | Dépôt GitHub privé, Claude sur un PC distant, vérification sur téléphone via un aperçu web protégé |
+| Développement | Dépôt GitHub public, Claude sur un PC distant, vérification sur téléphone via un aperçu web protégé |
 
 **Point bloquant.** La politique développeur de Spotify interdit les fonctionnalités de jeu et limite le mode développement à 5 utilisateurs. Le jeu ne doit pas dépendre de l'API Spotify pour son lancement public (section 7).
 
@@ -65,13 +65,15 @@ Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant.
 | Platine | 150 pts | 50 pts | 180 pts |
 | Holo | 500 pts | 100 pts | 500 pts |
 
-- **Artiste** : 1 pt par écoute valide d'un de ses morceaux.
+- **Artiste** : 1 pt par écoute valide d'un de ses morceaux, featurings compris (tous les artistes crédités sur le morceau).
 - **Morceau** : 1 pt par écoute dépassant 50 % de sa durée.
-- **Album** : 1 pt par morceau distinct écouté, +10 pts pour l'album écouté en entier dans une session.
+- **Album** : 1 pt par morceau distinct écouté, +10 pts pour l'album écouté en entier dans une session (bonus pas encore codé : la notion de session d'écoute reste à définir, section 11).
 - **Label, genre, producteur** : 1 pt par écoute d'un artiste ou morceau rattaché.
 - **Salle, festival** : 1 pt par écoute d'un artiste qui s'y est produit.
 - **Moments historiques, objets cultes** : pas de maîtrise par l'écoute ; ils montent via les sets et les missions.
-- **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or.
+- **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or. C'est la date de l'écoute qui compte : une écoute faite avant l'obtention reste de la pré-maîtrise, même si elle est importée après. Les points gagnés après l'obtention s'ajoutent sans plafond.
+- **Calcul** : la maîtrise est recalculée à partir de l'historique d'écoute du joueur (section 2.6) et de la date d'obtention de chaque carte ; elle n'est pas stockée. Points par écoute : `maitrise.points` ; part du morceau à dépasser : `maitrise.morceau_part_ecoutee_min_pct`.
+- **Pas encore appliqués** : plafond de maîtrise par carte et par jour, et limite de 3 écoutes d'un même morceau par heure (section 8) ; bonus de maîtrise des doublons (section 4.2) ; XP des paliers (section 6.1).
 
 ### 2.4 Attributs d'une carte
 
@@ -103,7 +105,8 @@ Avec un catalogue de plusieurs millions de cartes, la satisfaction vient des set
 
 Le catalogue fictif de départ est abandonné. Le catalogue est vide au lancement et se construit avec les écoutes des joueurs.
 
-- **Quand** : à chaque connexion d'un joueur, l'app récupère ses écoutes récentes (50 au plus, `catalogue.ecoutes_importees_max`) et ne garde que les écoutes valides (30 s ou plus, section 8).
+- **Quand** : à la connexion Spotify, puis à chaque visite du joueur, au plus toutes les 15 min (`catalogue.import_intervalle_minutes`), l'app récupère ses écoutes récentes (50 au plus, `catalogue.ecoutes_importees_max`) et ne garde que les écoutes valides (30 s ou plus, section 8). L'accès Spotify est gardé en base (jeton de renouvellement) pour ne pas redemander la connexion ; si Spotify le refuse, il est effacé et le joueur doit relier son compte à nouveau. Limite : si le joueur écoute plus de 50 morceaux entre deux visites, les plus anciens ne sont pas vus.
+- **Historique** : les écoutes valides sont aussi gardées dans l'historique du joueur, qui fait monter la maîtrise (section 2.3). Une écoute importée deux fois (même morceau, même fin d'écoute) ne compte qu'une fois.
 - **Quoi** : pour chaque écoute, le morceau, son album et tous leurs artistes. Catégories concernées pour l'instant : Artiste, Album, Morceau.
 - **Pas de doublon** : un élément est identifié par l'identifiant de sa source (ex. `spotify:track:…`). Un élément déjà présent n'est pas recréé, même s'il vient d'un autre joueur. L'ISRC du morceau est gardé pour reconnaître plus tard un même morceau entre deux sources.
 - **Relations** : un morceau appartient à un album ; un album et un morceau ont un ou plusieurs artistes, rangés dans l'ordre (le premier est l'artiste principal). Les featurings sont donc reliés à l'artiste invité, ce qui servira à la maîtrise Artiste (section 2.3) et à la réserve Affinité.
@@ -151,7 +154,7 @@ Parts identiques pour les deux boosters. La part Écoute ami reste toujours sup�
 | Au moins 1 légendaire | ~6 % (environ 1 tous les 17 jours) | ~1,5 % |
 
 - **Nouveau jour** : le booster quotidien redevient disponible à minuit, heure de Paris (fuseau réglable dans `config/reglages.json`).
-- **Filet de sécurité** : après 25 boosters quotidiens sans légendaire, le suivant en contient une.
+- **Filet de sécurité** : après 25 boosters quotidiens sans légendaire, le suivant en contient une (pas encore codé).
 - **Booster d'écoute** : 1 toutes les 60 min d'écoute valide, 4 par jour à plein rendement, puis 1 toutes les 120 min jusqu'à 6 par jour.
 - **Réserve** : 2 boosters d'écoute non réclamés au maximum ; il faut ouvrir l'app pour les réclamer.
 
@@ -297,18 +300,18 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 - **Dépôt GitHub public** : jamais de secret, de vraie donnée d'écoute ni d'image prise sur le web dans le dépôt.
 - **Aperçu** : Streamlit Community Cloud, une app principale sur `main` (adresse fixe, utilisée aussi comme adresse de retour Spotify) et une app de test sur la branche `preview`.
 - **Logique de jeu en Python pur** dans `musytaste/`, séparée de l'interface Streamlit (`app.py`).
-- **Stockage** : le disque de Streamlit Community Cloud est effacé au redémarrage ; la progression des joueurs ira dans une base externe.
+- **Stockage** : le disque de Streamlit Community Cloud est effacé au redémarrage ; les joueurs, leur collection, leur historique d'écoute et le catalogue sont dans une base Supabase (`supabase/schema.sql`).
 - **Outils de test dans l'aperçu uniquement** : avancer le temps, simuler une écoute, profils types, faux amis, forcer un tirage, fixer le niveau, journal du tirage.
 - **Tous les chiffres dans `config/reglages.json`**, jamais dans le code.
 - **Contrôles automatiques** : simulation de 100 000 boosters, simulation de progression, scénarios de triche, cohérence des réglages.
 
 Ordre de développement :
-1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection.
-2. Outils de test.
-3. Maîtrise, doublons, Vinyles, XP et niveaux.
+1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection. *(fait)*
+2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire)*
+3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute et pré-maîtrise faites ; doublons, Vinyles, XP et niveaux à faire)*
 4. Tirage par réserves, faux amis, échanges, liste de souhaits.
 5. Sets, missions, paliers.
-6. Connexion Spotify en mode développement.
+6. Connexion Spotify en mode développement. *(partiel : liaison PKCE, import des écoutes récentes à chaque visite)*
 7. App Android avec lecture du morceau en cours.
 8. Last.fm et import de l'export Spotify.
 
@@ -341,4 +344,5 @@ Ordre de développement :
 - [ ] Visuels générés avant tout test extérieur à l'équipe.
 - [ ] Vérification juridique de l'usage des noms d'artistes.
 - [ ] Publier ou non les taux de tirage dans l'app.
-- [ ] Base de données pour la progression des joueurs (le stockage Streamlit est temporaire).
+- [x] Base de données pour la progression des joueurs (le stockage Streamlit est temporaire) → Supabase.
+- [ ] Définition d'une session d'écoute, pour le bonus « album écouté en entier » (section 2.3).

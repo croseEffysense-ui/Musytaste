@@ -11,8 +11,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from musytaste.catalogue import Entite, decouper_id_carte
+from musytaste.ecoutes import EcouteHistorique
 
-TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux")
+TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
+          "jetons_spotify")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 
@@ -54,6 +56,9 @@ class DepotMemoire:
         self._boosters: list[dict] = []
         self._sessions: dict[str, tuple[str, datetime]] = {}  # empreinte du jeton -> (joueur_id, expire_le)
         self._catalogue: dict[str, Entite] = {}   # carte_id -> élément ; vide au départ
+        self._obtenu_le: dict[tuple, datetime] = {}  # (joueur_id, carte_id) -> première obtention
+        self._ecoutes: dict[tuple, EcouteHistorique] = {}  # (joueur_id, morceau_id, fin) -> écoute
+        self._jetons_spotify: dict[str, dict] = {}  # joueur_id -> jeton de renouvellement, dernier import
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
@@ -80,12 +85,45 @@ class DepotMemoire:
     def enregistrer_booster(self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime) -> None:
         self._boosters.append({"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment})
 
-    def ajouter_carte(self, joueur_id: str, carte_id: str, max_exemplaires: int) -> None:
+    def ajouter_carte(self, joueur_id: str, carte_id: str, max_exemplaires: int, moment: datetime) -> None:
         cle = (joueur_id, carte_id)
         self._collection[cle] = min(self._collection.get(cle, 0) + 1, max_exemplaires)
+        self._obtenu_le.setdefault(cle, moment)
 
     def collection(self, joueur_id: str) -> dict[str, int]:
         return {carte: n for (joueur, carte), n in self._collection.items() if joueur == joueur_id}
+
+    def obtentions(self, joueur_id: str) -> dict[str, datetime]:
+        """Date de première obtention de chaque carte du joueur."""
+        return {carte: moment for (joueur, carte), moment in self._obtenu_le.items() if joueur == joueur_id}
+
+    def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique]) -> int:
+        """Ajoute les écoutes absentes de l'historique du joueur. Rend le nombre d'écoutes ajoutées."""
+        ajoutees = 0
+        for ecoute in ecoutes:
+            cle = (joueur_id, ecoute.morceau_id, ecoute.fin)
+            if cle not in self._ecoutes:
+                self._ecoutes[cle] = ecoute
+                ajoutees += 1
+        return ajoutees
+
+    def historique(self, joueur_id: str) -> list[EcouteHistorique]:
+        return sorted((e for (joueur, _, _), e in self._ecoutes.items() if joueur == joueur_id), key=lambda e: e.debut)
+
+    def enregistrer_jeton_spotify(self, joueur_id: str, jeton: str) -> None:
+        self._jetons_spotify.setdefault(joueur_id, {"dernier_import_le": None})["jeton"] = jeton
+
+    def jeton_spotify(self, joueur_id: str) -> tuple[str, datetime | None] | None:
+        """(jeton de renouvellement, date du dernier import), ou None si aucun compte Spotify n'est gardé."""
+        ligne = self._jetons_spotify.get(joueur_id)
+        return (ligne["jeton"], ligne["dernier_import_le"]) if ligne else None
+
+    def noter_import_spotify(self, joueur_id: str, moment: datetime) -> None:
+        if joueur_id in self._jetons_spotify:
+            self._jetons_spotify[joueur_id]["dernier_import_le"] = moment
+
+    def supprimer_jeton_spotify(self, joueur_id: str) -> None:
+        self._jetons_spotify.pop(joueur_id, None)
 
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé."""
@@ -123,6 +161,8 @@ class DepotMemoire:
                 "boosters": len(self._boosters),
                 "sessions": len(self._sessions),
                 **par_categorie,
+                "ecoutes": len(self._ecoutes),
+                "jetons_spotify": len(self._jetons_spotify),
             },
         )
 
@@ -174,12 +214,71 @@ class DepotSupabase:
             {"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment.isoformat()}
         ).execute()
 
-    def ajouter_carte(self, joueur_id: str, carte_id: str, max_exemplaires: int) -> None:
-        self.db.rpc("ajouter_carte", {"p_joueur": joueur_id, "p_carte": carte_id, "p_max": max_exemplaires}).execute()
+    def ajouter_carte(self, joueur_id: str, carte_id: str, max_exemplaires: int, moment: datetime) -> None:
+        self.db.rpc(
+            "ajouter_carte",
+            {"p_joueur": joueur_id, "p_carte": carte_id, "p_max": max_exemplaires, "p_moment": moment.isoformat()},
+        ).execute()
 
     def collection(self, joueur_id: str) -> dict[str, int]:
-        reponse = self.db.table("collection").select("carte_id, exemplaires").eq("joueur_id", joueur_id).execute()
-        return {ligne["carte_id"]: ligne["exemplaires"] for ligne in reponse.data}
+        lignes = self._tout_lire("collection", "carte_id, exemplaires", ("carte_id",), joueur_id=joueur_id)
+        return {ligne["carte_id"]: ligne["exemplaires"] for ligne in lignes}
+
+    def obtentions(self, joueur_id: str) -> dict[str, datetime]:
+        lignes = self._tout_lire("collection", "carte_id, premiere_obtention", ("carte_id",), joueur_id=joueur_id)
+        return {ligne["carte_id"]: datetime.fromisoformat(ligne["premiere_obtention"]) for ligne in lignes}
+
+    def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique]) -> int:
+        """Ajoute les écoutes absentes de l'historique (clé : joueur, morceau, fin). Rend le nombre ajouté."""
+        if not ecoutes:
+            return 0
+        lignes = [
+            {
+                "joueur_id": joueur_id, "morceau_id": e.morceau_id, "debut": e.debut.isoformat(),
+                "fin": e.fin.isoformat(), "duree_ecoutee_s": e.duree_ecoutee_s, "duree_estimee": e.duree_estimee,
+                "source": e.source, "confiance": e.confiance,
+            }
+            for e in ecoutes
+        ]
+        reponse = self.db.table("ecoutes").upsert(
+            lignes, on_conflict="joueur_id,morceau_id,fin", ignore_duplicates=True
+        ).execute()
+        return len(reponse.data or [])
+
+    def historique(self, joueur_id: str) -> list[EcouteHistorique]:
+        lignes = self._tout_lire(
+            "ecoutes", "morceau_id, debut, duree_ecoutee_s, source, confiance, duree_estimee",
+            ("debut", "morceau_id"), joueur_id=joueur_id,
+        )
+        return [
+            EcouteHistorique(
+                l["morceau_id"], datetime.fromisoformat(l["debut"]), l["duree_ecoutee_s"], l["source"],
+                l["confiance"], l["duree_estimee"],
+            )
+            for l in lignes
+        ]
+
+    def enregistrer_jeton_spotify(self, joueur_id: str, jeton: str) -> None:
+        self.db.table("jetons_spotify").upsert(
+            {"joueur_id": joueur_id, "jeton_renouvellement": jeton}, on_conflict="joueur_id"
+        ).execute()
+
+    def jeton_spotify(self, joueur_id: str) -> tuple[str, datetime | None] | None:
+        reponse = (
+            self.db.table("jetons_spotify").select("jeton_renouvellement, dernier_import_le")
+            .eq("joueur_id", joueur_id).limit(1).execute()
+        )
+        if not reponse.data:
+            return None
+        ligne = reponse.data[0]
+        dernier = ligne["dernier_import_le"]
+        return ligne["jeton_renouvellement"], datetime.fromisoformat(dernier) if dernier else None
+
+    def noter_import_spotify(self, joueur_id: str, moment: datetime) -> None:
+        self.db.table("jetons_spotify").update({"dernier_import_le": moment.isoformat()}).eq("joueur_id", joueur_id).execute()
+
+    def supprimer_jeton_spotify(self, joueur_id: str) -> None:
+        self.db.table("jetons_spotify").delete().eq("joueur_id", joueur_id).execute()
 
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé.
@@ -217,11 +316,14 @@ class DepotSupabase:
         ], "morceau_id,artiste_id")
         return crees
 
-    def _tout_lire(self, table: str, colonnes: str, ordre: tuple[str, ...]) -> list[dict]:
-        """Lit une table entière, page par page (Supabase plafonne le nombre de lignes par requête)."""
+    def _tout_lire(self, table: str, colonnes: str, ordre: tuple[str, ...], **egal) -> list[dict]:
+        """Lit une table entière (ou ses lignes où colonne = valeur), page par page :
+        Supabase plafonne le nombre de lignes rendues par requête."""
         lignes, debut = [], 0
         while True:
             requete = self.db.table(table).select(colonnes)
+            for colonne, valeur in egal.items():
+                requete = requete.eq(colonne, valeur)
             for colonne in ordre:
                 requete = requete.order(colonne)
             page = requete.range(debut, debut + TAILLE_PAGE - 1).execute().data or []

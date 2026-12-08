@@ -102,6 +102,27 @@ def echanger_code(client_id: str, redirect_uri: str, code: str, verificateur: st
     return reponse.json()
 
 
+class JetonRefuse(ErreurSpotify):
+    """Le jeton de renouvellement n'est plus accepté (accès retiré par le joueur, ou jeton expiré)."""
+
+
+def renouveler_jeton(client_id: str, jeton_renouvellement: str, http=requests) -> dict:
+    """Nouveau jeton d'accès à partir du jeton de renouvellement gardé en base (PKCE : sans secret client).
+
+    Spotify peut rendre un nouveau jeton de renouvellement (`refresh_token`) : il remplace alors l'ancien.
+    """
+    reponse = http.post(
+        URL_JETON,
+        data={"grant_type": "refresh_token", "refresh_token": jeton_renouvellement, "client_id": client_id},
+        timeout=10,
+    )
+    if reponse.status_code in (400, 401):
+        raise JetonRefuse("Spotify n'accepte plus l'accès à vos écoutes : reliez à nouveau votre compte.")
+    if reponse.status_code != 200:
+        raise ErreurSpotify(f"Renouvellement de l'accès Spotify refusé ({reponse.status_code}).")
+    return reponse.json()
+
+
 def appeler_api(jeton: str, chemin: str, http=requests, **parametres) -> dict | None:
     reponse = http.get(
         f"{URL_API}{chemin}",

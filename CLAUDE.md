@@ -30,4 +30,7 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 - Ne jamais utiliser l'API interne de Spotify, extraire le lecteur web, ni demander les identifiants Spotify d'un utilisateur.
 
 ## Priorités actuelles
-Version Streamlit avec écoutes simulées, dans l'ordre de la section 9 de `docs/game-design.md`.
+Version Streamlit, dans l'ordre de la section 9 de `docs/game-design.md`.
+- Fait : étape 1 (catalogue dynamique, booster quotidien, collection, Supabase, connexion Spotify avec import à chaque visite).
+- En cours : étape 3, maîtrise liée à l'écoute et pré-maîtrise faites ; restent doublons, Vinyles, XP et niveaux.
+- Ensuite : étape 2 (outils de test manquants : avancer le temps, forcer un tirage, fixer le niveau), puis remise en ordre du dépôt (fusion dans `main`, contrôles automatiques).

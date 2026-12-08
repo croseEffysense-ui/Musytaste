@@ -29,6 +29,7 @@
 
   "catalogue": {
     "ecoutes_importees_max": 50,
+    "import_intervalle_minutes": 15,
     "rarete_creation": {
       "morceau": { "commune": 100 },
       "artiste": { "commune": 100 },
@@ -98,6 +99,8 @@
       "morceau": [0, 5, 20, 50, 100],
       "album_label_genre_producteur": [0, 15, 60, 180, 500]
     },
+    "points": { "artiste_par_ecoute": 1, "morceau_par_ecoute": 1, "album_par_morceau_distinct": 1 },
+    "morceau_part_ecoutee_min_pct": 50,
     "bonus_album_complet": 10,
     "pre_maitrise_plafond": "or"
   },

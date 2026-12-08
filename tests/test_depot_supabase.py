@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from musytaste.catalogue import lot_depuis_ecoutes
 from musytaste.depot import DepotSupabase
-from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, MorceauSource
+from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, EcouteHistorique, MorceauSource
 from musytaste.reglages import charger
 
 REGLAGES = charger()
@@ -35,7 +35,7 @@ class FauxClient:
     def rpc(self, nom, parametres):
         self.rpcs.append((nom, parametres))
         requete = Requete(self, None)
-        requete.reponse = [{"carte_id": c} for c in parametres["p_cartes"]]
+        requete.reponse = [{"carte_id": c} for c in parametres.get("p_cartes", [])]
         return requete
 
 
@@ -67,3 +67,22 @@ def test_premier_tirage_par_fonction_sql():
     assert marquees == ["morceau:sim:track:1"]
     nom, parametres = client.rpcs[0]
     assert nom == "marquer_premier_tirage" and parametres["p_joueur"] == "joueur-1"
+
+
+def test_historique_sans_doublon_par_joueur_morceau_et_fin():
+    client = FauxClient()
+    ecoute = EcouteHistorique("sim:track:1", MAINTENANT, 60.0, "spotify_api", "haute", duree_estimee=True)
+    depot = DepotSupabase(client)
+    assert depot.enregistrer_ecoutes("joueur-1", [ecoute]) == 1
+    assert depot.enregistrer_ecoutes("joueur-1", [ecoute]) == 0  # déjà dans l'historique
+    table, lignes, options = client.appels[0]
+    assert table == "ecoutes"
+    assert options == {"on_conflict": "joueur_id,morceau_id,fin", "ignore_duplicates": True}
+    assert lignes[0]["fin"] == "2026-12-08T12:01:00+00:00" and lignes[0]["duree_estimee"] is True
+
+
+def test_ajouter_carte_envoie_la_date_d_obtention():
+    client = FauxClient()
+    DepotSupabase(client).ajouter_carte("joueur-1", "morceau:sim:track:1", 6, MAINTENANT)
+    nom, parametres = client.rpcs[0]
+    assert nom == "ajouter_carte" and parametres["p_moment"] == MAINTENANT.isoformat()

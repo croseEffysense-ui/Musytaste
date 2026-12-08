@@ -10,8 +10,18 @@ import streamlit as st
 import composant_booster
 import composant_grille
 import composant_session
-from interface import LIBELLES, PLURIELS, STYLE, carte_html, echapper_markdown, grille_html, provenance
-from musytaste import sessions, spotify
+from interface import (
+    LIBELLES,
+    PALIERS,
+    PLURIELS,
+    STYLE,
+    carte_html,
+    comment_gagner,
+    echapper_markdown,
+    grille_html,
+    provenance,
+)
+from musytaste import jeu, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -20,6 +30,7 @@ from musytaste.jeu import (
     BoosterDejaOuvert,
     CatalogueVide,
     booster_quotidien_disponible,
+    import_spotify_du,
     importer_ecoutes,
     ouvrir_booster_quotidien,
     prochain_booster_quotidien,
@@ -137,14 +148,54 @@ def premiers_tirages(joueur_id: str | None) -> set[str]:
     return {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id}
 
 
+def maitrises_du_joueur(joueur_id: str | None) -> dict:
+    """Maîtrise (et pré-maîtrise) des cartes du joueur, calculée une seule fois par affichage de page."""
+    if joueur_id is None:
+        return {}
+    if "maitrises" not in LECTURES:
+        try:
+            LECTURES["maitrises"] = jeu.maitrises(depot(), joueur_id, entites_du_catalogue(), REGLAGES)
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            LECTURES["maitrises"] = {}
+    return LECTURES["maitrises"]
+
+
 def afficher_cartes(cartes, exemplaires: dict, cle: str, classe: str = "mt-grille") -> str | None:
     """Grille de 3 cartes par ligne (st.columns les empilerait sur téléphone) ; les cartes pas encore
     obtenues sont grisées. Un toucher sur une carte rend son identifiant, pour en montrer le détail."""
+    maitrises = maitrises_du_joueur(st.session_state.get("joueur_id"))
     return composant_grille.grille_cliquable(
-        [(c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1))) for c in cartes],
+        [
+            (c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1),
+                              maitrise=maitrises.get(c.id)))
+            for c in cartes
+        ],
         cle,
         classe,
     )
+
+
+def section_maitrise(carte, maitrise) -> None:
+    """Fiche d'une carte : palier et progression, ou pré-maîtrise gardée si la carte n'est pas encore obtenue."""
+    st.markdown("**Maîtrise**")
+    if maitrise is not None and maitrise.obtenue:
+        if maitrise.seuil_suivant is None:
+            st.markdown(f"{PALIERS[maitrise.palier]} · {maitrise.points} pts : palier maximum.")
+        else:
+            st.progress(
+                min(1.0, maitrise.points / maitrise.seuil_suivant),
+                text=f"{PALIERS[maitrise.palier]} · {maitrise.points} / {maitrise.seuil_suivant} pts "
+                f"vers {PALIERS[maitrise.palier_suivant]}",
+            )
+    elif maitrise is not None and maitrise.en_attente:
+        plafond = REGLAGES["maitrise"]["pre_maitrise_plafond"]
+        texte = f"⏳ Vous avez déjà gagné **{maitrise.en_attente} pts** en écoutant. "
+        texte += f"Quand vous l'obtiendrez, la carte démarrera avec {maitrise.points} pts"
+        texte += f" ({PALIERS[plafond]} au maximum)." if maitrise.points < maitrise.en_attente else "."
+        st.markdown(texte)
+    else:
+        st.markdown("Pas encore de points.")
+    st.caption(comment_gagner(carte.categorie, REGLAGES))
 
 
 def nom_du_joueur(joueur_id: str) -> str | None:
@@ -177,8 +228,11 @@ def detail_carte(exemplaires: dict) -> None:
         if st.button(f"← {precedente}", type="tertiary"):
             pile.pop()
             st.rerun(scope="fragment")
-    st.markdown(grille_html([carte], exemplaires, griser_absentes=True).replace("mt-grille", "mt-grille mt-seule"),
-                unsafe_allow_html=True)
+    maitrises = maitrises_du_joueur(st.session_state.get("joueur_id"))
+    st.markdown(
+        grille_html([carte], exemplaires, griser_absentes=True, maitrises=maitrises).replace("mt-grille", "mt-grille mt-seule"),
+        unsafe_allow_html=True,
+    )
     entites = {e.carte_id: e for e in entites_du_catalogue()}
     noms = {e.id: e.nom for e in entites.values()}
     entite = entites.get(carte.id)
@@ -188,9 +242,11 @@ def detail_carte(exemplaires: dict) -> None:
     if entite and entite.artistes:
         libelle = "Artiste" if len(entite.artistes) == 1 else "Artistes"
         st.markdown(f"**{libelle}** : " + ", ".join(echapper_markdown(noms.get(a, "?")) for a in entite.artistes))
-    if st.session_state.get("joueur_id"):
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id:
         n = exemplaires.get(carte.id, 0)
         st.markdown(f"**Dans votre collection** : × {n}" if n else "Pas encore dans votre collection.")
+        section_maitrise(carte, maitrises_du_joueur(joueur_id).get(carte.id))
     if entite is None:
         return
     creation, tirage = provenance(
@@ -243,9 +299,13 @@ def traiter_retour_spotify(conf: dict) -> None:
                 profil = spotify.profil(jetons["access_token"])
                 st.session_state["spotify_profil"] = profil
                 # La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur).
-                st.session_state["joueur_id"] = depot().joueur_par_spotify(profil["id"], profil.get("display_name"))
+                joueur_id = depot().joueur_par_spotify(profil["id"], profil.get("display_name"))
+                st.session_state["joueur_id"] = joueur_id
                 st.session_state.pop("deconnecte", None)
-                importer_depuis_spotify(jetons["access_token"], st.session_state["joueur_id"])
+                if jetons.get("refresh_token"):
+                    # Gardé en base : les écoutes seront importées à chaque visite, sans reconnecter Spotify.
+                    depot().enregistrer_jeton_spotify(joueur_id, jetons["refresh_token"])
+                importer_depuis_spotify(jetons["access_token"], joueur_id)
             except spotify.ErreurSpotify as erreur:
                 st.session_state["spotify_erreur"] = str(erreur)
     else:
@@ -253,14 +313,56 @@ def traiter_retour_spotify(conf: dict) -> None:
     st.query_params.clear()  # un code ne sert qu'une fois
 
 
+def message_import(resultat, prefixe: str) -> str:
+    return (
+        f"{prefixe} : {resultat.ecoutes_ajoutees} nouvelles écoutes dans votre historique, "
+        f"{resultat.elements_crees} éléments ajoutés au catalogue."
+    )
+
+
 def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
-    """À chaque connexion : les écoutes récentes enrichissent le catalogue commun."""
+    """Les écoutes récentes enrichissent le catalogue commun et l'historique du joueur (maîtrise)."""
+    maintenant = datetime.now(timezone.utc)
     try:
         ecoutes = spotify.ecoutes_au_format_commun(jeton, REGLAGES)
-        crees = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, datetime.now(timezone.utc))
-        st.session_state["import_message"] = f"Vos écoutes récentes ont ajouté {crees} éléments au catalogue."
-    except Exception as erreur:  # noqa: BLE001 — l'import ne doit pas empêcher la connexion
-        st.session_state["import_message"] = f"Import de vos écoutes impossible : {erreur}"
+        resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
+        depot().noter_import_spotify(joueur_id, maintenant)
+        if resultat.ecoutes_ajoutees or resultat.elements_crees:
+            st.session_state["import_message"] = message_import(resultat, "Écoutes Spotify importées")
+    except Exception as erreur:  # noqa: BLE001 — l'import ne doit pas empêcher de jouer
+        st.session_state["import_erreur"] = f"Import de vos écoutes impossible : {erreur}"
+
+
+def import_automatique(conf: dict) -> None:
+    """À chaque visite d'un joueur connecté : réimporte ses écoutes Spotify avec l'accès gardé en base,
+    au plus toutes les `import_intervalle_minutes`. Sans accès gardé, il faut reconnecter Spotify."""
+    joueur_id = st.session_state.get("joueur_id")
+    maintenant = datetime.now(timezone.utc)
+    # La base n'est interrogée qu'une fois par intervalle et par onglet, pas à chaque clic.
+    if joueur_id is None or not import_spotify_du(st.session_state.get("import_verifie_le"), maintenant, REGLAGES):
+        return
+    st.session_state["import_verifie_le"] = maintenant
+    try:
+        garde = depot().jeton_spotify(joueur_id)
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        return
+    if garde is None or not import_spotify_du(garde[1], maintenant, REGLAGES):
+        return
+    try:
+        jetons = spotify.renouveler_jeton(conf["client_id"], garde[0])
+        if jetons.get("refresh_token"):
+            depot().enregistrer_jeton_spotify(joueur_id, jetons["refresh_token"])
+        st.session_state["spotify_jeton"] = jetons["access_token"]
+        if "spotify_profil" not in st.session_state:
+            st.session_state["spotify_profil"] = spotify.profil(jetons["access_token"])
+    except spotify.JetonRefuse as erreur:
+        depot().supprimer_jeton_spotify(joueur_id)
+        st.session_state["import_erreur"] = str(erreur)
+        return
+    except Exception as erreur:  # noqa: BLE001 — réseau, Spotify indisponible : on réessaiera plus tard
+        st.session_state["import_erreur"] = f"Import de vos écoutes impossible : {erreur}"
+        return
+    importer_depuis_spotify(jetons["access_token"], joueur_id)
 
 
 def outils_apercu() -> None:
@@ -275,10 +377,8 @@ def outils_apercu() -> None:
                 st.session_state["joueur_id"] = joueur_id
                 st.session_state.pop("deconnecte", None)
             ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
-            crees = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
-            st.session_state["import_message"] = (
-                f"{len(ecoutes)} écoutes fictives simulées, {crees} éléments ajoutés au catalogue."
-            )
+            resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
+            st.session_state["import_message"] = message_import(resultat, f"{len(ecoutes)} écoutes fictives simulées")
             st.rerun()
 
 
@@ -341,10 +441,16 @@ def bouton_deconnexion() -> None:
 
 
 def onglet_compte() -> None:
-    """Connexion Spotify, déconnexion et état de la base de données."""
+    """Connexion Spotify, déconnexion, historique d'écoute et état de la base de données."""
     st.title("Compte")
     indicateur_base()
     onglet_spotify()
+    if joueur_id := st.session_state.get("joueur_id"):
+        try:
+            n = len(depot().historique(joueur_id))
+            st.caption(f"Historique d'écoute : {n} écoutes valides enregistrées.")
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            pass
 
 
 def guide_connexion(url_spotify: str) -> None:
@@ -395,6 +501,9 @@ def onglet_spotify() -> None:
         return
 
     st.success(f"Compte relié : {profil.get('display_name') or profil['id']}")
+    intervalle = REGLAGES["catalogue"]["import_intervalle_minutes"]
+    st.caption(f"Vos écoutes sont importées à chaque visite (au plus toutes les {intervalle} min) "
+               "et font monter la maîtrise de vos cartes.")
     try:
         ecoutes = spotify.ecoutes_recentes(st.session_state["spotify_jeton"])
     except spotify.ErreurSpotify as erreur:
@@ -411,6 +520,8 @@ conf_spotify = config_spotify()
 if conf_spotify:
     traiter_retour_spotify(conf_spotify)
 maintenir_session()
+if conf_spotify:
+    import_automatique(conf_spotify)
 
 def garder_booster(booster: list) -> None:
     """Garde le booster tiré pour l'afficher ; un nouvel identifiant remet ses cartes face cachée."""
@@ -439,6 +550,8 @@ def onglet_booster() -> None:
         outils_apercu()
     if message := st.session_state.pop("import_message", None):
         st.success(message)
+    if erreur := st.session_state.pop("import_erreur", None):
+        st.warning(erreur)
 
     joueur_id = st.session_state.get("joueur_id")
     cartes_du_jeu = catalogue()
@@ -465,8 +578,10 @@ def onglet_booster() -> None:
 
     if booster:
         premiers = premiers_tirages(joueur_id)
+        maitrises = maitrises_du_joueur(joueur_id)
         composant_booster.cartes_a_retourner(
-            st.session_state.get("booster_id", ""), [carte_html(c, premier=c.id in premiers) for c in booster]
+            st.session_state.get("booster_id", ""),
+            [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id)) for c in booster],
         )
         if joueur_id is None and cartes_du_jeu and st.button("Nouveau booster (démo)", type="tertiary"):
             st.session_state.pop("booster", None)

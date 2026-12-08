@@ -77,6 +77,21 @@ def test_echange_refuse():
         spotify.echanger_code("abc", "http://x", "code", "verif", http=FauxHttp(FausseReponse(400)))
 
 
+def test_renouvellement_avec_le_jeton_garde_sans_secret():
+    http = FauxHttp(FausseReponse(200, {"access_token": "t2", "refresh_token": "r2"}))
+    assert spotify.renouveler_jeton("abc", "r1", http=http) == {"access_token": "t2", "refresh_token": "r2"}
+    _, kw = http.appels[0]
+    assert kw["data"] == {"grant_type": "refresh_token", "refresh_token": "r1", "client_id": "abc"}
+
+
+def test_renouvellement_refuse_demande_de_relier_le_compte():
+    with pytest.raises(spotify.JetonRefuse):
+        spotify.renouveler_jeton("abc", "r1", http=FauxHttp(FausseReponse(400, {"error": "invalid_grant"})))
+    with pytest.raises(spotify.ErreurSpotify) as erreur:
+        spotify.renouveler_jeton("abc", "r1", http=FauxHttp(FausseReponse(503)))
+    assert not isinstance(erreur.value, spotify.JetonRefuse)  # Spotify indisponible : on garde le jeton
+
+
 def test_compte_hors_liste_des_testeurs():
     with pytest.raises(spotify.ErreurSpotify, match="User Management"):
         spotify.profil("t", http=FauxHttp(FausseReponse(403)))

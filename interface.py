@@ -9,6 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import Carte, Entite
+from musytaste.maitrise import Maitrise
 
 COULEURS = {
     "commune": "#8a8f98",
@@ -25,6 +26,13 @@ LIBELLES = {
     "legendaire": "Légendaire",
 }
 PLURIELS = {"artiste": "Artistes", "album": "Albums", "morceau": "Morceaux"}
+PALIERS = {
+    "bronze": "🥉 Bronze",
+    "argent": "🥈 Argent",
+    "or": "🥇 Or",
+    "platine": "💠 Platine",
+    "holo": "🌈 Holo",
+}
 
 # Icônes dessinées à la main (viewBox 24×24), en attendant les illustrations des cartes.
 # `currentColor` : l'icône prend la couleur du texte qui l'entoure (la rareté, sur la carte).
@@ -98,7 +106,41 @@ def liens(carte: Carte) -> list[tuple[str, str]]:
     return [(cat, nom) for cat, nom in (("album", carte.album), ("artiste", carte.sous_titre)) if nom]
 
 
-def carte_html(carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1) -> str:
+def comment_gagner(categorie: str, reglages: dict) -> str:
+    """Comment une carte gagne des points de maîtrise, avec les chiffres des réglages."""
+    conf = reglages["maitrise"]
+    points = conf["points"]
+    valide = reglages["anti_triche"]["ecoute_valide_secondes"]
+
+    def pts(n: int) -> str:
+        return f"{n} pt" if n == 1 else f"{n} pts"
+
+    textes = {
+        "artiste": f"{pts(points['artiste_par_ecoute'])} par écoute d'un de ses morceaux ({valide} s ou plus), "
+        "featurings compris.",
+        "morceau": f"{pts(points['morceau_par_ecoute'])} par écoute de plus de "
+        f"{conf['morceau_part_ecoutee_min_pct']} % du morceau.",
+        "album": f"{pts(points['album_par_morceau_distinct'])} par morceau différent de l'album écouté.",
+    }
+    plafond = PALIERS[conf["pre_maitrise_plafond"]]
+    avant = f"Les points gagnés avant d'avoir la carte sont gardés ({plafond} au maximum)."
+    return f"{textes.get(categorie, '')} {avant}".strip()
+
+
+def badge_maitrise(maitrise: Maitrise | None) -> str:
+    """Palier d'une carte obtenue, ou points de pré-maîtrise gardés pour une carte pas encore obtenue."""
+    if maitrise is None:
+        return ""
+    if maitrise.obtenue:
+        return f'<div class="mt-badge mt-maitrise">{PALIERS[maitrise.palier]}</div>'
+    if maitrise.en_attente:
+        return f'<div class="mt-badge mt-maitrise">⏳ {maitrise.en_attente} pts</div>'
+    return ""
+
+
+def carte_html(
+    carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1, maitrise: Maitrise | None = None
+) -> str:
     """Une carte ; grisée si le joueur ne la possède pas encore."""
     couleur = COULEURS[carte.rarete]
     lies = liens(carte)
@@ -107,7 +149,7 @@ def carte_html(carte: Carte, possedee: bool = True, premier: bool = False, exemp
     lignes = "".join(
         f'<div class="mt-lien">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
     )
-    badges = ""
+    badges = badge_maitrise(maitrise)
     if premier:
         badges += '<div class="mt-badge">🆕 1er tirage du jeu</div>'
     if exemplaires > 1:
@@ -123,15 +165,20 @@ def carte_html(carte: Carte, possedee: bool = True, premier: bool = False, exemp
 
 
 def grille_html(
-    cartes: list[Carte], exemplaires: dict | None = None, griser_absentes: bool = False, premiers: set | None = None
+    cartes: list[Carte],
+    exemplaires: dict | None = None,
+    griser_absentes: bool = False,
+    premiers: set | None = None,
+    maitrises: dict | None = None,
 ) -> str:
-    exemplaires, premiers = exemplaires or {}, premiers or set()
+    exemplaires, premiers, maitrises = exemplaires or {}, premiers or set(), maitrises or {}
     return '<div class="mt-grille">' + "".join(
         carte_html(
             carte,
             possedee=not griser_absentes or carte.id in exemplaires,
             premier=carte.id in premiers,
             exemplaires=exemplaires.get(carte.id, 1),
+            maitrise=maitrises.get(carte.id),
         )
         for carte in cartes
     ) + "</div>"

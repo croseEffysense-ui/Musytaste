@@ -1,4 +1,5 @@
 import json
+import random
 import re
 import uuid
 
@@ -352,3 +353,65 @@ def test_grille_de_collection_cliquable():
     grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
     assert grilles and all(carte["id"] for g in grilles for carte in g["cartes"])
     assert any("Touchez une carte" in c.value for c in app.caption)
+
+
+# --- Maîtrise et import automatique ---
+
+
+def test_cartes_ecoutees_montrent_leur_pre_maitrise_puis_leur_palier():
+    app = remplir_catalogue()  # le joueur fictif a un historique d'écoute, mais aucune carte
+    aller(app, "collection")
+    assert any("⏳" in c and "mt-absente" in c for c in cartes_affichees(app.tabs[-1]))
+    aller(app, "booster")
+    ouvrir(app)
+    assert all('class="mt-badge mt-maitrise"' in c for c in booster(app)["cartes"])  # palier des cartes obtenues
+
+
+def test_compte_affiche_l_historique():
+    app = aller(remplir_catalogue(), "compte")
+    assert any("écoutes valides enregistrées" in c.value for c in app.caption)
+
+
+def preparer_import_spotify(monkeypatch, renouvellement):
+    """Joueur reconnecté par le cookie, avec un accès Spotify gardé en base ; Spotify est simulé."""
+    from datetime import datetime, timezone
+
+    from musytaste import spotify
+    from musytaste.depot import DepotMemoire
+    from musytaste.ecoutes import ecoutes_simulees
+    from musytaste.reglages import charger
+
+    supprimes = []
+    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: ("r1", None))
+    monkeypatch.setattr(DepotMemoire, "supprimer_jeton_spotify", lambda self, joueur: supprimes.append(joueur))
+    monkeypatch.setattr(spotify, "renouveler_jeton", renouvellement)
+    monkeypatch.setattr(spotify, "profil", lambda jeton: {"id": "sp", "display_name": "Testeur"})
+    monkeypatch.setattr(spotify, "ecoutes_recentes", lambda jeton: [])
+    ecoutes = ecoutes_simulees(charger(), random.Random(3), datetime.now(timezone.utc))
+    monkeypatch.setattr(spotify, "ecoutes_au_format_commun", lambda jeton, reglages: ecoutes)
+    app = AppTest.from_file("../app.py")
+    app.secrets["spotify"] = SPOTIFY
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    return app, supprimes
+
+
+def test_import_automatique_avec_l_acces_garde(monkeypatch):
+    app, _ = preparer_import_spotify(monkeypatch, lambda client_id, jeton: {"access_token": "t2"})
+    app.run()
+    assert not app.exception
+    assert any("Écoutes Spotify importées" in s.value for s in app.success)
+    assert app.session_state["spotify_jeton"] == "t2"
+    assert booster(app)["etat"] == "ferme"  # le catalogue s'est rempli
+
+
+def test_acces_spotify_refuse_est_oublie(monkeypatch):
+    from musytaste import spotify
+
+    def refuse(client_id, jeton):
+        raise spotify.JetonRefuse("Spotify n'accepte plus l'accès à vos écoutes : reliez à nouveau votre compte.")
+
+    app, supprimes = preparer_import_spotify(monkeypatch, refuse)
+    app.run()
+    assert not app.exception
+    assert supprimes == [app.session_state["joueur_id"]]
+    assert any("reliez à nouveau" in w.value for w in app.warning)

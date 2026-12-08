@@ -53,7 +53,7 @@ Limites à connaître :
   client_id = "…"
   redirect_uri = "http://127.0.0.1:8501"   # sur Streamlit Cloud : l'adresse https de l'app
   ```
-- [ ] Tester : onglet « Spotify » → « Relier mon compte Spotify ». Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
+- [ ] Tester : écran « Compte » → « Relier mon compte Spotify ». Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
 - En local, ouvrir l'app par `http://127.0.0.1:8501` (et non `localhost`), sinon l'adresse de retour ne correspond pas.
 
 Limites actuelles : la liaison n'est gardée que dans la session du navigateur (pas encore de base de données), et l'interdiction de lier un compte Spotify à deux joueurs est codée mais pas encore branchée (pas encore de comptes joueurs).

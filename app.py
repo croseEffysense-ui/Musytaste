@@ -1,6 +1,5 @@
 """Démo Musytaste : booster quotidien, collection et compte Spotify."""
 
-import html
 import json
 import random
 import uuid
@@ -9,15 +8,16 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+from interface import LIBELLES, PLURIELS, STYLE, grille_html
 from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
+from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
 from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import (
     BoosterDejaOuvert,
     CatalogueVide,
     booster_quotidien_disponible,
-    catalogue_du_jeu,
     importer_ecoutes,
     ouvrir_booster_quotidien,
 )
@@ -28,40 +28,13 @@ st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout=
 REGLAGES = charger()
 MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écoutes des joueurs."
 
-COULEURS = {
-    "commune": "#8a8f98",
-    "peu_commune": "#2e9e5b",
-    "rare": "#2f6fd6",
-    "epique": "#8e44c9",
-    "legendaire": "#d4a017",
+# Écrans de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
+ECRANS = {
+    "booster": ":material/style: Booster",
+    "collection": ":material/collections_bookmark: Collection",
+    "compte": ":material/settings: Compte",
 }
-LIBELLES = {
-    "commune": "Commune",
-    "peu_commune": "Peu commune",
-    "rare": "Rare",
-    "epique": "Épique",
-    "legendaire": "Légendaire",
-}
-
-
-def carte_html(carte, possedee: bool = True) -> str:
-    """Une carte ; grisée si le joueur ne la possède pas encore."""
-    couleur = COULEURS[carte.rarete]
-    initiales = "".join(mot[0] for mot in carte.nom.split()[:2]).upper()
-    grise = "" if possedee else "filter:grayscale(1);opacity:0.45;"
-    sous_titre = (
-        f'<div style="font-size:0.8rem;opacity:0.85">{html.escape(carte.sous_titre)}</div>' if carte.sous_titre else ""
-    )
-    return (
-        f'<div style="border:3px solid {couleur};border-radius:14px;padding:16px 10px;'
-        f'text-align:center;margin-bottom:12px;background:{couleur}1a;{grise}">'
-        f'<div style="font-size:2.4rem;font-weight:700;color:{couleur}">{html.escape(initiales)}</div>'
-        f'<div style="font-weight:600;margin-top:6px">{html.escape(carte.nom)}</div>'
-        f'{sous_titre}'
-        f'<div style="font-size:0.85rem;opacity:0.75">{html.escape(carte.categorie_label)}</div>'
-        f'<div style="font-size:0.75rem;font-weight:700;color:{couleur};text-transform:uppercase;'
-        f'margin-top:8px">{LIBELLES[carte.rarete]}</div></div>'
-    )
+LECTURES: dict = {}  # vidé à chaque affichage : la page entière est réexécutée à chaque clic
 
 
 def secrets_section(nom: str) -> dict:
@@ -104,9 +77,21 @@ def etat_base(_depot, cle_cache: str) -> EtatBase:
     return _depot.verifier()
 
 
-def indicateur_base() -> None:
+def etat_base_actuel() -> EtatBase:
     url, cle = config_supabase()
-    etat = etat_base(depot(), f"{url}|{hash(cle)}")
+    return etat_base(depot(), f"{url}|{hash(cle)}")
+
+
+def bandeau_erreur_base() -> None:
+    """Hors de l'écran Compte : une base en erreur doit se voir sans aller la chercher."""
+    etat = etat_base_actuel()
+    if etat.niveau == "erreur":
+        st.error(f"🔴 {etat.titre}. Détails dans l'écran Compte.")
+
+
+def indicateur_base() -> None:
+    url, _ = config_supabase()
+    etat = etat_base_actuel()
     pastille = {"ok": "🟢", "memoire": "🟠", "erreur": "🔴"}[etat.niveau]
     resume = f"{pastille} {etat.titre}"
     if etat.latence_ms is not None:
@@ -124,10 +109,17 @@ def indicateur_base() -> None:
             st.rerun()
 
 
+def entites_du_catalogue() -> list:
+    """Artistes, albums et morceaux, lus une seule fois par affichage de page."""
+    if "entites" not in LECTURES:
+        LECTURES["entites"] = depot().entites_catalogue()
+    return LECTURES["entites"]
+
+
 def catalogue() -> list:
     """Le catalogue dynamique, relu à chaque affichage ; vide si la base est injoignable."""
     try:
-        return catalogue_du_jeu(depot(), REGLAGES)
+        return cartes(entites_du_catalogue(), REGLAGES)
     except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
         return []
 
@@ -136,22 +128,14 @@ def premiers_tirages(joueur_id: str | None) -> set[str]:
     """Cartes que ce joueur a été le premier à tirer."""
     if joueur_id is None:
         return set()
-    return {e.carte_id for e in depot().entites_catalogue() if e.premier_tirage_par == joueur_id}
+    return {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id}
 
 
 def afficher_cartes(
     cartes, exemplaires: dict | None = None, griser_absentes: bool = False, premiers: set | None = None
 ) -> None:
-    for debut in range(0, len(cartes), 3):
-        colonnes = st.columns(3)
-        for colonne, carte in zip(colonnes, cartes[debut:debut + 3]):
-            with colonne:
-                possedee = not griser_absentes or carte.id in (exemplaires or {})
-                st.markdown(carte_html(carte, possedee), unsafe_allow_html=True)
-                if premiers and carte.id in premiers:
-                    st.caption("🆕 Premier tirage du jeu !")
-                if exemplaires and exemplaires.get(carte.id, 1) > 1:
-                    st.caption(f"× {exemplaires[carte.id]}")
+    """Une seule grille HTML : st.columns empilerait les cartes une par une sur téléphone."""
+    st.markdown(grille_html(cartes, exemplaires, griser_absentes, premiers), unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -177,7 +161,9 @@ def traiter_retour_spotify(conf: dict) -> None:
     params = st.query_params
     if "error" in params:
         st.session_state["spotify_erreur"] = "Connexion Spotify annulée."
+        st.session_state["ecran"] = "compte"
     elif "code" in params and "state" in params:
+        st.session_state["ecran"] = "compte"  # le résultat de la connexion s'affiche dans l'écran Compte
         verificateur = demandes_spotify().consommer(params["state"])
         if verificateur is None:
             st.session_state["spotify_erreur"] = "Demande de connexion expirée : recommencez."
@@ -269,6 +255,13 @@ def bouton_deconnexion() -> None:
         st.rerun()
 
 
+def onglet_compte() -> None:
+    """Connexion Spotify, déconnexion et état de la base de données."""
+    st.title("Compte")
+    indicateur_base()
+    onglet_spotify()
+
+
 def onglet_spotify() -> None:
     conf = config_spotify()
     if conf is None:
@@ -328,7 +321,7 @@ def onglet_booster() -> None:
         st.info(MESSAGE_CATALOGUE_VIDE)
 
     if joueur_id is None:
-        st.caption("Mode démo : reliez votre compte dans l'onglet Spotify pour garder vos cartes.")
+        st.caption("Mode démo : reliez votre compte dans l'écran Compte pour garder vos cartes.")
         # Mode démo : le tirage n'est pas enregistré et ne compte pas comme « premier tirage ».
         if cartes_du_jeu and st.button("Ouvrir un booster", type="primary"):
             st.session_state["booster"] = tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random())
@@ -370,7 +363,7 @@ def onglet_collection() -> None:
         return
     if joueur_id is None:
         st.info(
-            "Reliez votre compte dans l'onglet Spotify pour garder vos cartes. "
+            "Reliez votre compte dans l'écran Compte pour garder vos cartes. "
             f"Voici les {len(cartes_du_jeu)} cartes du jeu."
         )
     else:
@@ -379,36 +372,60 @@ def onglet_collection() -> None:
         st.write(f"**{obtenues}** cartes différentes sur {len(cartes_du_jeu)}.")
 
     ordre = REGLAGES["raretes"]["ordre"]
-    colonne_affichage, colonne_rarete = st.columns(2)
-    affichage = colonne_affichage.selectbox("Afficher", ["Toutes", "Possédées", "Manquantes"])
-    rarete = colonne_rarete.selectbox("Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"))
+    # Conteneur horizontal plutôt que st.columns : les deux filtres restent côte à côte sur téléphone.
+    with st.container(horizontal=True):
+        affichage = st.selectbox("Afficher", ["Toutes", "Possédées", "Manquantes"], width="stretch")
+        rarete = st.selectbox(
+            "Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch"
+        )
 
-    for categorie, info in REGLAGES["categories"].items():
-        de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
-        cartes = [
-            c for c in de_la_categorie
-            if rarete in ("toutes", c.rarete)
+    def filtrees(categorie: str) -> list:
+        choisies = [
+            c for c in cartes_du_jeu
+            if c.categorie == categorie
+            and rarete in ("toutes", c.rarete)
             and (affichage == "Toutes" or (c.id in possedees) == (affichage == "Possédées"))
         ]
-        if not cartes:
-            continue
-        obtenues = sum(c.id in possedees for c in de_la_categorie)
-        st.subheader(f"{info['label']} · {obtenues}/{len(de_la_categorie)}")
-        cartes.sort(key=lambda c: (-ordre.index(c.rarete), c.nom))
-        afficher_cartes(cartes, possedees, griser_absentes=True)
+        return sorted(choisies, key=lambda c: (-ordre.index(c.rarete), c.nom))
+
+    def compte(categorie: str) -> str:
+        de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
+        return f"{sum(c.id in possedees for c in de_la_categorie)}/{len(de_la_categorie)}"
+
+    # « Toutes » garde l'ancien affichage (une section par catégorie), utile pour le debug.
+    onglets = st.tabs([f"{PLURIELS[c]} · {compte(c)}" for c in CATEGORIES_DYNAMIQUES] + ["Toutes"])
+    for onglet, categorie in zip(onglets, CATEGORIES_DYNAMIQUES):
+        with onglet:
+            if choisies := filtrees(categorie):
+                afficher_cartes(choisies, possedees, griser_absentes=True)
+            else:
+                st.caption("Aucune carte avec ces filtres.")
+    with onglets[-1]:
+        for categorie, info in REGLAGES["categories"].items():
+            if choisies := filtrees(categorie):
+                st.subheader(f"{info['label']} · {compte(categorie)}")
+                afficher_cartes(choisies, possedees, griser_absentes=True)
 
 
-indicateur_base()
+st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
+st.session_state.setdefault("ecran", "booster")  # pas de `default=` : le retour de Spotify fixe déjà l'écran
+ecran = st.segmented_control(
+    "Navigation",
+    list(ECRANS),
+    format_func=ECRANS.get,
+    key="ecran",
+    required=True,  # un second appui sur l'écran actif ne le désélectionne pas
+    label_visibility="collapsed",
+    width="stretch",
+)
+if ecran != "compte":
+    bandeau_erreur_base()
 
-tab_booster, tab_collection, tab_compte = st.tabs(["🎴 Booster", "📚 Collection", "🎧 Spotify"])
-
-with tab_booster:
+if ecran == "booster":
     onglet_booster()
-
-with tab_collection:
+elif ecran == "collection":
     onglet_collection()
-
-with tab_compte:
-    onglet_spotify()
+else:
+    onglet_compte()
 
 ecrire_cookie_en_attente()

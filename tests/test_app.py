@@ -28,8 +28,21 @@ def remplir_catalogue() -> AppTest:
     return app
 
 
-def cartes_affichees(bloc) -> list:
-    return [m for m in bloc.markdown if "border-radius:14px" in m.value]
+def cartes_affichees(bloc) -> list[str]:
+    """Le HTML de chaque carte des grilles affichées dans ce bloc."""
+    debut = '<div class="mt-carte'
+    return [
+        debut + morceau
+        for m in bloc.markdown if 'class="mt-grille"' in m.value
+        for morceau in m.value.split(debut)[1:]
+    ]
+
+
+def aller(app: AppTest, ecran: str) -> AppTest:
+    """Appuie sur un bouton de la navigation (booster, collection, compte)."""
+    app.segmented_control(key="ecran").set_value(ecran).run()
+    assert not app.exception
+    return app
 
 
 def simuler_cookie(monkeypatch, jeton: str) -> None:
@@ -42,7 +55,9 @@ def test_catalogue_vide_sans_plantage():
     assert not app.exception
     assert any("catalogue est vide" in i.value for i in app.info)
     assert not any(b.label == "Ouvrir un booster" for b in app.button)
-    assert cartes_affichees(app.tabs[1]) == []
+    aller(app, "collection")
+    assert any("catalogue est vide" in i.value for i in app.info)
+    assert cartes_affichees(app) == []
 
 
 def test_simulation_cachee_hors_apercu():
@@ -54,11 +69,11 @@ def test_simulation_construit_le_catalogue():
     app = remplir_catalogue()
     assert "joueur_id" in app.session_state  # un joueur fictif est créé et connecté
     assert any("écoutes fictives simulées" in s.value for s in app.success)
-    assert cartes_affichees(app.tabs[1])
     next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
     assert not app.exception
     assert len(app.session_state["booster"]) == 6
-    assert any("Premier tirage" in c.value for c in app.tabs[0].caption)
+    assert any("1er tirage du jeu" in c for c in cartes_affichees(app))
+    assert cartes_affichees(aller(app, "collection"))
 
 
 def test_l_app_affiche_six_cartes_apres_ouverture():
@@ -67,8 +82,7 @@ def test_l_app_affiche_six_cartes_apres_ouverture():
     assert not app.exception
     next(b for b in app.button if b.label == "Ouvrir un booster").click().run()
     assert not app.exception
-    cartes = [m for m in app.tabs[0].markdown if "border-radius:14px" in m.value]
-    assert len(cartes) == 6
+    assert len(cartes_affichees(app)) == 6
 
 
 def test_joueur_connecte_un_seul_booster_par_jour():
@@ -80,6 +94,7 @@ def test_joueur_connecte_un_seul_booster_par_jour():
     next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
     assert not app.exception
     assert not any(b.label == "Ouvrir mon booster du jour" for b in app.button)
+    aller(app, "collection")
     assert any("cartes différentes" in m.value and "**0**" not in m.value for m in app.markdown)
 
     # Nouvelle visite le même jour : plus de bouton, message « déjà ouvert ».
@@ -90,23 +105,21 @@ def test_joueur_connecte_un_seul_booster_par_jour():
 
 
 def test_onglet_spotify_sans_configuration():
-    app = AppTest.from_file("../app.py").run()
-    assert not app.exception
+    app = aller(AppTest.from_file("../app.py").run(), "compte")
     assert any("pas configuré" in info.value for info in app.info)
 
 
 def test_onglet_spotify_configure_propose_la_connexion():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
-    app.run()
-    assert not app.exception
+    aller(app.run(), "compte")
     assert any("Reliez votre compte" in m.value for m in app.markdown)
 
 
 def test_adresse_de_retour_affichee_sans_espaces():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": " http://127.0.0.1:8501 \n"}
-    app.run()
+    aller(app.run(), "compte")
     assert [c.value for c in app.code] == ["http://127.0.0.1:8501"]
 
 
@@ -117,11 +130,14 @@ def test_retour_spotify_avec_demande_inconnue():
     app.query_params["state"] = "inconnu"
     app.run()
     assert not app.exception
+    assert app.segmented_control(key="ecran").value == "compte"  # le retour de Spotify ouvre l'écran Compte
     assert any("expirée" in e.value for e in app.error)
 
 
 def test_indicateur_sans_base():
     app = AppTest.from_file("../app.py").run()
+    assert not app.expander  # l'indicateur est rangé dans l'écran Compte
+    aller(app, "compte")
     assert any("non configurée" in e.label for e in app.expander)
 
 
@@ -130,6 +146,8 @@ def test_indicateur_adresse_invalide():
     app.secrets["supabase"] = {"url": "pas-une-url", "cle_secrete": "x"}
     app.run()
     assert not app.exception
+    assert any("Détails dans l'écran Compte" in e.value for e in app.error)  # bandeau visible partout
+    aller(app, "compte")
     assert any(e.label.startswith("🔴") for e in app.expander)
     assert any("Adresse invalide" in e.value for e in app.error)
 
@@ -166,7 +184,7 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
     simuler_cookie(monkeypatch, jeton)
     retour = AppTest.from_file("../app.py")
     retour.secrets["spotify"] = SPOTIFY
-    retour.run()
+    aller(retour.run(), "compte")
     next(b for b in retour.button if b.label == "Se déconnecter").click().run()
     assert not retour.exception
     assert "joueur_id" not in retour.session_state
@@ -180,11 +198,15 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
 
 def test_tout_le_catalogue_est_consultable():
     remplir_catalogue()
-    app = AppTest.from_file("../app.py").run()
+    app = aller(AppTest.from_file("../app.py").run(), "collection")
     annonce = next(i.value for i in app.info if "cartes du jeu" in i.value)
     nombre = int(re.search(r"(\d+) cartes du jeu", annonce).group(1))
     assert nombre > 0
-    assert len(cartes_affichees(app.tabs[1])) == nombre
+    artistes, albums, morceaux, toutes = app.tabs
+    assert len(cartes_affichees(toutes)) == nombre
+    par_type = [cartes_affichees(onglet) for onglet in (artistes, albums, morceaux)]
+    assert sum(len(cartes) for cartes in par_type) == nombre
+    assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux", "Toutes"]
 
 
 def test_filtre_cartes_possedees():
@@ -193,12 +215,13 @@ def test_filtre_cartes_possedees():
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
     next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
-    app.tabs[1].selectbox[0].select("Possédées").run()
-    affichees = cartes_affichees(app.tabs[1])
+    aller(app, "collection")
+    app.selectbox[0].select("Possédées").run()
+    affichees = cartes_affichees(app.tabs[-1])
     assert 1 <= len(affichees) <= 6
-    assert not any("grayscale" in m.value for m in affichees)
-    app.tabs[1].selectbox[0].select("Manquantes").run()
-    assert all("grayscale" in m.value for m in cartes_affichees(app.tabs[1]))
+    assert not any("mt-absente" in c for c in affichees)
+    app.selectbox[0].select("Manquantes").run()
+    assert all("mt-absente" in c for c in cartes_affichees(app.tabs[-1]))
 
 
 # --- Bouton de debug ---
@@ -227,3 +250,32 @@ def test_bouton_debug_ouvre_un_autre_booster():
     assert not app.exception
     assert app.session_state["booster"] is not premier
     assert any("Debug" in b.label for b in app.button)  # toujours disponible pour un 3e booster
+
+
+# --- Navigation et contenu des cartes ---
+
+
+def test_navigation_un_seul_ecran_a_la_fois():
+    app = AppTest.from_file("../app.py").run()
+    assert app.segmented_control(key="ecran").value == "booster"
+    assert [t.value for t in app.title] == ["Booster quotidien"]
+    aller(app, "compte")
+    assert [t.value for t in app.title] == ["Compte"]
+
+
+def test_outils_de_test_toujours_dans_l_ecran_booster():
+    app = AppTest.from_file("../app.py")
+    app.secrets["MODE_APERCU"] = "true"
+    app.run()
+    assert any(b.label == BOUTON_SIMULER for b in app.button)
+
+
+def test_cartes_avec_icone_et_liens():
+    remplir_catalogue()
+    app = aller(AppTest.from_file("../app.py").run(), "collection")
+    artistes, albums, morceaux, _ = app.tabs
+    # Morceau : nom, album lié, artiste lié ; album : artiste lié ; artiste : aucun lien.
+    assert all(c.count('class="mt-lien"') == 2 for c in cartes_affichees(morceaux))
+    assert all(c.count('class="mt-lien"') == 1 for c in cartes_affichees(albums))
+    assert all(c.count('class="mt-lien"') == 0 for c in cartes_affichees(artistes))
+    assert all('<svg class="mt-icone"' in c for c in cartes_affichees(app))

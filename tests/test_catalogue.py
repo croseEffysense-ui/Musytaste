@@ -56,6 +56,15 @@ def test_carte_avec_artiste_principal_en_sous_titre():
     assert carte.sous_titre == PRINCIPAL.nom
 
 
+def test_carte_morceau_porte_le_nom_de_son_album():
+    toutes = cartes(lot_depuis_ecoutes([ecoute()], REGLAGES), REGLAGES)
+    morceau = next(c for c in toutes if c.categorie == "morceau")
+    album = next(c for c in toutes if c.categorie == "album")
+    assert morceau.album == ALBUM.nom
+    assert album.album == ""  # seul un morceau a un album
+    assert album.sous_titre == PRINCIPAL.nom
+
+
 # --- Rareté à la création ---
 
 

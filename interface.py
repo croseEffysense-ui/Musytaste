@@ -1,0 +1,126 @@
+"""Affichage des cartes en HTML : grille à 3 colonnes (téléphone compris) et icônes provisoires.
+
+Sans dépendance à Streamlit : `app.py` injecte STYLE une fois, puis affiche le HTML de `grille_html`.
+"""
+
+import html
+
+from musytaste.catalogue import Carte
+
+COULEURS = {
+    "commune": "#8a8f98",
+    "peu_commune": "#2e9e5b",
+    "rare": "#2f6fd6",
+    "epique": "#8e44c9",
+    "legendaire": "#d4a017",
+}
+LIBELLES = {
+    "commune": "Commune",
+    "peu_commune": "Peu commune",
+    "rare": "Rare",
+    "epique": "Épique",
+    "legendaire": "Légendaire",
+}
+PLURIELS = {"artiste": "Artistes", "album": "Albums", "morceau": "Morceaux"}
+
+# Icônes dessinées à la main (viewBox 24×24), en attendant les illustrations des cartes.
+# `currentColor` : l'icône prend la couleur du texte qui l'entoure (la rareté, sur la carte).
+FORMES = {
+    # Silhouette : tête et épaules.
+    "artiste": '<circle cx="12" cy="7.5" r="4.5"/><path d="M3.5 22c0-5 3.8-8 8.5-8s8.5 3 8.5 8z"/>',
+    # Vinyle : disque, sillon et étiquette centrale.
+    "album": (
+        '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/>'
+        '<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="1" opacity=".6"/>'
+        '<circle cx="12" cy="12" r="2.2"/>'
+    ),
+    # Deux croches reliées : barre oblique, deux hampes, deux têtes de note.
+    "morceau": (
+        '<path d="M8 5.5 20 3v3L8 8.5z"/><rect x="8" y="6" width="1.8" height="12"/>'
+        '<rect x="18.2" y="4" width="1.8" height="12"/>'
+        '<ellipse cx="6.6" cy="18" rx="3.2" ry="2.5"/><ellipse cx="16.8" cy="16" rx="3.2" ry="2.5"/>'
+    ),
+}
+# Catégories pas encore dans le catalogue dynamique (genre, label…) : une carte vierge.
+FORME_PAR_DEFAUT = '<rect x="5" y="2.5" width="14" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/>'
+
+STYLE = """<style>
+/* 3 colonnes à toutes les largeurs : minmax(0, 1fr) empêche un nom long d'élargir sa colonne. */
+.mt-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 1rem; }
+/* Colonne flexible : la rareté reste collée en bas, toutes les cartes d'une ligne ont la même hauteur. */
+.mt-carte { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
+  border: 3px solid; border-radius: 12px; padding: 8px 5px; text-align: center; line-height: 1.2; }
+.mt-absente { filter: grayscale(1); opacity: 0.45; }
+.mt-icone { width: 30px; height: 30px; fill: currentColor; flex-shrink: 0; }
+/* Nom : 2 lignes au plus, puis « … » ; un mot sans espace est coupé plutôt que de déborder. */
+.mt-nom { font-weight: 600; font-size: 0.8rem; margin-top: 4px; max-width: 100%; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Album et artiste liés : 1 ligne, puis « … ». */
+.mt-lien { font-size: 0.68rem; opacity: 0.8; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-lien svg { width: 0.95em; height: 0.95em; fill: currentColor; vertical-align: -0.12em; margin-right: 2px; }
+.mt-rarete { margin-top: auto; padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
+.mt-badge { font-size: 0.65rem; font-weight: 600; }
+/* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
+   `.st-key-ecran` est la classe que Streamlit donne au widget de clé « ecran ». */
+@media (max-width: 359px) {
+  .st-key-ecran button { padding-left: 0.4rem; padding-right: 0.4rem; gap: 0.2rem; }
+}
+/* Écran plus large (ordinateur, tablette) : même grille, textes un peu plus grands. */
+@media (min-width: 640px) {
+  .mt-grille { gap: 12px; }
+  .mt-carte { padding: 12px 8px; }
+  .mt-icone { width: 40px; height: 40px; }
+  .mt-nom { font-size: 0.95rem; }
+  .mt-lien { font-size: 0.8rem; }
+  .mt-rarete { font-size: 0.7rem; }
+}
+</style>"""
+
+
+def icone_svg(categorie: str, classe: str = "mt-icone") -> str:
+    forme = FORMES.get(categorie, FORME_PAR_DEFAUT)
+    return f'<svg class="{classe}" viewBox="0 0 24 24" aria-hidden="true">{forme}</svg>'
+
+
+def liens(carte: Carte) -> list[tuple[str, str]]:
+    """(catégorie, nom) des éléments liés : album puis artiste pour un morceau, artiste pour un album."""
+    return [(cat, nom) for cat, nom in (("album", carte.album), ("artiste", carte.sous_titre)) if nom]
+
+
+def carte_html(carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1) -> str:
+    """Une carte ; grisée si le joueur ne la possède pas encore."""
+    couleur = COULEURS[carte.rarete]
+    lies = liens(carte)
+    # Nom complet visible au survol (ordinateur) quand il est tronqué.
+    complet = " · ".join([carte.nom, *(nom for _, nom in lies)])
+    lignes = "".join(
+        f'<div class="mt-lien">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
+    )
+    badges = ""
+    if premier:
+        badges += '<div class="mt-badge">🆕 1er tirage du jeu</div>'
+    if exemplaires > 1:
+        badges += f'<div class="mt-badge">× {exemplaires}</div>'
+    # Pas de saut de ligne ni d'indentation : st.markdown lirait du Markdown au lieu du HTML.
+    return (
+        f'<div class="mt-carte{"" if possedee else " mt-absente"}" title="{html.escape(complet)}" '
+        f'style="border-color:{couleur};background:{couleur}1a">'
+        f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
+        f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
+        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{badges}</div>'
+    )
+
+
+def grille_html(
+    cartes: list[Carte], exemplaires: dict | None = None, griser_absentes: bool = False, premiers: set | None = None
+) -> str:
+    exemplaires, premiers = exemplaires or {}, premiers or set()
+    return '<div class="mt-grille">' + "".join(
+        carte_html(
+            carte,
+            possedee=not griser_absentes or carte.id in exemplaires,
+            premier=carte.id in premiers,
+            exemplaires=exemplaires.get(carte.id, 1),
+        )
+        for carte in cartes
+    ) + "</div>"

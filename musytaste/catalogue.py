@@ -21,6 +21,7 @@ class Carte:
     categorie_label: str
     rarete: str
     sous_titre: str = ""  # artiste principal d'un album ou d'un morceau
+    album: str = ""  # morceau seulement : nom de son album
 
 
 @dataclass(frozen=True)
@@ -95,10 +96,12 @@ def lot_depuis_ecoutes(ecoutes: list[Ecoute], reglages: dict) -> list[Entite]:
 def cartes(entites: list[Entite], reglages: dict) -> list[Carte]:
     """Les cartes tirables, une par élément du catalogue."""
     noms_artistes = {e.id: e.nom for e in entites if e.categorie == "artiste"}
+    noms_albums = {e.id: e.nom for e in entites if e.categorie == "album"}
     return [
         Carte(
             e.carte_id, e.nom, e.categorie, reglages["categories"][e.categorie]["label"], e.rarete,
             noms_artistes.get(e.artistes[0], "") if e.artistes else "",
+            noms_albums.get(e.album_id, "") if e.album_id else "",
         )
         for e in entites
     ]

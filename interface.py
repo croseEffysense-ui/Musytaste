@@ -1,4 +1,5 @@
-"""Affichage des cartes en HTML : grille à 3 colonnes (téléphone compris) et icônes provisoires.
+"""Affichage des cartes en HTML : grille à 3 colonnes (booster), grille de collection à 4 ou 8 colonnes
+et icônes provisoires.
 
 Sans dépendance à Streamlit : `app.py` injecte STYLE une fois, puis affiche le HTML de `grille_html`.
 """
@@ -11,12 +12,14 @@ from zoneinfo import ZoneInfo
 from musytaste.catalogue import Carte, Entite
 from musytaste.maitrise import Maitrise
 
+# Une couleur par rareté (contour de la carte et icône). Contraste d'au moins 3:1 sur fond blanc
+# comme sur le fond sombre de Streamlit (#0e1117) : lisible dans les deux thèmes.
 COULEURS = {
-    "commune": "#8a8f98",
-    "peu_commune": "#2e9e5b",
-    "rare": "#2f6fd6",
-    "epique": "#8e44c9",
-    "legendaire": "#d4a017",
+    "commune": "#7d8590",
+    "peu_commune": "#2a9152",
+    "rare": "#3b7ddd",
+    "epique": "#9b59d0",
+    "legendaire": "#b7860b",
 }
 LIBELLES = {
     "commune": "Commune",
@@ -77,6 +80,30 @@ STYLE = """<style>
 .mt-lien svg { width: 0.95em; height: 0.95em; fill: currentColor; vertical-align: -0.12em; margin-right: 2px; }
 .mt-rarete { margin-top: auto; padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .mt-badge { font-size: 0.65rem; font-weight: 600; }
+/* Légende des raretés (écran collection). */
+.mt-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; margin-bottom: 0.5rem; }
+.mt-legende span { white-space: nowrap; }
+.mt-legende b { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 4px; }
+/* Collection : 4 colonnes, 8 quand la place le permet. La largeur est celle de la zone de la grille
+   (requête de conteneur), pas celle de l'écran : le résultat reste juste quelle que soit la mise en page. */
+.mt-zone { container-type: inline-size; }
+.mt-grille.mt-collection { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mt-collection .mt-carte { position: relative; padding: 18px 4px 6px; border-width: 2px; }
+/* Pastilles dans les coins : palier de maîtrise à gauche, exemplaires à droite. */
+.mt-collection .mt-maitrise { position: absolute; top: 2px; left: 4px; }
+.mt-collection .mt-exemplaires { position: absolute; top: 2px; right: 4px; }
+/* Carte étroite : on garde icône, nom et artiste ; album, rareté écrite et nom du palier passent
+   dans la fiche au toucher. */
+@container (max-width: 719px) {
+  .mt-collection .mt-icone { width: 26px; height: 26px; }
+  .mt-collection .mt-nom { font-size: 0.68rem; }
+  .mt-collection .mt-lien { font-size: 0.6rem; }
+  .mt-collection .mt-lien-album, .mt-collection .mt-rarete, .mt-collection .mt-palier-nom { display: none; }
+  .mt-collection .mt-badge { font-size: 0.6rem; }
+}
+@container (min-width: 720px) {
+  .mt-grille.mt-collection { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
+}
 /* Composants invisibles qui lisent et écrivent le cookie de session : aucune place à l'écran. */
 .st-key-cookie_lecture, .st-key-cookie_ecriture { display: none; }
 /* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
@@ -128,11 +155,18 @@ def comment_gagner(categorie: str, reglages: dict) -> str:
 
 
 def badge_maitrise(maitrise: Maitrise | None) -> str:
-    """Palier d'une carte obtenue, ou points de pré-maîtrise gardés pour une carte pas encore obtenue."""
+    """Palier d'une carte obtenue, ou points de pré-maîtrise gardés pour une carte pas encore obtenue.
+
+    L'emoji et le nom du palier sont séparés : la collection sur téléphone n'affiche que l'emoji.
+    """
     if maitrise is None:
         return ""
     if maitrise.obtenue:
-        return f'<div class="mt-badge mt-maitrise">{PALIERS[maitrise.palier]}</div>'
+        emoji, nom = PALIERS[maitrise.palier].split(" ", 1)
+        return (
+            f'<div class="mt-badge mt-maitrise" title="{nom}">{emoji}'
+            f'<span class="mt-palier-nom"> {nom}</span></div>'
+        )
     if maitrise.en_attente:
         return f'<div class="mt-badge mt-maitrise">⏳ {maitrise.en_attente} pts</div>'
     return ""
@@ -147,13 +181,13 @@ def carte_html(
     # Nom complet visible au survol (ordinateur) quand il est tronqué.
     complet = " · ".join([carte.nom, *(nom for _, nom in lies)])
     lignes = "".join(
-        f'<div class="mt-lien">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
+        f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
     )
     badges = badge_maitrise(maitrise)
     if premier:
         badges += '<div class="mt-badge">🆕 1er tirage du jeu</div>'
     if exemplaires > 1:
-        badges += f'<div class="mt-badge">× {exemplaires}</div>'
+        badges += f'<div class="mt-badge mt-exemplaires">× {exemplaires}</div>'
     # Pas de saut de ligne ni d'indentation : st.markdown lirait du Markdown au lieu du HTML.
     return (
         f'<div class="mt-carte{"" if possedee else " mt-absente"}" title="{html.escape(complet)}" '
@@ -162,6 +196,13 @@ def carte_html(
         f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{badges}</div>'
     )
+
+
+def legende_raretes(ordre: list[str]) -> str:
+    """Légende de l'écran collection : une pastille de couleur et le nom de chaque rareté."""
+    return '<div class="mt-legende">' + "".join(
+        f'<span><b style="background:{COULEURS[r]}"></b>{LIBELLES[r]}</span>' for r in ordre
+    ) + "</div>"
 
 
 def grille_html(

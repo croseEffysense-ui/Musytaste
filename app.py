@@ -19,6 +19,7 @@ from interface import (
     comment_gagner,
     echapper_markdown,
     grille_html,
+    legende_raretes,
     provenance,
 )
 from musytaste import jeu, sessions, spotify
@@ -161,7 +162,7 @@ def maitrises_du_joueur(joueur_id: str | None) -> dict:
 
 
 def afficher_cartes(cartes, exemplaires: dict, cle: str, classe: str = "mt-grille") -> str | None:
-    """Grille de 3 cartes par ligne (st.columns les empilerait sur téléphone) ; les cartes pas encore
+    """Grille de cartes en HTML (st.columns les empilerait sur téléphone) ; les cartes pas encore
     obtenues sont grisées. Un toucher sur une carte rend son identifiant, pour en montrer le détail."""
     maitrises = maitrises_du_joueur(st.session_state.get("joueur_id"))
     return composant_grille.grille_cliquable(
@@ -599,6 +600,9 @@ def onglet_booster() -> None:
         st.rerun()
 
 
+GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 sur ordinateur
+
+
 def onglet_collection() -> None:
     """Tout le catalogue, par catégorie ; les cartes pas encore obtenues sont grisées."""
     joueur_id = st.session_state.get("joueur_id")
@@ -638,21 +642,24 @@ def onglet_collection() -> None:
         de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
         return f"{sum(c.id in possedees for c in de_la_categorie)}/{len(de_la_categorie)}"
 
-    st.caption("Touchez une carte pour voir qui l'a fait entrer dans le jeu et qui l'a tirée en premier.")
+    st.html(legende_raretes(ordre))
+    st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
     # « Toutes » garde l'ancien affichage (une section par catégorie), utile pour le debug.
     onglets = st.tabs([f"{PLURIELS[c]} · {compte(c)}" for c in CATEGORIES_DYNAMIQUES] + ["Toutes"])
     touchee = None
     for onglet, categorie in zip(onglets, CATEGORIES_DYNAMIQUES):
         with onglet:
             if choisies := filtrees(categorie):
-                touchee = afficher_cartes(choisies, possedees, f"grille_{categorie}") or touchee
+                touchee = afficher_cartes(choisies, possedees, f"grille_{categorie}", GRILLE_COLLECTION) or touchee
             else:
                 st.caption("Aucune carte avec ces filtres.")
     with onglets[-1]:
         for categorie, info in REGLAGES["categories"].items():
             if choisies := filtrees(categorie):
                 st.subheader(f"{info['label']} · {compte(categorie)}")
-                touchee = afficher_cartes(choisies, possedees, f"grille_toutes_{categorie}") or touchee
+                touchee = afficher_cartes(
+                    choisies, possedees, f"grille_toutes_{categorie}", GRILLE_COLLECTION
+                ) or touchee
     if touchee:
         ouvrir_fiche(touchee, possedees)
 
@@ -674,6 +681,8 @@ if ecran != "compte":
 if ecran == "booster":
     onglet_booster()
 elif ecran == "collection":
+    # Page large pour la collection seulement : 8 cartes par ligne sur ordinateur.
+    st.set_page_config(layout="wide")
     onglet_collection()
 else:
     onglet_compte()

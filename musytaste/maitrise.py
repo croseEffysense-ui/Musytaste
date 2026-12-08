@@ -8,6 +8,8 @@ Règles appliquées :
 - Artiste : points par écoute valide d'un morceau où il est crédité (featurings compris).
 - Morceau : points par écoute qui dépasse une part de sa durée.
 - Album : points par morceau distinct écouté (une seule fois par morceau).
+- Seuils : ceux de la catégorie, multipliés selon la rareté de la carte (`multiplicateur_rarete`),
+  arrondis à l'entier supérieur. Plus une carte est rare, plus ses paliers demandent de points.
 - Pré-maîtrise : les points gagnés avant d'obtenir la carte sont gardés, puis appliqués à
   l'obtention, plafonnés au palier `pre_maitrise_plafond` (Or). Les points suivants s'ajoutent sans plafond.
 
@@ -15,6 +17,7 @@ Pas encore appliqués : bonus « album en entier », plafond quotidien par carte
 d'un même morceau par heure, bonus des doublons.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -35,22 +38,25 @@ class Maitrise:
         return self.palier is not None
 
 
-def seuils(categorie: str, reglages: dict) -> list[int]:
-    """Seuils des paliers d'une catégorie (« album_label_genre_producteur » couvre album, label, genre…)."""
-    for cle, valeurs in reglages["maitrise"]["seuils"].items():
+def seuils(categorie: str, rarete: str, reglages: dict) -> list[int]:
+    """Seuils des paliers d'une carte : ceux de sa catégorie (« album_label_genre_producteur » couvre
+    album, label, genre…), multipliés selon sa rareté et arrondis à l'entier supérieur."""
+    conf = reglages["maitrise"]
+    multiplicateur = conf["multiplicateur_rarete"][rarete]
+    for cle, valeurs in conf["seuils"].items():
         if categorie in cle.split("_"):
-            return valeurs
+            return [math.ceil(v * multiplicateur) for v in valeurs]
     raise KeyError(f"Pas de seuils de maîtrise pour la catégorie {categorie}")
 
 
-def plafond_pre_maitrise(categorie: str, reglages: dict) -> int:
+def plafond_pre_maitrise(categorie: str, rarete: str, reglages: dict) -> int:
     conf = reglages["maitrise"]
-    return seuils(categorie, reglages)[conf["paliers"].index(conf["pre_maitrise_plafond"])]
+    return seuils(categorie, rarete, reglages)[conf["paliers"].index(conf["pre_maitrise_plafond"])]
 
 
-def palier_de(categorie: str, points: int, reglages: dict) -> Maitrise:
+def palier_de(categorie: str, rarete: str, points: int, reglages: dict) -> Maitrise:
     """Palier atteint par une carte obtenue avec ce nombre de points (Bronze dès 0)."""
-    paliers, valeurs = reglages["maitrise"]["paliers"], seuils(categorie, reglages)
+    paliers, valeurs = reglages["maitrise"]["paliers"], seuils(categorie, rarete, reglages)
     rang = max(i for i, seuil in enumerate(valeurs) if points >= seuil)
     if rang + 1 < len(paliers):
         return Maitrise(points, paliers[rang], valeurs[rang + 1], paliers[rang + 1])
@@ -97,10 +103,13 @@ def calculer(
     `obtentions` : date de première obtention de chaque carte du joueur.
     """
     gains = points_gagnes(historique, entites, reglages)
+    raretes = {e.carte_id: e.rarete for e in entites}
+    sans_rarete = reglages["raretes"]["ordre"][0]  # carte absente du catalogue : seuils de base
     resultat = {}
     for carte_id in set(gains) | set(obtentions):
         categorie = carte_id.split(":", 1)[0]
-        plafond = plafond_pre_maitrise(categorie, reglages)
+        rarete = raretes.get(carte_id, sans_rarete)
+        plafond = plafond_pre_maitrise(categorie, rarete, reglages)
         obtenue_le = obtentions.get(carte_id)
         evenements = gains.get(carte_id, [])
         if obtenue_le is None:
@@ -109,5 +118,5 @@ def calculer(
             continue
         avant = sum(n for moment, n in evenements if moment < obtenue_le)
         apres = sum(n for moment, n in evenements if moment >= obtenue_le)
-        resultat[carte_id] = palier_de(categorie, min(avant, plafond) + apres, reglages)
+        resultat[carte_id] = palier_de(categorie, rarete, min(avant, plafond) + apres, reglages)
     return resultat

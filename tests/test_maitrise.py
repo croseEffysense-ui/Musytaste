@@ -1,5 +1,6 @@
 """Maîtrise liée à l'écoute et pré-maîtrise (section 2.3 du document de conception)."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -21,6 +22,7 @@ PRINCIPAL = ArtisteSource("sim:artist:a", "Néon Club")
 INVITE = ArtisteSource("sim:artist:b", "Cobalt Atlas")
 ALBUM = AlbumSource("sim:album:1", "Velours Express", (PRINCIPAL,))
 MORCEAU = "morceau:sim:track:1"
+C = "commune"  # les tests des points utilisent les seuils de base (multiplicateur 1)
 
 
 def ecoute(morceau_id="sim:track:1", minute=0, duree=150.0, artistes=(PRINCIPAL, INVITE)) -> Ecoute:
@@ -28,8 +30,8 @@ def ecoute(morceau_id="sim:track:1", minute=0, duree=150.0, artistes=(PRINCIPAL,
     return Ecoute(morceau, ALBUM, DEBUT + timedelta(minutes=minute), duree, "simulation", "haute")
 
 
-def maitrise_de(ecoutes: list[Ecoute], obtentions: dict | None = None) -> dict:
-    entites = lot_depuis_ecoutes(ecoutes, REGLAGES)
+def maitrise_de(ecoutes: list[Ecoute], obtentions: dict | None = None, rarete: str = C) -> dict:
+    entites = [replace(e, rarete=rarete) for e in lot_depuis_ecoutes(ecoutes, REGLAGES)]
     return calculer([EcouteHistorique.depuis(e) for e in ecoutes], entites, obtentions or {}, REGLAGES)
 
 
@@ -41,27 +43,79 @@ def obtenue(minute: int = -10) -> datetime:
 
 
 def test_seuils_par_categorie():
-    assert seuils("artiste", REGLAGES) == CONF["seuils"]["artiste"]
-    assert seuils("morceau", REGLAGES) == CONF["seuils"]["morceau"]
+    assert seuils("artiste", C, REGLAGES) == CONF["seuils"]["artiste"]
+    assert seuils("morceau", C, REGLAGES) == CONF["seuils"]["morceau"]
     for categorie in ("album", "label", "genre", "producteur"):
-        assert seuils(categorie, REGLAGES) == CONF["seuils"]["album_label_genre_producteur"]
+        assert seuils(categorie, C, REGLAGES) == CONF["seuils"]["album_label_genre_producteur"]
 
 
 @pytest.mark.parametrize("categorie", ["artiste", "morceau", "album"])
 def test_paliers_atteints_aux_seuils(categorie):
-    valeurs = seuils(categorie, REGLAGES)
+    valeurs = seuils(categorie, C, REGLAGES)
     for rang, seuil in enumerate(valeurs):
-        assert palier_de(categorie, seuil, REGLAGES).palier == CONF["paliers"][rang]
+        assert palier_de(categorie, C, seuil, REGLAGES).palier == CONF["paliers"][rang]
         if seuil:
-            assert palier_de(categorie, seuil - 1, REGLAGES).palier == CONF["paliers"][rang - 1]
-    dernier = palier_de(categorie, valeurs[-1] * 10, REGLAGES)
+            assert palier_de(categorie, C, seuil - 1, REGLAGES).palier == CONF["paliers"][rang - 1]
+    dernier = palier_de(categorie, C, valeurs[-1] * 10, REGLAGES)
     assert dernier.palier == CONF["paliers"][-1] and dernier.seuil_suivant is None
 
 
 def test_carte_obtenue_sans_ecoute_en_bronze():
     m = maitrise_de([], {MORCEAU: obtenue()})[MORCEAU]
     assert (m.palier, m.points) == ("bronze", 0)
-    assert m.seuil_suivant == seuils("morceau", REGLAGES)[1] and m.palier_suivant == "argent"
+    assert m.seuil_suivant == seuils("morceau", C, REGLAGES)[1] and m.palier_suivant == "argent"
+
+
+# --- Seuils selon la rareté ---
+
+ORDRE = REGLAGES["raretes"]["ordre"]
+SEUILS_ATTENDUS = {  # tableau de la section 2.3 du document de conception
+    ("artiste", "peu_commune"): [0, 13, 63, 188, 625],
+    ("artiste", "rare"): [0, 15, 75, 225, 750],
+    ("artiste", "epique"): [0, 20, 100, 300, 1000],
+    ("artiste", "legendaire"): [0, 30, 150, 450, 1500],
+    ("morceau", "peu_commune"): [0, 7, 25, 63, 125],
+    ("morceau", "rare"): [0, 8, 30, 75, 150],
+    ("morceau", "legendaire"): [0, 15, 60, 150, 300],
+    ("album", "rare"): [0, 23, 90, 270, 750],
+    ("album", "legendaire"): [0, 45, 180, 540, 1500],
+}
+
+
+def test_multiplicateurs_coherents():
+    multiplicateurs = CONF["multiplicateur_rarete"]
+    assert list(multiplicateurs) == ORDRE
+    valeurs = list(multiplicateurs.values())
+    assert valeurs[0] == 1 and all(a < b for a, b in zip(valeurs, valeurs[1:]))
+
+
+@pytest.mark.parametrize("cle,attendu", SEUILS_ATTENDUS.items())
+def test_seuils_multiplies_selon_la_rarete(cle, attendu):
+    assert seuils(*cle, REGLAGES) == attendu
+
+
+@pytest.mark.parametrize("categorie", ["artiste", "morceau", "album"])
+def test_seuils_croissants_avec_la_rarete(categorie):
+    par_rarete = [seuils(categorie, r, REGLAGES) for r in ORDRE]
+    for moins_rare, plus_rare in zip(par_rarete, par_rarete[1:]):
+        assert all(a <= b for a, b in zip(moins_rare, plus_rare))
+        assert moins_rare[-1] < plus_rare[-1]
+
+
+def test_carte_rare_monte_moins_vite_qu_une_commune():
+    argent_commune = seuils("morceau", C, REGLAGES)[1]
+    ecoutes = [ecoute(minute=5 * i) for i in range(argent_commune)]
+    assert maitrise_de(ecoutes, {MORCEAU: obtenue()})[MORCEAU].palier == "argent"
+    rare = maitrise_de(ecoutes, {MORCEAU: obtenue()}, rarete="rare")[MORCEAU]
+    assert rare.palier == "bronze" and rare.seuil_suivant == seuils("morceau", "rare", REGLAGES)[1]
+
+
+def test_plafond_de_pre_maitrise_selon_la_rarete():
+    plafond = plafond_pre_maitrise("morceau", "legendaire", REGLAGES)
+    assert plafond == seuils("morceau", "legendaire", REGLAGES)[CONF["paliers"].index(CONF["pre_maitrise_plafond"])]
+    avant = [ecoute(minute=i) for i in range(plafond + 3)]
+    m = maitrise_de(avant, {MORCEAU: obtenue(minute=plafond + 10)}, rarete="legendaire")[MORCEAU]
+    assert m.points == plafond and m.palier == CONF["pre_maitrise_plafond"]
 
 
 # --- Points par catégorie ---
@@ -96,7 +150,7 @@ def test_album_un_point_par_morceau_distinct():
 
 
 def test_morceau_monte_d_un_palier():
-    argent = seuils("morceau", REGLAGES)[1]
+    argent = seuils("morceau", C, REGLAGES)[1]
     ecoutes = [ecoute(minute=5 * i) for i in range(argent)]
     assert maitrise_de(ecoutes, {MORCEAU: obtenue()})[MORCEAU].palier == "argent"
 
@@ -111,8 +165,8 @@ def test_carte_pas_encore_obtenue_garde_ses_points():
 
 
 def test_pre_maitrise_appliquee_a_l_obtention_plafonnee_a_or():
-    plafond = plafond_pre_maitrise("morceau", REGLAGES)
-    assert plafond == seuils("morceau", REGLAGES)[CONF["paliers"].index("or")]
+    plafond = plafond_pre_maitrise("morceau", C, REGLAGES)
+    assert plafond == seuils("morceau", C, REGLAGES)[CONF["paliers"].index("or")]
     avant = [ecoute(minute=i) for i in range(plafond + 7)]
     attente = maitrise_de(avant)[MORCEAU]
     assert attente.en_attente == plafond + 7 and attente.points == plafond
@@ -123,7 +177,7 @@ def test_pre_maitrise_appliquee_a_l_obtention_plafonnee_a_or():
 
 
 def test_points_apres_l_obtention_sans_plafond():
-    plafond = plafond_pre_maitrise("morceau", REGLAGES)
+    plafond = plafond_pre_maitrise("morceau", C, REGLAGES)
     avant = [ecoute(minute=i) for i in range(plafond + 7)]
     obtention = obtenue(minute=plafond + 10)
     apres = [ecoute(minute=plafond + 20 + i) for i in range(3)]
@@ -133,7 +187,7 @@ def test_points_apres_l_obtention_sans_plafond():
 
 def test_ecoute_importee_en_retard_compte_comme_pre_maitrise():
     """Une écoute faite avant l'obtention mais importée après reste de la pré-maîtrise (date de l'écoute)."""
-    plafond = plafond_pre_maitrise("morceau", REGLAGES)
+    plafond = plafond_pre_maitrise("morceau", C, REGLAGES)
     ecoutes = [ecoute(minute=i) for i in range(plafond + 5)]
     m = maitrise_de(ecoutes, {MORCEAU: obtenue(minute=plafond + 10)})[MORCEAU]
     assert m.points == plafond

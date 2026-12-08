@@ -85,6 +85,13 @@ class DepotMemoire:
     def enregistrer_booster(self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime) -> None:
         self._boosters.append({"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment})
 
+    def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:
+        """Cartes des `limite` derniers boosters du joueur, tous types, du plus récent au plus ancien."""
+        # reversed : à date égale, le dernier enregistré passe en premier (le tri garde cet ordre).
+        siens = [b for b in reversed(self._boosters) if b["joueur_id"] == joueur_id]
+        siens.sort(key=lambda b: b["ouvert_le"], reverse=True)
+        return [b["cartes"] for b in siens[:limite]]
+
     def ajouter_carte(self, joueur_id: str, carte_id: str, max_exemplaires: int, moment: datetime) -> None:
         cle = (joueur_id, carte_id)
         self._collection[cle] = min(self._collection.get(cle, 0) + 1, max_exemplaires)
@@ -146,6 +153,13 @@ class DepotMemoire:
                 self._catalogue[carte_id] = replace(entite, premier_tirage_par=joueur_id, premier_tirage_le=moment)
                 marquees.append(carte_id)
         return marquees
+
+    def compter_tirages(self, carte_ids: list[str]) -> None:
+        """+1 au compteur de chaque carte tirée (+2 si elle sort deux fois dans le même booster)."""
+        for carte_id in carte_ids:
+            entite = self._catalogue.get(carte_id)
+            if entite is not None:
+                self._catalogue[carte_id] = replace(entite, tirages=entite.tirages + 1)
 
     def verifier(self) -> EtatBase:
         par_categorie = {table: 0 for table in TABLE_DE.values()}
@@ -213,6 +227,14 @@ class DepotSupabase:
         self.db.table("boosters").insert(
             {"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment.isoformat()}
         ).execute()
+
+    def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:
+        """Cartes des `limite` derniers boosters du joueur, tous types, du plus récent au plus ancien."""
+        reponse = (
+            self.db.table("boosters").select("cartes")
+            .eq("joueur_id", joueur_id).order("ouvert_le", desc=True).limit(limite).execute()
+        )
+        return [ligne["cartes"] for ligne in reponse.data or []]
 
     def ajouter_carte(self, joueur_id: str, carte_id: str, max_exemplaires: int, moment: datetime) -> None:
         self.db.rpc(
@@ -333,7 +355,7 @@ class DepotSupabase:
             debut += TAILLE_PAGE
 
     def entites_catalogue(self) -> list[Entite]:
-        trace = "cree_par, cree_le, premier_tirage_par, premier_tirage_le"
+        trace = "cree_par, cree_le, premier_tirage_par, premier_tirage_le, tirages"
         liens = {}
         for table, cle in (("album_artistes", "album_id"), ("morceau_artistes", "morceau_id")):
             for ligne in self._tout_lire(table, f"{cle}, artiste_id, position", (cle, "position")):
@@ -347,7 +369,7 @@ class DepotSupabase:
                 categorie, ligne["id"], ligne["nom"], ligne["rarete"],
                 cree_par=ligne["cree_par"], cree_le=date(ligne["cree_le"]),
                 premier_tirage_par=ligne["premier_tirage_par"], premier_tirage_le=date(ligne["premier_tirage_le"]),
-                **autres,
+                tirages=ligne["tirages"], **autres,
             )
 
         entites = [entite("artiste", l) for l in self._tout_lire("artistes", f"id, nom, rarete, {trace}", ("id",))]
@@ -373,6 +395,13 @@ class DepotSupabase:
             "marquer_premier_tirage", {"p_cartes": cartes, "p_joueur": joueur_id, "p_moment": moment.isoformat()}
         ).execute()
         return [ligne["carte_id"] for ligne in reponse.data or []]
+
+    def compter_tirages(self, carte_ids: list[str]) -> None:
+        """+1 au compteur de chaque carte tirée, par une fonction SQL : l'incrément est fait par la base,
+        donc juste même si deux joueurs ouvrent un booster au même moment."""
+        cartes = [c for c in carte_ids if decouper_id_carte(c)[0] in TABLE_DE]
+        if cartes:
+            self.db.rpc("compter_tirages", {"p_cartes": cartes}).execute()
 
     def verifier(self) -> EtatBase:
         """Interroge chaque table (comptage seul, aucune donnée lue) et mesure le temps de réponse."""

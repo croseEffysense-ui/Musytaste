@@ -1,6 +1,6 @@
 """Grille de cartes où un toucher sur une carte prévient Python (composant Streamlit).
 
-Même rendu que interface.grille_html (3 colonnes, styles .mt-*), mais chaque carte est un bouton :
+Même rendu que interface.grille_html (styles .mt-*), mais chaque carte est un bouton :
 la grille HTML simple de st.markdown ne peut pas signaler un toucher.
 """
 
@@ -20,8 +20,12 @@ JS = """
 export default function ({ data, parentElement, setTriggerValue }) {
   let grille = parentElement.querySelector(".mt-grille");
   if (!grille) {
+    // Zone autour de la grille : sa largeur règle le nombre de colonnes de la collection (interface.STYLE).
+    const zone = document.createElement("div");
+    zone.className = "mt-zone";
     grille = document.createElement("div");
-    parentElement.appendChild(grille);
+    zone.appendChild(grille);
+    parentElement.appendChild(zone);
   }
   grille.className = data.classe;
   // Cartes (interface.carte_html) et identifiants déjà échappés côté Python.
@@ -43,7 +47,8 @@ _grille = st.components.v2.component("musytaste_grille", css=CSS, js=JS, isolate
 def grille_cliquable(cartes_html: list[tuple[str, str]], cle: str, classe: str = "mt-grille") -> str | None:
     """Affiche les cartes (identifiant, HTML) ; rend l'identifiant de la carte touchée, s'il y en a une.
 
-    `classe` : « mt-grille » (3 colonnes) ou « mt-grille mt-liees » (jusqu'à 5 colonnes)."""
+    `classe` : « mt-grille » (3 colonnes), « mt-grille mt-liees » (jusqu'à 5 colonnes)
+    ou « mt-grille mt-collection » (4 colonnes, 8 sur un écran large)."""
     resultat = _grille(
         # Identifiant échappé pour l'attribut data-id ; le navigateur le rend tel quel via dataset.id.
         data={

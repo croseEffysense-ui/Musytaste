@@ -86,3 +86,17 @@ def test_ajouter_carte_envoie_la_date_d_obtention():
     DepotSupabase(client).ajouter_carte("joueur-1", "morceau:sim:track:1", 6, MAINTENANT)
     nom, parametres = client.rpcs[0]
     assert nom == "ajouter_carte" and parametres["p_moment"] == MAINTENANT.isoformat()
+
+
+def test_compteur_de_tirages_par_fonction_sql():
+    client = FauxClient()
+    DepotSupabase(client).compter_tirages(["morceau:sim:track:1", "morceau:sim:track:1", "genre:x"])
+    nom, parametres = client.rpcs[0]
+    # La carte tirée deux fois est envoyée deux fois : la base compte +2.
+    assert nom == "compter_tirages" and parametres == {"p_cartes": ["morceau:sim:track:1", "morceau:sim:track:1"]}
+
+
+def test_compteur_sans_carte_du_catalogue_dynamique_n_appelle_pas_la_base():
+    client = FauxClient()
+    DepotSupabase(client).compter_tirages([])
+    assert client.rpcs == []

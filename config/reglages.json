@@ -15,9 +15,9 @@
   },
 
   "categories": {
-    "morceau": { "label": "Morceau", "raretes": ["commune", "peu_commune"] },
-    "artiste": { "label": "Artiste", "raretes": ["peu_commune", "rare"] },
-    "album": { "label": "Album", "raretes": ["peu_commune", "rare"] },
+    "morceau": { "label": "Morceau", "raretes": ["commune", "peu_commune", "rare", "epique", "legendaire"] },
+    "artiste": { "label": "Artiste", "raretes": ["commune", "peu_commune", "rare", "epique", "legendaire"] },
+    "album": { "label": "Album", "raretes": ["commune", "peu_commune", "rare", "epique", "legendaire"] },
     "genre": { "label": "Genre", "raretes": ["peu_commune"] },
     "label": { "label": "Label", "raretes": ["rare"] },
     "producteur": { "label": "Producteur", "raretes": ["rare"] },
@@ -31,9 +31,9 @@
     "ecoutes_importees_max": 50,
     "import_intervalle_minutes": 15,
     "rarete_creation": {
-      "morceau": { "commune": 100 },
-      "artiste": { "commune": 100 },
-      "album": { "commune": 100 }
+      "morceau": { "commune": 50, "peu_commune": 28, "rare": 14, "epique": 6, "legendaire": 2 },
+      "artiste": { "commune": 50, "peu_commune": 28, "rare": 14, "epique": 6, "legendaire": 2 },
+      "album": { "commune": 50, "peu_commune": 28, "rare": 14, "epique": 6, "legendaire": 2 }
     }
   },
 
@@ -81,6 +81,8 @@
     "poids_carte_possedee": 0.3333,
     "poids_souhait_ami": 3,
     "poids_tendance_groupe": 2,
+    "usure": { "demi_vie_tirages": 50, "plancher": 0.25 },
+    "pitie": { "rarete_visee": "epique", "pas_pct": 0.5, "max_pct": 2 },
     "sans_ami_vers": "affinite",
     "regle": "ecoute_ami doit rester strictement superieur a decouverte"
   },
@@ -102,7 +104,8 @@
     "points": { "artiste_par_ecoute": 1, "morceau_par_ecoute": 1, "album_par_morceau_distinct": 1 },
     "morceau_part_ecoutee_min_pct": 50,
     "bonus_album_complet": 10,
-    "pre_maitrise_plafond": "or"
+    "pre_maitrise_plafond": "or",
+    "multiplicateur_rarete": { "commune": 1, "peu_commune": 1.25, "rare": 1.5, "epique": 2, "legendaire": 3 }
   },
 
   "echanges": {

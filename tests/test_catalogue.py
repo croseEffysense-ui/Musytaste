@@ -76,22 +76,42 @@ def test_poids_de_rarete_coherents():
         assert set(poids) <= set(ordre), categorie
 
 
-def test_rarete_deterministe():
+def test_toutes_les_raretes_possibles_pour_chaque_categorie():
+    ordre = REGLAGES["raretes"]["ordre"]
     for categorie in CATEGORIES_DYNAMIQUES:
-        assert rarete_creation(categorie, "sim:x", REGLAGES) == rarete_creation(categorie, "sim:x", REGLAGES)
+        poids = REGLAGES["catalogue"]["rarete_creation"][categorie]
+        assert set(poids) == set(ordre) and all(p > 0 for p in poids.values()), categorie
 
 
-def test_toutes_les_cartes_creees_sont_communes_pour_l_instant():
-    # Règle provisoire : catalogue.rarete_creation met tout en commune.
-    lot = lot_depuis_ecoutes(ecoutes_simulees(REGLAGES, random.Random(3), MAINTENANT), REGLAGES)
-    assert {e.rarete for e in lot} == {"commune"}
+def test_rarete_tiree_au_hasard_et_non_liee_a_l_identifiant():
+    # Le même élément peut recevoir des raretés différentes selon le tirage : rien ne dépend de son identifiant.
+    vues = {rarete_creation("morceau", REGLAGES, random.Random(graine)) for graine in range(200)}
+    assert len(vues) > 1
 
 
 def test_repartition_conforme_aux_poids():
-    reglages = {"catalogue": {"rarete_creation": {"artiste": {"peu_commune": 70, "rare": 30}}}}
-    n = 10_000
-    rares = sum(rarete_creation("artiste", f"sim:artist:{i}", reglages) == "rare" for i in range(n))
-    assert 100 * rares / n == pytest.approx(30, abs=1.5)
+    poids = REGLAGES["catalogue"]["rarete_creation"]["artiste"]
+    rng = random.Random(4)
+    n = 20_000
+    tirees = [rarete_creation("artiste", REGLAGES, rng) for _ in range(n)]
+    for rarete, attendu in poids.items():
+        assert 100 * tirees.count(rarete) / n == pytest.approx(attendu, abs=1.5), rarete
+
+
+def test_rarete_gardee_quand_l_element_existe_deja():
+    depot = DepotMemoire()
+    alice, bob = depot.joueur_par_spotify("sp1", "Alice"), depot.joueur_par_spotify("sp2", "Bob")
+    importer_ecoutes(depot, alice, [ecoute()], REGLAGES, MAINTENANT, random.Random(1))
+    avant = {e.carte_id: e.rarete for e in depot.entites_catalogue()}
+    for graine in range(20):  # d'autres tirages de rareté pour les mêmes éléments
+        importer_ecoutes(depot, bob, [ecoute()], REGLAGES, MAINTENANT, random.Random(graine))
+    assert {e.carte_id: e.rarete for e in depot.entites_catalogue()} == avant
+
+
+def test_compteur_de_tirages_a_zero_a_la_creation():
+    lot = lot_depuis_ecoutes([ecoute()], REGLAGES)
+    assert all(e.tirages == 0 for e in lot)
+    assert all(c.tirages == 0 for c in cartes(lot, REGLAGES))
 
 
 # --- Import dans le dépôt et traçabilité ---

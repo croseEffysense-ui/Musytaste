@@ -3,12 +3,14 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from musytaste.catalogue import cartes
+from musytaste.booster import bonus_pitie
+from musytaste.catalogue import Carte, Entite, cartes
 from musytaste.depot import DepotMemoire
 from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import (
     BoosterDejaOuvert,
     booster_quotidien_disponible,
+    boosters_sans_rarete_visee,
     exemplaires_max,
     importer_ecoutes,
     jour_de_jeu,
@@ -167,3 +169,63 @@ def test_etat_supabase_table_manquante():
     etat = DepotSupabase(FauxClient({"joueurs": 1}, erreur)).verifier()
     assert etat.niveau == "erreur"
     assert "schema.sql" in etat.detail
+
+
+# --- Compteur de tirages ---
+
+
+def test_le_booster_augmente_le_compteur_de_chaque_carte_tiree():
+    depot, joueur = nouveau_joueur()
+    maintenant = datetime.now(UTC)
+    importer_ecoutes(depot, joueur, ecoutes_simulees(REGLAGES, random.Random(0), maintenant), REGLAGES, maintenant)
+    catalogue = cartes(depot.entites_catalogue(), REGLAGES)
+    tirees = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(2), maintenant)
+    compteurs = {e.carte_id: e.tirages for e in depot.entites_catalogue()}
+    for carte in catalogue:
+        assert compteurs[carte.id] == sum(c.id == carte.id for c in tirees)
+
+
+def test_carte_tiree_deux_fois_dans_un_booster_compte_deux_fois():
+    depot, joueur = nouveau_joueur()
+    depot.enregistrer_lot([Entite("artiste", "sim:a", "A", "commune")], joueur, datetime.now(UTC))
+    depot.compter_tirages(["artiste:sim:a", "artiste:sim:a", "artiste:inconnu"])
+    assert depot.entites_catalogue()[0].tirages == 2
+
+
+# --- Pitié ---
+
+PITIE = REGLAGES["tirage"]["pitie"]
+COMMUNE = Carte("t:c", "C", "morceau", "Morceau", "commune")
+VISEE = Carte("t:v", "V", "morceau", "Morceau", PITIE["rarete_visee"])
+
+
+def test_derniers_boosters_du_plus_recent_au_plus_ancien():
+    depot, joueur = nouveau_joueur()
+    debut = datetime(2026, 12, 1, tzinfo=UTC)
+    for i in range(4):
+        depot.enregistrer_booster(joueur, "quotidien", [f"c{i}"], debut + timedelta(days=i))
+    assert depot.derniers_boosters(joueur, 2) == [["c3"], ["c2"]]
+    assert depot.derniers_boosters("autre", 2) == []
+
+
+def test_pitie_compte_les_boosters_sans_rarete_visee_puis_repart_a_zero():
+    depot, joueur = nouveau_joueur()
+    debut = datetime(2026, 12, 1, tzinfo=UTC)
+    catalogue = [COMMUNE, VISEE]
+    assert boosters_sans_rarete_visee(depot, joueur, catalogue, REGLAGES) == 0
+    for i in range(2):
+        depot.enregistrer_booster(joueur, "quotidien", [COMMUNE.id], debut + timedelta(days=i))
+    assert boosters_sans_rarete_visee(depot, joueur, catalogue, REGLAGES) == 2
+    depot.enregistrer_booster(joueur, "quotidien", [COMMUNE.id, VISEE.id], debut + timedelta(days=2))
+    assert boosters_sans_rarete_visee(depot, joueur, catalogue, REGLAGES) == 0  # retour à la normale
+    depot.enregistrer_booster(joueur, "ecoute", [COMMUNE.id], debut + timedelta(days=3))
+    assert boosters_sans_rarete_visee(depot, joueur, catalogue, REGLAGES) == 1  # tous types de boosters
+
+
+def test_pitie_ne_lit_que_les_boosters_utiles():
+    depot, joueur = nouveau_joueur()
+    debut = datetime(2026, 12, 1, tzinfo=UTC)
+    for i in range(100):
+        depot.enregistrer_booster(joueur, "quotidien", [COMMUNE.id], debut + timedelta(days=i))
+    n = boosters_sans_rarete_visee(depot, joueur, [COMMUNE, VISEE], REGLAGES)
+    assert n < 100 and bonus_pitie(n, REGLAGES) == PITIE["max_pct"]

@@ -28,9 +28,9 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 
 | Catégorie | Exemples | Rareté habituelle | Source |
 | --- | --- | --- | --- |
-| Morceaux | Un titre précis | Commune → Peu commune | Automatique |
-| Artistes | Solo ou groupe | Peu commune → Rare | Automatique |
-| Albums | LP, EP | Peu commune → Rare | Automatique |
+| Morceaux | Un titre précis | Toutes (tirée au hasard) | Automatique |
+| Artistes | Solo ou groupe | Toutes (tirée au hasard) | Automatique |
+| Albums | LP, EP | Toutes (tirée au hasard) | Automatique |
 | Genres | Shoegaze, afrobeat | Peu commune | Automatique |
 | Labels | Un label indé | Rare | Automatique |
 | Producteurs et ingés son | — | Rare | Automatique |
@@ -41,7 +41,7 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 
 - Une carte Morceau n'est tirable que si le joueur l'a écoutée ou si elle dépasse un seuil de popularité (pas encore appliqué : dépend des réserves de tirage, section 3).
 - Une musique absente du catalogue devient une carte créée à la volée à partir des métadonnées de la source d'écoute (section 2.6).
-- **Provisoire** : toutes les cartes créées sont Communes, y compris Artistes et Albums, en dehors des fourchettes ci-dessus (`catalogue.rarete_creation`).
+- **Rareté des cartes créées** : un artiste, un album ou un morceau peut avoir n'importe quelle rareté. Elle est tirée au hasard à son entrée dans le catalogue (Commune 50 %, Peu commune 28 %, Rare 14 %, Épique 6 %, Légendaire 2 %, `catalogue.rarete_creation`), puis ne change plus.
 
 ### 2.2 Raretés
 
@@ -65,13 +65,25 @@ Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant.
 | Platine | 150 pts | 50 pts | 180 pts |
 | Holo | 500 pts | 100 pts | 500 pts |
 
+Ces seuils sont ceux d'une carte **Commune**. Plus une carte est rare, plus ses paliers demandent de points : les seuils sont multipliés selon la rareté, puis arrondis à l'entier supérieur (`maitrise.multiplicateur_rarete`).
+
+| Rareté | Multiplicateur | Artiste (Argent / Or / Platine / Holo) | Morceau | Album, label, genre, producteur |
+| --- | --- | --- | --- | --- |
+| Commune | ×1 | 10 / 50 / 150 / 500 | 5 / 20 / 50 / 100 | 15 / 60 / 180 / 500 |
+| Peu commune | ×1,25 | 13 / 63 / 188 / 625 | 7 / 25 / 63 / 125 | 19 / 75 / 225 / 625 |
+| Rare | ×1,5 | 15 / 75 / 225 / 750 | 8 / 30 / 75 / 150 | 23 / 90 / 270 / 750 |
+| Épique | ×2 | 20 / 100 / 300 / 1 000 | 10 / 40 / 100 / 200 | 30 / 120 / 360 / 1 000 |
+| Légendaire | ×3 | 30 / 150 / 450 / 1 500 | 15 / 60 / 150 / 300 | 45 / 180 / 540 / 1 500 |
+
+La façon de gagner des points ne change pas selon la rareté.
+
 - **Artiste** : 1 pt par écoute valide d'un de ses morceaux, featurings compris (tous les artistes crédités sur le morceau).
 - **Morceau** : 1 pt par écoute dépassant 50 % de sa durée.
 - **Album** : 1 pt par morceau distinct écouté, +10 pts pour l'album écouté en entier dans une session (bonus pas encore codé : la notion de session d'écoute reste à définir, section 11).
 - **Label, genre, producteur** : 1 pt par écoute d'un artiste ou morceau rattaché.
 - **Salle, festival** : 1 pt par écoute d'un artiste qui s'y est produit.
 - **Moments historiques, objets cultes** : pas de maîtrise par l'écoute ; ils montent via les sets et les missions.
-- **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or. C'est la date de l'écoute qui compte : une écoute faite avant l'obtention reste de la pré-maîtrise, même si elle est importée après. Les points gagnés après l'obtention s'ajoutent sans plafond.
+- **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or (le seuil Or de la rareté de la carte). C'est la date de l'écoute qui compte : une écoute faite avant l'obtention reste de la pré-maîtrise, même si elle est importée après. Les points gagnés après l'obtention s'ajoutent sans plafond.
 - **Calcul** : la maîtrise est recalculée à partir de l'historique d'écoute du joueur (section 2.6) et de la date d'obtention de chaque carte ; elle n'est pas stockée. Points par écoute : `maitrise.points` ; part du morceau à dépasser : `maitrise.morceau_part_ecoutee_min_pct`.
 - **Pas encore appliqués** : plafond de maîtrise par carte et par jour, et limite de 3 écoutes d'un même morceau par heure (section 8) ; bonus de maîtrise des doublons (section 4.2) ; XP des paliers (section 6.1).
 
@@ -81,6 +93,7 @@ Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant.
 | --- | --- |
 | Identifiant, catégorie, nom | Identité |
 | Rareté | Fixe, règle la probabilité de tirage |
+| Compteur de tirages | Global, tous joueurs ; baisse un peu le poids de la carte dans sa rareté (section 3) |
 | Maîtrise (palier, points) | Propre au joueur, évolue avec l'écoute |
 | Liens vers d'autres entités | Maîtrise croisée, sets, réserve Affinité |
 | Données descriptives (année, pays, genre) | Affichage et filtres |
@@ -110,7 +123,8 @@ Le catalogue fictif de départ est abandonné. Le catalogue est vide au lancemen
 - **Quoi** : pour chaque écoute, le morceau, son album et tous leurs artistes. Catégories concernées pour l'instant : Artiste, Album, Morceau.
 - **Pas de doublon** : un élément est identifié par l'identifiant de sa source (ex. `spotify:track:…`). Un élément déjà présent n'est pas recréé, même s'il vient d'un autre joueur. L'ISRC du morceau est gardé pour reconnaître plus tard un même morceau entre deux sources.
 - **Relations** : un morceau appartient à un album ; un album et un morceau ont un ou plusieurs artistes, rangés dans l'ordre (le premier est l'artiste principal). Les featurings sont donc reliés à l'artiste invité, ce qui servira à la maîtrise Artiste (section 2.3) et à la réserve Affinité.
-- **Rareté** : fixée à la création selon les poids de `catalogue.rarete_creation`, par un tirage déterministe sur l'identifiant (un élément a la même rareté quel que soit le joueur qui l'importe). Provisoirement, tout est Commune.
+- **Rareté** : tirée au hasard à la création selon les poids de `catalogue.rarete_creation`, puis enregistrée et fixe. Un élément déjà présent garde la rareté tirée à son entrée, quel que soit le joueur qui l'importe ensuite.
+- **Compteur de tirages** : nombre de fois où la carte a été tirée dans un booster, tous joueurs confondus (+2 si elle sort deux fois dans le même booster). Il est augmenté par la base elle-même, donc juste même si deux joueurs ouvrent un booster au même moment. Le booster de démonstration ne compte pas.
 - **Créé par** : le joueur qui a fait entrer l'élément dans le catalogue, et la date.
 - **Premier tirage** : le premier joueur qui l'a tiré dans un booster, et la date. Vide tant que personne ne l'a tiré, puis figé. L'app affiche « Premier tirage du jeu ! » sur la carte. Le booster de démonstration sans compte ne compte pas.
 
@@ -129,6 +143,8 @@ Parts identiques pour les deux boosters. La part Écoute ami reste toujours sup�
 
 - **Repli** : réserve sans carte de la rareté tirée → Affinité, puis Découverte. La rareté n'est jamais réduite.
 - **Catalogue sans la rareté tirée** (prototype, réserves pas encore branchées) : la carte est tirée dans tout le catalogue. Catalogue vide : pas de booster, le booster du jour reste disponible et l'app explique que le catalogue se construit avec les écoutes.
+- **Usure** : à l'intérieur de sa rareté, une carte souvent tirée (tous joueurs confondus) devient moins probable. Son poids vaut `plancher + (1 − plancher) × 0,5^(tirages ÷ demi_vie)` (`tirage.usure` : demi-vie 50 tirages, plancher 0,25). Une carte jamais tirée pèse 1 ; après 50 tirages 0,625 ; après 100, 0,44 ; après 200, 0,30 ; elle ne descend jamais sous 0,25. La rareté de la carte ne change pas, ni l'ordre du tirage : seule la carte choisie dans la réserve est concernée. Exemple : trois Communes tirées 0, 50 et 200 fois sortent dans 52 %, 32 % et 16 % des cas.
+- **Combinaison des poids** : les règles se multiplient (usure × fraîcheur × liste de souhaits × tendance). Le plancher ne porte que sur l'usure : une carte usée et déjà possédée pèse 0,25 × 1/3 ≈ 0,08, jamais 0. Tant que les réserves ne sont pas branchées, seule l'usure s'applique.
 - **Fraîcheur** : carte déjà possédée → poids ÷3 dans Ton écoute.
 - **Liste de souhaits** : dans Écoute ami, carte recherchée par un ami → poids ×3.
 - **Tendance du groupe** : carte écoutée par plusieurs amis → poids ×2.
@@ -155,6 +171,10 @@ Parts identiques pour les deux boosters. La part Écoute ami reste toujours sup�
 
 - **Nouveau jour** : le booster quotidien redevient disponible à minuit, heure de Paris (fuseau réglable dans `config/reglages.json`).
 - **Filet de sécurité** : après 25 boosters quotidiens sans légendaire, le suivant en contient une (pas encore codé).
+- **Pitié** (effet léger) : chaque booster d'affilée sans carte Épique ou mieux ajoute 0,5 point aux chances d'Épique et de Légendaire au booster suivant, plafonné à +2 points (`tirage.pitie`). Dès qu'il obtient une Épique ou mieux, le joueur revient aux taux normaux. Le compteur porte sur tous les boosters du joueur et se recalcule à partir des boosters enregistrés.
+  - Le bonus est pris aux raretés inférieures à Épique et réparti entre Épique et Légendaire, chaque groupe au prorata de ses taux. Exemple avec +1,5 point sur une carte standard : Commune 62 → 61,0, Peu commune 25 → 24,6, Rare 9 → 8,9, Épique 3,5 → 4,8, Légendaire 0,5 → 0,7.
+  - La pitié ne crée aucune nouvelle garantie : un emplacement ne reçoit jamais une rareté qu'il n'avait pas (la carte 5 reste Peu commune ou mieux, la carte 6 Rare ou mieux). Elle vise Épique et non Rare, car la carte 6 garantit déjà une Rare chaque jour : une pitié sur Rare n'aurait aucun effet sur le booster quotidien.
+  - Effet mesuré sur 100 000 boosters quotidiens : boosters avec au moins une Épique ou mieux de 36,1 % à 38,8 % ; par carte, Épique de 6,0 % à 6,6 %, Légendaire de 1,0 % à 1,1 %, chaque rareté bouge de moins d'un point.
 - **Booster d'écoute** : 1 toutes les 60 min d'écoute valide, 4 par jour à plein rendement, puis 1 toutes les 120 min jusqu'à 6 par jour.
 - **Réserve** : 2 boosters d'écoute non réclamés au maximum ; il faut ouvrir l'app pour les réclamer.
 

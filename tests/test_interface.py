@@ -63,3 +63,54 @@ def test_badge_de_maitrise():
     assert "⏳ 3 pts" in badge_maitrise(Maitrise(3, None, None, None, en_attente=3))
     assert badge_maitrise(Maitrise(0, None, None, None)) == ""
     assert badge_maitrise(None) == ""
+
+
+def contraste(couleur: str, fond: str) -> float:
+    def luminance(hexa: str) -> float:
+        canaux = [int(hexa[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        canaux = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in canaux]
+        return 0.2126 * canaux[0] + 0.7152 * canaux[1] + 0.0722 * canaux[2]
+
+    claire, sombre = sorted((luminance(couleur), luminance(fond)), reverse=True)
+    return (claire + 0.05) / (sombre + 0.05)
+
+
+def test_une_couleur_lisible_par_rarete_en_theme_clair_et_sombre():
+    from interface import COULEURS, LIBELLES
+
+    ordre = REGLAGES["raretes"]["ordre"]
+    assert set(COULEURS) == set(LIBELLES) == set(ordre)
+    assert len(set(COULEURS.values())) == len(ordre)
+    for rarete, couleur in COULEURS.items():
+        assert contraste(couleur, "#ffffff") >= 3, rarete  # thème clair
+        assert contraste(couleur, "#0e1117") >= 3, rarete  # thème sombre de Streamlit
+
+
+def test_legende_des_raretes_dans_l_ordre():
+    from interface import COULEURS, LIBELLES, legende_raretes
+
+    ordre = REGLAGES["raretes"]["ordre"]
+    legende = legende_raretes(ordre)
+    positions = [legende.index(LIBELLES[r]) for r in ordre]
+    assert positions == sorted(positions)
+    assert all(COULEURS[r] in legende for r in ordre)
+
+
+def test_badge_compact_emoji_puis_nom_masquable():
+    from interface import badge_maitrise
+    from musytaste.maitrise import Maitrise
+
+    badge = badge_maitrise(Maitrise(60, "or", 150, "platine"))
+    assert badge.index("🥇") < badge.index('class="mt-palier-nom"') < badge.rindex("Or")
+
+
+def test_carte_de_collection_hierarchie_des_informations():
+    from interface import STYLE, carte_html
+    from musytaste.catalogue import Carte
+
+    carte = Carte("morceau:x", "Titre", "morceau", "Morceau", "rare", "Artiste", "Album")
+    code = carte_html(carte, exemplaires=2)
+    assert 'mt-lien-album' in code and 'mt-lien-artiste' in code and "mt-exemplaires" in code
+    # Sur une carte étroite, l'album, la rareté écrite et le nom du palier passent dans la fiche.
+    assert ".mt-collection .mt-lien-album, .mt-collection .mt-rarete, .mt-collection .mt-palier-nom { display: none; }" in STYLE
+    assert "repeat(4, minmax(0, 1fr))" in STYLE and "repeat(8, minmax(0, 1fr))" in STYLE

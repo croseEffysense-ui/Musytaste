@@ -8,7 +8,11 @@ import streamlit as st
 from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
 
+from interface import LIBELLES
+from musytaste.reglages import charger
 from musytaste.sessions import NOM_COOKIE
+
+REGLAGES = charger()
 
 SPOTIFY = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
 BOUTON_SIMULER = "🛠️ Simuler des écoutes fictives"
@@ -338,9 +342,9 @@ def test_cartes_avec_icone_et_liens():
     artistes, albums, morceaux, _ = app.tabs
     # Morceau : nom, album lié, artiste lié ; album : artiste lié ; artiste : aucun lien.
     assert cartes_affichees(morceaux) and cartes_affichees(albums) and cartes_affichees(artistes)
-    assert all(c.count('class="mt-lien"') == 2 for c in cartes_affichees(morceaux))
-    assert all(c.count('class="mt-lien"') == 1 for c in cartes_affichees(albums))
-    assert all(c.count('class="mt-lien"') == 0 for c in cartes_affichees(artistes))
+    assert all(c.count('class="mt-lien ') == 2 for c in cartes_affichees(morceaux))
+    assert all(c.count('class="mt-lien ') == 1 for c in cartes_affichees(albums))
+    assert all(c.count('class="mt-lien ') == 0 for c in cartes_affichees(artistes))
     assert all('<svg class="mt-icone"' in c for c in cartes_affichees(app))
 
 
@@ -353,6 +357,15 @@ def test_grille_de_collection_cliquable():
     grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
     assert grilles and all(carte["id"] for g in grilles for carte in g["cartes"])
     assert any("Touchez une carte" in c.value for c in app.caption)
+
+
+def test_collection_en_grille_4_8_avec_legende_des_raretes():
+    remplir_catalogue()
+    app = aller(AppTest.from_file("../app.py").run(), "collection")
+    grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
+    assert grilles and all("mt-collection" in g["classe"] for g in grilles)
+    legende = [h.proto.body for h in app.get("html") if "mt-legende" in h.proto.body]
+    assert legende and all(LIBELLES[r] in legende[0] for r in REGLAGES["raretes"]["ordre"])
 
 
 # --- Maîtrise et import automatique ---

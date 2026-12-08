@@ -1,12 +1,13 @@
 """Actions de jeu qui touchent aux données d'un joueur."""
 
+import math
 import random
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from musytaste import maitrise
-from musytaste.booster import tirer_booster
+from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
 
@@ -26,18 +27,20 @@ class ResultatImport:
 
 
 def importer_ecoutes(
-    depot, joueur_id: str, ecoutes: list[Ecoute], reglages: dict, maintenant: datetime
+    depot, joueur_id: str, ecoutes: list[Ecoute], reglages: dict, maintenant: datetime,
+    rng: random.Random | None = None,
 ) -> ResultatImport:
     """Ajoute au catalogue les artistes, albums et morceaux des écoutes valides, puis garde ces
     écoutes dans l'historique du joueur (elles font monter la maîtrise).
 
     Un élément déjà présent n'est pas recréé : il garde son créateur. Une écoute déjà dans
     l'historique (même morceau, même fin) n'est pas comptée deux fois.
+    `rng` tire la rareté des éléments nouveaux.
     """
     valides = ecoutes_valides(ecoutes, reglages)
     if not valides:
         return ResultatImport(0, 0)
-    crees = depot.enregistrer_lot(lot_depuis_ecoutes(valides, reglages), joueur_id, maintenant)
+    crees = depot.enregistrer_lot(lot_depuis_ecoutes(valides, reglages, rng), joueur_id, maintenant)
     ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in valides])
     return ResultatImport(crees, ajoutees)
 
@@ -77,6 +80,23 @@ def exemplaires_max(reglages: dict) -> int:
     return 1 + reglages["doublons"]["stock_max_par_carte"]
 
 
+def boosters_sans_rarete_visee(depot, joueur_id: str, catalogue: list[Carte], reglages: dict) -> int:
+    """Nombre de boosters consécutifs (les plus récents, tous types) sans carte de la rareté visée par la pitié.
+
+    Recalculé à partir des boosters enregistrés : rien de plus à stocker. On ne lit que les boosters
+    utiles : au-delà de `max_pct / pas_pct`, le bonus est déjà plafonné.
+    """
+    conf = reglages["tirage"]["pitie"]
+    utiles = math.ceil(conf["max_pct"] / conf["pas_pct"])
+    raretes = {c.id: c.rarete for c in catalogue}
+    n = 0
+    for cartes_booster in depot.derniers_boosters(joueur_id, utiles):
+        if any(c in raretes and atteint_rarete_visee(raretes[c], reglages) for c in cartes_booster):
+            break
+        n += 1
+    return n
+
+
 def ouvrir_booster_quotidien(
     depot,
     joueur_id: str,
@@ -88,7 +108,8 @@ def ouvrir_booster_quotidien(
 ) -> list[Carte]:
     """Tire le booster quotidien, l'enregistre et ajoute ses cartes à la collection.
 
-    Marque aussi le « premier tirage » des cartes que personne n'avait encore tirées.
+    Applique la pitié du joueur, augmente le compteur de tirages de chaque carte et marque le
+    « premier tirage » des cartes que personne n'avait encore tirées.
     Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
     `ignorer_limite` sert uniquement aux outils de test de l'aperçu.
     """
@@ -96,9 +117,11 @@ def ouvrir_booster_quotidien(
         raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
     if not ignorer_limite and not booster_quotidien_disponible(depot, joueur_id, maintenant, reglages):
         raise BoosterDejaOuvert("Booster quotidien déjà ouvert aujourd'hui.")
-    tirees = tirer_booster("quotidien", catalogue, reglages, rng)
+    bonus = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
+    tirees = tirer_booster("quotidien", catalogue, reglages, rng, bonus)
     depot.enregistrer_booster(joueur_id, "quotidien", [c.id for c in tirees], maintenant)
     for carte in tirees:
         depot.ajouter_carte(joueur_id, carte.id, exemplaires_max(reglages), maintenant)
+    depot.compter_tirages([c.id for c in tirees])
     depot.marquer_premier_tirage([c.id for c in tirees], joueur_id, maintenant)
     return tirees

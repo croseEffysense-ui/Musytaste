@@ -63,25 +63,29 @@ revoke execute on function ajouter_carte(uuid, text, int, timestamptz) from publ
 -- Identifiant = identifiant de la source, préfixé (ex. 'spotify:track:…') : un élément n'existe qu'une fois.
 -- Traçabilité : « créé par » (premier joueur à l'avoir fait entrer) et « premier tirage »
 -- (premier joueur à l'avoir tiré dans un booster, vide jusque-là, figé ensuite).
+-- Rareté : tirée au hasard à la création, puis fixe. Compteur de tirages : rend la carte un peu
+-- moins probable dans sa rareté à mesure qu'elle est tirée (section 3 du document de conception).
 create table if not exists artistes (
     id text primary key,
     nom text not null,
-    rarete text not null check (rarete in ('commune', 'peu_commune', 'rare')),
+    rarete text not null check (rarete in ('commune', 'peu_commune', 'rare', 'epique', 'legendaire')),
     cree_par uuid references joueurs(id) on delete set null,
     cree_le timestamptz not null default now(),
     premier_tirage_par uuid references joueurs(id) on delete set null,
     premier_tirage_le timestamptz,
+    tirages bigint not null default 0 check (tirages >= 0),  -- tirages dans les boosters, tous joueurs confondus
     check (premier_tirage_par is null or premier_tirage_le is not null)
 );
 
 create table if not exists albums (
     id text primary key,
     nom text not null,
-    rarete text not null check (rarete in ('commune', 'peu_commune', 'rare')),
+    rarete text not null check (rarete in ('commune', 'peu_commune', 'rare', 'epique', 'legendaire')),
     cree_par uuid references joueurs(id) on delete set null,
     cree_le timestamptz not null default now(),
     premier_tirage_par uuid references joueurs(id) on delete set null,
     premier_tirage_le timestamptz,
+    tirages bigint not null default 0 check (tirages >= 0),  -- tirages dans les boosters, tous joueurs confondus
     check (premier_tirage_par is null or premier_tirage_le is not null)
 );
 
@@ -91,11 +95,12 @@ create table if not exists morceaux (
     album_id text not null references albums(id),
     duree_ms int,
     isrc text,                                -- code international du morceau, pour le reconnaître entre sources
-    rarete text not null check (rarete in ('commune', 'peu_commune', 'rare')),
+    rarete text not null check (rarete in ('commune', 'peu_commune', 'rare', 'epique', 'legendaire')),
     cree_par uuid references joueurs(id) on delete set null,
     cree_le timestamptz not null default now(),
     premier_tirage_par uuid references joueurs(id) on delete set null,
     premier_tirage_le timestamptz,
+    tirages bigint not null default 0 check (tirages >= 0),  -- tirages dans les boosters, tous joueurs confondus
     check (premier_tirage_par is null or premier_tirage_le is not null)
 );
 create index if not exists morceaux_album on morceaux (album_id);
@@ -151,6 +156,33 @@ $$;
 revoke execute on function marquer_premier_tirage(text[], uuid, timestamptz) from public, anon, authenticated;
 grant select, insert, update, delete on artistes, albums, morceaux, album_artistes, morceau_artistes to service_role;
 grant execute on function marquer_premier_tirage(text[], uuid, timestamptz) to service_role;
+
+-- +1 au compteur de chaque carte tirée ('artiste:…', 'album:…', 'morceau:…') ; une carte présente
+-- deux fois dans la liste compte deux fois. « tirages = tirages + n » est calculé par la base sur
+-- la ligne verrouillée : deux boosters ouverts au même moment ne perdent aucun tirage.
+create or replace function compter_tirages(p_cartes text[])
+returns void
+language plpgsql
+set search_path = public
+as $$
+begin
+    update artistes t set tirages = t.tirages + n.fois
+    from (select c, count(*) as fois from unnest(p_cartes) as c group by c) n
+    where n.c like 'artiste:%' and t.id = substr(n.c, length('artiste:') + 1);
+
+    update albums t set tirages = t.tirages + n.fois
+    from (select c, count(*) as fois from unnest(p_cartes) as c group by c) n
+    where n.c like 'album:%' and t.id = substr(n.c, length('album:') + 1);
+
+    update morceaux t set tirages = t.tirages + n.fois
+    from (select c, count(*) as fois from unnest(p_cartes) as c group by c) n
+    where n.c like 'morceau:%' and t.id = substr(n.c, length('morceau:') + 1);
+end;
+$$;
+
+-- Réservée à l'app (clé secrète), comme les autres fonctions.
+revoke execute on function compter_tirages(text[]) from public, anon, authenticated;
+grant execute on function compter_tirages(text[]) to service_role;
 
 -- Historique d'écoute de chaque joueur : seulement les écoutes valides (30 s ou plus).
 -- La maîtrise des cartes est recalculée à partir de cet historique ; elle n'est pas stockée.

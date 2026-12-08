@@ -3,7 +3,7 @@
 Le catalogue fictif fixe de la démo a été abandonné : le catalogue est vide au départ.
 """
 
-import hashlib
+import random
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -22,6 +22,7 @@ class Carte:
     rarete: str
     sous_titre: str = ""  # artiste principal d'un album ou d'un morceau
     album: str = ""  # morceau seulement : nom de son album
+    tirages: int = 0  # nombre de fois où la carte a été tirée, tous joueurs confondus
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class Entite:
     cree_le: datetime | None = None
     premier_tirage_par: str | None = None
     premier_tirage_le: datetime | None = None
+    tirages: int = 0  # compteur global de tirages dans les boosters
 
     @property
     def carte_id(self) -> str:
@@ -56,30 +58,29 @@ def decouper_id_carte(carte_id: str) -> tuple[str, str]:
     return categorie, id_entite
 
 
-def rarete_creation(categorie: str, id_entite: str, reglages: dict) -> str:
-    """Rareté fixée à la création, selon les poids de `catalogue.rarete_creation`.
+def rarete_creation(categorie: str, reglages: dict, rng: random.Random) -> str:
+    """Rareté tirée au hasard à la création, selon les poids de `catalogue.rarete_creation`.
 
-    Le tirage est déterministe (empreinte de l'identifiant) : un élément a la même rareté
-    quel que soit le joueur qui l'importe.
+    Elle est ensuite enregistrée et ne change plus : un élément déjà présent dans le catalogue
+    garde la rareté tirée par le joueur qui l'a fait entrer.
     """
     poids = reglages["catalogue"]["rarete_creation"][categorie]
-    valeur = int(hashlib.sha256(id_entite.encode("utf-8")).hexdigest()[:8], 16) / 0x1_0000_0000
-    position, cumul = valeur * sum(poids.values()), 0.0
-    for rarete, p in poids.items():
-        cumul += p
-        if position < cumul:
-            return rarete
-    return rarete  # arrondi : la dernière rareté
+    raretes = list(poids)
+    return rng.choices(raretes, weights=[poids[r] for r in raretes], k=1)[0]
 
 
-def lot_depuis_ecoutes(ecoutes: list[Ecoute], reglages: dict) -> list[Entite]:
-    """Artistes, albums et morceaux des écoutes, sans doublon, dans l'ordre d'enregistrement."""
+def lot_depuis_ecoutes(ecoutes: list[Ecoute], reglages: dict, rng: random.Random | None = None) -> list[Entite]:
+    """Artistes, albums et morceaux des écoutes, sans doublon, dans l'ordre d'enregistrement.
+
+    La rareté de chaque élément est tirée ici ; elle n'est gardée que pour les éléments nouveaux.
+    """
+    rng = rng or random.Random()
     par_cle: dict[tuple[str, str], Entite] = {}
 
     def ajouter(categorie: str, id_entite: str, nom: str, **liens) -> None:
         cle = (categorie, id_entite)
         if cle not in par_cle:
-            par_cle[cle] = Entite(categorie, id_entite, nom, rarete_creation(categorie, id_entite, reglages), **liens)
+            par_cle[cle] = Entite(categorie, id_entite, nom, rarete_creation(categorie, reglages, rng), **liens)
 
     for e in ecoutes:
         for artiste in (*e.album.artistes, *e.morceau.artistes):
@@ -102,6 +103,7 @@ def cartes(entites: list[Entite], reglages: dict) -> list[Carte]:
             e.carte_id, e.nom, e.categorie, reglages["categories"][e.categorie]["label"], e.rarete,
             noms_artistes.get(e.artistes[0], "") if e.artistes else "",
             noms_albums.get(e.album_id, "") if e.album_id else "",
+            e.tirages,
         )
         for e in entites
     ]

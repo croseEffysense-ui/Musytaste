@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from musytaste.depot import TABLES
+from musytaste.reglages import charger
 
 RACINE = Path(__file__).resolve().parent.parent
 SCHEMA = (RACINE / "supabase" / "schema.sql").read_text(encoding="utf-8")
@@ -13,6 +14,8 @@ MIGRATION_MAITRISE = (
     RACINE / "supabase" / "migrations" / "20261208180000_historique_maitrise.sql"
 ).read_text(encoding="utf-8")
 TABLES_MAITRISE = ("ecoutes", "jetons_spotify")
+MIGRATION_RARETE = (RACINE / "supabase" / "migrations" / "20261209100000_rarete_tirages.sql").read_text(encoding="utf-8")
+TABLES_CARTES = ("artistes", "albums", "morceaux")
 
 
 def test_chaque_table_du_code_est_dans_le_schema():
@@ -61,3 +64,45 @@ def test_historique_et_jetons_dans_le_schema_et_la_migration():
         assert "primary key (joueur_id, morceau_id, fin)" in texte
         assert "function ajouter_carte(p_joueur uuid, p_carte text, p_max int, p_moment timestamptz)" in texte
         assert "grant execute on function ajouter_carte(uuid, text, int, timestamptz) to service_role" in texte
+
+
+def test_migration_rarete_en_une_transaction_avec_garde_fou():
+    code = re.sub(r"--.*", "", MIGRATION_RARETE)
+    assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
+    assert "raise exception" in code
+
+
+def test_migration_rarete_vide_seulement_collections_et_boosters():
+    code = re.sub(r"--.*", "", MIGRATION_RARETE)
+    vidages = re.findall(r"truncate table ([^;]+);", code)
+    assert len(vidages) == 1
+    assert {t.strip() for t in vidages[0].replace("restart identity", "").split(",")} == {"collection", "boosters"}
+    assert "cascade" not in vidages[0]
+    for garde in ("joueurs", "sessions", "ecoutes", "jetons_spotify"):
+        assert f"delete from {garde}" not in code and f"drop table {garde}" not in code
+
+
+def test_compteur_de_tirages_et_toutes_les_raretes():
+    ordre = charger()["raretes"]["ordre"]
+    raretes_sql = "check (rarete in (" + ", ".join(f"'{r}'" for r in ordre) + "))"
+    for texte in (SCHEMA, MIGRATION_RARETE):
+        assert "function compter_tirages(p_cartes text[])" in texte
+        assert "revoke execute on function compter_tirages(text[]) from public, anon, authenticated" in texte
+        assert "tirages = t.tirages + n.fois" in texte  # incrément fait par la base : atomique
+        assert texte.count(raretes_sql) == 3
+    assert SCHEMA.count("tirages bigint not null default 0 check (tirages >= 0)") == 3
+    for table in TABLES_CARTES:
+        assert f"alter table {table} add column if not exists tirages bigint not null default 0" in MIGRATION_RARETE
+
+
+def test_poids_de_la_migration_identiques_aux_reglages():
+    # Bornes cumulées du « case » de la migration = poids de catalogue.rarete_creation.
+    poids = charger()["catalogue"]["rarete_creation"]
+    for categorie in ("artiste", "album", "morceau"):
+        assert poids[categorie] == poids["morceau"]
+    cumul, bornes = 0, []
+    for p in list(poids["morceau"].values())[:-1]:
+        cumul += p
+        bornes.append(f"t.r < {cumul / 100:.2f}")
+    for borne in bornes:
+        assert MIGRATION_RARETE.count(borne) == 3, borne

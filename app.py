@@ -8,8 +8,9 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 import composant_booster
+import composant_grille
 import composant_session
-from interface import LIBELLES, PLURIELS, STYLE, carte_html, grille_html
+from interface import LIBELLES, PLURIELS, STYLE, carte_html, echapper_markdown, grille_html, provenance
 from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes
@@ -136,11 +137,46 @@ def premiers_tirages(joueur_id: str | None) -> set[str]:
     return {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id}
 
 
-def afficher_cartes(
-    cartes, exemplaires: dict | None = None, griser_absentes: bool = False, premiers: set | None = None
-) -> None:
-    """Une seule grille HTML : st.columns empilerait les cartes une par une sur téléphone."""
-    st.markdown(grille_html(cartes, exemplaires, griser_absentes, premiers), unsafe_allow_html=True)
+def afficher_cartes(cartes, exemplaires: dict, cle: str) -> str | None:
+    """Grille de 3 cartes par ligne (st.columns les empilerait sur téléphone) ; les cartes pas encore
+    obtenues sont grisées. Un toucher sur une carte rend son identifiant, pour en montrer le détail."""
+    return composant_grille.grille_cliquable(
+        [(c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1))) for c in cartes],
+        cle,
+    )
+
+
+def nom_du_joueur(joueur_id: str) -> str | None:
+    try:
+        return depot().nom_joueur(joueur_id)
+    except Exception:  # noqa: BLE001 — base injoignable : on affiche « un joueur sans nom »
+        return None
+
+
+@st.dialog("Détail de la carte")
+def detail_carte(carte, exemplaires: dict) -> None:
+    """Fiche d'une carte de la collection : liens, exemplaires possédés, création et premier tirage."""
+    st.markdown(grille_html([carte], exemplaires, griser_absentes=True).replace("mt-grille", "mt-grille mt-seule"),
+                unsafe_allow_html=True)
+    entites = {e.carte_id: e for e in entites_du_catalogue()}
+    noms = {e.id: e.nom for e in entites.values()}
+    entite = entites.get(carte.id)
+    st.caption(f"{carte.categorie_label} · {LIBELLES[carte.rarete]}")
+    if entite and entite.album_id:
+        st.markdown(f"**Album** : {echapper_markdown(noms.get(entite.album_id, '?'))}")
+    if entite and entite.artistes:
+        libelle = "Artiste" if len(entite.artistes) == 1 else "Artistes"
+        st.markdown(f"**{libelle}** : " + ", ".join(echapper_markdown(noms.get(a, "?")) for a in entite.artistes))
+    if st.session_state.get("joueur_id"):
+        n = exemplaires.get(carte.id, 0)
+        st.markdown(f"**Dans votre collection** : × {n}" if n else "Pas encore dans votre collection.")
+    if entite is None:
+        return
+    creation, tirage = provenance(
+        entite, st.session_state.get("joueur_id"), nom_du_joueur, REGLAGES["temps"]["fuseau_horaire"]
+    )
+    st.markdown(f"**Entrée dans le catalogue**  \n{creation}")  # deux espaces + \n : retour à la ligne Markdown
+    st.markdown(f"**Premier tirage**  \n{tirage}")
 
 
 @st.cache_resource
@@ -459,19 +495,23 @@ def onglet_collection() -> None:
         de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
         return f"{sum(c.id in possedees for c in de_la_categorie)}/{len(de_la_categorie)}"
 
+    st.caption("Touchez une carte pour voir qui l'a fait entrer dans le jeu et qui l'a tirée en premier.")
     # « Toutes » garde l'ancien affichage (une section par catégorie), utile pour le debug.
     onglets = st.tabs([f"{PLURIELS[c]} · {compte(c)}" for c in CATEGORIES_DYNAMIQUES] + ["Toutes"])
+    touchee = None
     for onglet, categorie in zip(onglets, CATEGORIES_DYNAMIQUES):
         with onglet:
             if choisies := filtrees(categorie):
-                afficher_cartes(choisies, possedees, griser_absentes=True)
+                touchee = afficher_cartes(choisies, possedees, f"grille_{categorie}") or touchee
             else:
                 st.caption("Aucune carte avec ces filtres.")
     with onglets[-1]:
         for categorie, info in REGLAGES["categories"].items():
             if choisies := filtrees(categorie):
                 st.subheader(f"{info['label']} · {compte(categorie)}")
-                afficher_cartes(choisies, possedees, griser_absentes=True)
+                touchee = afficher_cartes(choisies, possedees, f"grille_toutes_{categorie}") or touchee
+    if carte := next((c for c in cartes_du_jeu if c.id == touchee), None):
+        detail_carte(carte, possedees)
 
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page

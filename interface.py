@@ -4,8 +4,11 @@ Sans dépendance à Streamlit : `app.py` injecte STYLE une fois, puis affiche le
 """
 
 import html
+from collections.abc import Callable
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-from musytaste.catalogue import Carte
+from musytaste.catalogue import Carte, Entite
 
 COULEURS = {
     "commune": "#8a8f98",
@@ -50,6 +53,8 @@ STYLE = """<style>
 /* Colonne flexible : la rareté reste collée en bas, toutes les cartes d'une ligne ont la même hauteur. */
 .mt-carte { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
   border: 3px solid; border-radius: 12px; padding: 8px 5px; text-align: center; line-height: 1.2; }
+/* Une carte seule, centrée (fenêtre de détail). */
+.mt-seule { grid-template-columns: minmax(0, 170px); justify-content: center; }
 .mt-absente { filter: grayscale(1); opacity: 0.45; }
 .mt-icone { width: 30px; height: 30px; fill: currentColor; flex-shrink: 0; }
 /* Nom : 2 lignes au plus, puis « … » ; un mot sans espace est coupé plutôt que de déborder. */
@@ -126,3 +131,40 @@ def grille_html(
         )
         for carte in cartes
     ) + "</div>"
+
+
+MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+
+def date_lisible(moment: datetime, fuseau: str) -> str:
+    """« 8 déc. 2026 à 14 h 05 », à l'heure du jeu."""
+    local = moment.astimezone(ZoneInfo(fuseau))
+    return f"{local.day} {MOIS[local.month - 1]} {local.year} à {local.hour} h {local.minute:02d}"
+
+
+def echapper_markdown(texte: str) -> str:
+    """Un nom de joueur choisi sur Spotify ne doit pas être lu comme du Markdown (*, _, [, …)."""
+    return "".join("\\" + c if c in r"\`*_{}[]()#+-.!|~<>$" else c for c in texte)
+
+
+def provenance(
+    entite: Entite, joueur_id: str | None, nom_de: Callable[[str], str | None], fuseau: str
+) -> tuple[str, str]:
+    """Deux phrases pour le détail d'une carte : qui l'a fait entrer dans le catalogue, qui l'a tirée en premier."""
+
+    def qui(id_joueur: str | None) -> str:
+        if id_joueur is None:
+            return "un ancien joueur"  # compte supprimé : la base a vidé le lien
+        if id_joueur == joueur_id:
+            return "vous"
+        return echapper_markdown(nom_de(id_joueur) or "un joueur sans nom")
+
+    if entite.cree_le is None:
+        creation = "Origine inconnue."
+    else:
+        creation = f"Par **{qui(entite.cree_par)}**, le {date_lisible(entite.cree_le, fuseau)}."
+    if entite.premier_tirage_le is None:
+        tirage = "Personne ne l'a encore tirée dans un booster."
+    else:
+        tirage = f"Par **{qui(entite.premier_tirage_par)}**, le {date_lisible(entite.premier_tirage_le, fuseau)}."
+    return creation, tirage

@@ -31,12 +31,11 @@ def remplir_catalogue() -> AppTest:
 
 
 def cartes_affichees(bloc) -> list[str]:
-    """Le HTML de chaque carte des grilles affichées dans ce bloc."""
-    debut = '<div class="mt-carte'
+    """Le HTML de chaque carte des grilles cliquables (collection) affichées dans ce bloc."""
     return [
-        debut + morceau
-        for m in bloc.markdown if 'class="mt-grille"' in m.value
-        for morceau in m.value.split(debut)[1:]
+        carte["html"]
+        for c in bloc.get("bidi_component") if c.proto.component_name == "musytaste_grille"
+        for carte in json.loads(c.proto.json)["cartes"]
     ]
 
 
@@ -337,7 +336,19 @@ def test_cartes_avec_icone_et_liens():
     app = aller(AppTest.from_file("../app.py").run(), "collection")
     artistes, albums, morceaux, _ = app.tabs
     # Morceau : nom, album lié, artiste lié ; album : artiste lié ; artiste : aucun lien.
+    assert cartes_affichees(morceaux) and cartes_affichees(albums) and cartes_affichees(artistes)
     assert all(c.count('class="mt-lien"') == 2 for c in cartes_affichees(morceaux))
     assert all(c.count('class="mt-lien"') == 1 for c in cartes_affichees(albums))
     assert all(c.count('class="mt-lien"') == 0 for c in cartes_affichees(artistes))
     assert all('<svg class="mt-icone"' in c for c in cartes_affichees(app))
+
+
+# --- Détail d'une carte ---
+
+
+def test_grille_de_collection_cliquable():
+    remplir_catalogue()
+    app = aller(AppTest.from_file("../app.py").run(), "collection")
+    grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
+    assert grilles and all(carte["id"] for g in grilles for carte in g["cartes"])
+    assert any("Touchez une carte" in c.value for c in app.caption)

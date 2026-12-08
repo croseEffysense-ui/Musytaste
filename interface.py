@@ -60,6 +60,8 @@ STYLE = """<style>
 .mt-lien svg { width: 0.95em; height: 0.95em; fill: currentColor; vertical-align: -0.12em; margin-right: 2px; }
 .mt-rarete { margin-top: auto; padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .mt-badge { font-size: 0.65rem; font-weight: 600; }
+/* Composants invisibles qui lisent et écrivent le cookie de session : aucune place à l'écran. */
+.st-key-cookie_lecture, .st-key-cookie_ecriture { display: none; }
 /* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
    `.st-key-ecran` est la classe que Streamlit donne au widget de clé « ecran ». */
 @media (max-width: 359px) {

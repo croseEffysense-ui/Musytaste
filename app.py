@@ -1,6 +1,5 @@
 """Démo Musytaste : booster quotidien, collection et compte Spotify."""
 
-import json
 import random
 import uuid
 from datetime import datetime, timezone
@@ -9,6 +8,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 import composant_booster
+import composant_session
 from interface import LIBELLES, PLURIELS, STYLE, carte_html, grille_html
 from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
@@ -108,6 +108,7 @@ def indicateur_base() -> None:
         if etat.lignes:
             st.write("Contenu de la base : " + " · ".join(f"{table} **{n}**" for table, n in etat.lignes.items()))
         st.caption(f"Vérifié à {datetime.now(ZoneInfo(REGLAGES['temps']['fuseau_horaire'])):%H:%M:%S}.")
+        diagnostic_session()
         if st.button("Revérifier maintenant"):
             etat_base.clear()
             st.rerun()
@@ -217,17 +218,27 @@ def outils_apercu() -> None:
             st.rerun()
 
 
+def jeton_de_session() -> str | None:
+    """Jeton du cookie : reçu par le serveur, sinon lu par le navigateur (Streamlit Cloud ne le transmet pas toujours)."""
+    serveur = st.context.cookies.get(sessions.NOM_COOKIE)
+    navigateur = composant_session.jeton_du_navigateur()  # monté à chaque affichage pour garder sa valeur
+    LECTURES["cookie"] = {"serveur": bool(serveur), "navigateur": bool(navigateur)}
+    return serveur or navigateur
+
+
 def maintenir_session() -> None:
     """Reconnecte le joueur grâce au cookie de session, ou ouvre une session s'il vient de se connecter."""
+    jeton = jeton_de_session()
     if st.session_state.get("deconnecte"):
         return
     maintenant = datetime.now(timezone.utc)
     try:
         if "joueur_id" not in st.session_state:
-            jeton = st.context.cookies.get(sessions.NOM_COOKIE)
+            LECTURES["cookie"]["reconnu"] = False
             if joueur := sessions.joueur_de_session(depot(), jeton, maintenant):
                 st.session_state["joueur_id"] = joueur
                 st.session_state["session_jeton"] = jeton
+                LECTURES["cookie"]["reconnu"] = True
         elif "session_jeton" not in st.session_state:
             jeton = sessions.ouvrir_session(depot(), st.session_state["joueur_id"], maintenant)
             st.session_state["session_jeton"] = jeton
@@ -238,15 +249,21 @@ def maintenir_session() -> None:
 
 def ecrire_cookie_en_attente() -> None:
     """Écrit (ou efface, avec une durée de 0) le cookie de session dans le navigateur."""
-    en_attente = st.session_state.pop("cookie_a_ecrire", None)
-    if en_attente is None:
-        return
-    valeur, duree = en_attente
-    cookie = json.dumps(f"{sessions.NOM_COOKIE}={valeur}; path=/; max-age={duree}; SameSite=Lax")
-    st.html(
-        f"<script>document.cookie = {cookie} + (location.protocol === 'https:' ? '; Secure' : '');</script>",
-        unsafe_allow_javascript=True,
+    if en_attente := st.session_state.pop("cookie_a_ecrire", None):
+        composant_session.ecrire_cookie(*en_attente)
+
+
+def diagnostic_session() -> None:
+    """Pour l'équipe : où le cookie « rester connecté » se perd, s'il se perd."""
+    etat = LECTURES.get("cookie", {})
+    oui_non = lambda v: "oui" if v else "non"  # noqa: E731
+    texte = (
+        f"Cookie de session : reçu par le serveur **{oui_non(etat.get('serveur'))}** · "
+        f"présent dans le navigateur **{oui_non(etat.get('navigateur'))}**"
     )
+    if "reconnu" in etat:
+        texte += f" · reconnu par la base **{oui_non(etat['reconnu'])}**"
+    st.caption(texte)
 
 
 def bouton_deconnexion() -> None:

@@ -40,9 +40,14 @@ def cartes_affichees(bloc) -> list[str]:
     ]
 
 
+def composants(app: AppTest, nom: str) -> list[dict]:
+    """Données passées aux composants st.components.v2 de ce nom."""
+    return [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == nom]
+
+
 def booster(app: AppTest) -> dict:
     """Ce que l'écran Booster passe au composant du paquet : état, et cartes une fois ouvert."""
-    return json.loads(app.get("bidi_component")[0].proto.json)
+    return composants(app, "musytaste_booster")[0]
 
 
 def ouvrir(app: AppTest) -> AppTest:
@@ -68,7 +73,7 @@ def test_catalogue_vide_sans_plantage():
     assert not app.exception
     assert any("catalogue est vide" in i.value for i in app.info)
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
-    assert not app.get("bidi_component")  # pas de paquet sans catalogue
+    assert not composants(app, "musytaste_booster")  # pas de paquet sans catalogue
     aller(app, "collection")
     assert any("catalogue est vide" in i.value for i in app.info)
     assert cartes_affichees(app) == []
@@ -195,12 +200,34 @@ def test_le_cookie_reconnecte_le_joueur(monkeypatch):
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
     jeton = app.session_state["session_jeton"]
-    assert any("document.cookie" in h.proto.body for h in app.get("html"))
+    ecrit = [c for c in composants(app, "musytaste_cookie") if c["mode"] == "ecrire"]
+    assert [(c["valeur"], c["duree"] > 0) for c in ecrit] == [(jeton, True)]
 
     simuler_cookie(monkeypatch, jeton)
     retour = AppTest.from_file("../app.py").run()
     assert not retour.exception
     assert retour.session_state["joueur_id"] == app.session_state["joueur_id"]
+
+
+def test_cookie_lu_par_le_navigateur_reconnecte_le_joueur(monkeypatch):
+    """Cas de Streamlit Cloud : le serveur ne reçoit pas le cookie, le navigateur le lit et le transmet."""
+    import composant_session
+
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    jeton = app.session_state["session_jeton"]
+
+    monkeypatch.setattr(ContextProxy, "cookies", property(lambda self: {}))  # le serveur ne reçoit rien
+    monkeypatch.setattr(composant_session, "jeton_du_navigateur", lambda: jeton)
+    retour = aller(AppTest.from_file("../app.py").run(), "compte")
+    assert retour.session_state["joueur_id"] == app.session_state["joueur_id"]
+    assert any("reçu par le serveur **non**" in c.value and "navigateur **oui**" in c.value for c in retour.caption)
+
+
+def test_cookie_lu_a_chaque_affichage():
+    app = AppTest.from_file("../app.py").run()
+    assert composants(app, "musytaste_cookie") == [{"mode": "lire", "nom": NOM_COOKIE}]
 
 
 def test_cookie_inconnu_ne_connecte_personne(monkeypatch):

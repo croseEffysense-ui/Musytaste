@@ -3,12 +3,13 @@ import random
 import pytest
 
 from musytaste.booster import taux_emplacement, tirer_booster, tirer_rarete
-from musytaste.catalogue import catalogue_demo
+from musytaste.catalogue import Carte
 from musytaste.reglages import charger
 
 REGLAGES = charger()
-CATALOGUE = catalogue_demo(REGLAGES)
 ORDRE = REGLAGES["raretes"]["ordre"]
+# Catalogue fictif avec toutes les raretés, pour tester les taux et garanties indépendamment du catalogue réel.
+CATALOGUE = [Carte(f"test:{r}:{i}", f"Carte {i}", "morceau", "Morceau", r) for r in ORDRE for i in range(3)]
 
 
 def tous_les_taux():
@@ -29,8 +30,29 @@ def test_ecoute_ami_superieur_a_decouverte():
     assert sum(reserves.values()) == 100
 
 
-def test_chaque_rarete_existe_dans_le_catalogue():
-    assert {carte.rarete for carte in CATALOGUE} == set(ORDRE)
+def test_catalogue_vide_donne_un_booster_vide():
+    assert tirer_booster("quotidien", [], REGLAGES, random.Random(1)) == []
+
+
+def test_repli_rarete_absente_vers_tout_le_catalogue():
+    # Catalogue d'aujourd'hui : uniquement des communes. Chaque emplacement donne quand même une carte.
+    communes = [c for c in CATALOGUE if c.rarete == "commune"]
+    rng = random.Random(3)
+    for _ in range(200):
+        booster = tirer_booster("quotidien", communes, REGLAGES, rng)
+        assert len(booster) == REGLAGES["boosters"]["quotidien"]["cartes"]
+        assert all(c in communes for c in booster)
+
+
+def test_la_rarete_tiree_est_respectee_quand_elle_existe():
+    # Communes et rares seulement. Emplacement 6 : rare tirée dans 80 % des cas → carte rare ;
+    # épique ou légendaire tirée (20 %) → repli sur tout le catalogue.
+    catalogue = [c for c in CATALOGUE if c.rarete in ("commune", "rare")]
+    rng = random.Random(5)
+    n = 5000
+    rares = sum(tirer_booster("quotidien", catalogue, REGLAGES, rng)[5].rarete == "rare" for _ in range(n))
+    part_rare = REGLAGES["boosters"]["quotidien"]["emplacements"][5]["taux"]["rare"]
+    assert 100 * rares / n >= part_rare - 2
 
 
 @pytest.mark.parametrize("type_booster", ["quotidien", "ecoute"])

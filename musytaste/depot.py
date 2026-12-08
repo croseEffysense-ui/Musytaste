@@ -7,10 +7,14 @@ Deux implémentations de la même interface :
 
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-TABLES = ("joueurs", "collection", "boosters", "sessions")
+from musytaste.catalogue import Entite, decouper_id_carte
+
+TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux")
+TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
+TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 
 
 @dataclass
@@ -49,6 +53,7 @@ class DepotMemoire:
         self._collection: dict[tuple, int] = {}   # (joueur_id, carte_id) -> exemplaires
         self._boosters: list[dict] = []
         self._sessions: dict[str, tuple[str, datetime]] = {}  # empreinte du jeton -> (joueur_id, expire_le)
+        self._catalogue: dict[str, Entite] = {}   # carte_id -> élément ; vide au départ
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
@@ -82,7 +87,32 @@ class DepotMemoire:
     def collection(self, joueur_id: str) -> dict[str, int]:
         return {carte: n for (joueur, carte), n in self._collection.items() if joueur == joueur_id}
 
+    def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
+        """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé."""
+        crees = 0
+        for entite in entites:
+            if entite.carte_id not in self._catalogue:
+                self._catalogue[entite.carte_id] = replace(entite, cree_par=joueur_id, cree_le=moment)
+                crees += 1
+        return crees
+
+    def entites_catalogue(self) -> list[Entite]:
+        return list(self._catalogue.values())
+
+    def marquer_premier_tirage(self, carte_ids: list[str], joueur_id: str, moment: datetime) -> list[str]:
+        """Note le premier joueur à tirer chaque carte ; une carte déjà tirée ne change plus. Rend les cartes marquées."""
+        marquees = []
+        for carte_id in dict.fromkeys(carte_ids):
+            entite = self._catalogue.get(carte_id)
+            if entite is not None and entite.premier_tirage_le is None:
+                self._catalogue[carte_id] = replace(entite, premier_tirage_par=joueur_id, premier_tirage_le=moment)
+                marquees.append(carte_id)
+        return marquees
+
     def verifier(self) -> EtatBase:
+        par_categorie = {table: 0 for table in TABLE_DE.values()}
+        for entite in self._catalogue.values():
+            par_categorie[TABLE_DE[entite.categorie]] += 1
         return EtatBase(
             "memoire",
             "Base de données non configurée : données en mémoire, perdues au redémarrage",
@@ -92,6 +122,7 @@ class DepotMemoire:
                 "collection": len(self._collection),
                 "boosters": len(self._boosters),
                 "sessions": len(self._sessions),
+                **par_categorie,
             },
         )
 
@@ -149,6 +180,97 @@ class DepotSupabase:
     def collection(self, joueur_id: str) -> dict[str, int]:
         reponse = self.db.table("collection").select("carte_id, exemplaires").eq("joueur_id", joueur_id).execute()
         return {ligne["carte_id"]: ligne["exemplaires"] for ligne in reponse.data}
+
+    def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
+        """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé.
+
+        « on conflict do nothing » : si deux joueurs importent le même élément en même temps,
+        le premier arrivé reste le créateur. Un import interrompu se complète au suivant.
+        """
+        trace = {"cree_par": joueur_id, "cree_le": moment.isoformat()}
+        par_categorie = {c: [e for e in entites if e.categorie == c] for c in TABLE_DE}
+
+        def inserer(table: str, lignes: list[dict], cle: str) -> int:
+            if not lignes:
+                return 0
+            reponse = self.db.table(table).upsert(lignes, on_conflict=cle, ignore_duplicates=True).execute()
+            return len(reponse.data or [])  # seules les lignes vraiment créées sont rendues
+
+        crees = inserer("artistes", [
+            {"id": e.id, "nom": e.nom, "rarete": e.rarete, **trace} for e in par_categorie["artiste"]
+        ], "id")
+        crees += inserer("albums", [
+            {"id": e.id, "nom": e.nom, "rarete": e.rarete, **trace} for e in par_categorie["album"]
+        ], "id")
+        inserer("album_artistes", [
+            {"album_id": e.id, "artiste_id": a, "position": i}
+            for e in par_categorie["album"] for i, a in enumerate(e.artistes)
+        ], "album_id,artiste_id")
+        crees += inserer("morceaux", [
+            {"id": e.id, "nom": e.nom, "rarete": e.rarete, "album_id": e.album_id,
+             "duree_ms": e.duree_ms, "isrc": e.isrc, **trace}
+            for e in par_categorie["morceau"]
+        ], "id")
+        inserer("morceau_artistes", [
+            {"morceau_id": e.id, "artiste_id": a, "position": i}
+            for e in par_categorie["morceau"] for i, a in enumerate(e.artistes)
+        ], "morceau_id,artiste_id")
+        return crees
+
+    def _tout_lire(self, table: str, colonnes: str, ordre: tuple[str, ...]) -> list[dict]:
+        """Lit une table entière, page par page (Supabase plafonne le nombre de lignes par requête)."""
+        lignes, debut = [], 0
+        while True:
+            requete = self.db.table(table).select(colonnes)
+            for colonne in ordre:
+                requete = requete.order(colonne)
+            page = requete.range(debut, debut + TAILLE_PAGE - 1).execute().data or []
+            lignes += page
+            if len(page) < TAILLE_PAGE:
+                return lignes
+            debut += TAILLE_PAGE
+
+    def entites_catalogue(self) -> list[Entite]:
+        trace = "cree_par, cree_le, premier_tirage_par, premier_tirage_le"
+        liens = {}
+        for table, cle in (("album_artistes", "album_id"), ("morceau_artistes", "morceau_id")):
+            for ligne in self._tout_lire(table, f"{cle}, artiste_id, position", (cle, "position")):
+                liens.setdefault((table, ligne[cle]), []).append(ligne["artiste_id"])
+
+        def date(valeur: str | None) -> datetime | None:
+            return datetime.fromisoformat(valeur) if valeur else None
+
+        def entite(categorie: str, ligne: dict, **autres) -> Entite:
+            return Entite(
+                categorie, ligne["id"], ligne["nom"], ligne["rarete"],
+                cree_par=ligne["cree_par"], cree_le=date(ligne["cree_le"]),
+                premier_tirage_par=ligne["premier_tirage_par"], premier_tirage_le=date(ligne["premier_tirage_le"]),
+                **autres,
+            )
+
+        entites = [entite("artiste", l) for l in self._tout_lire("artistes", f"id, nom, rarete, {trace}", ("id",))]
+        entites += [
+            entite("album", l, artistes=tuple(liens.get(("album_artistes", l["id"]), ())))
+            for l in self._tout_lire("albums", f"id, nom, rarete, {trace}", ("id",))
+        ]
+        entites += [
+            entite(
+                "morceau", l, artistes=tuple(liens.get(("morceau_artistes", l["id"]), ())),
+                album_id=l["album_id"], duree_ms=l["duree_ms"], isrc=l["isrc"],
+            )
+            for l in self._tout_lire("morceaux", f"id, nom, rarete, album_id, duree_ms, isrc, {trace}", ("id",))
+        ]
+        return entites
+
+    def marquer_premier_tirage(self, carte_ids: list[str], joueur_id: str, moment: datetime) -> list[str]:
+        """Note le premier joueur à tirer chaque carte ; une carte déjà tirée ne change plus. Rend les cartes marquées."""
+        cartes = [c for c in dict.fromkeys(carte_ids) if decouper_id_carte(c)[0] in TABLE_DE]
+        if not cartes:
+            return []
+        reponse = self.db.rpc(
+            "marquer_premier_tirage", {"p_cartes": cartes, "p_joueur": joueur_id, "p_moment": moment.isoformat()}
+        ).execute()
+        return [ligne["carte_id"] for ligne in reponse.data or []]
 
     def verifier(self) -> EtatBase:
         """Interroge chaque table (comptage seul, aucune donnée lue) et mesure le temps de réponse."""

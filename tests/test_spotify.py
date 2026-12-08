@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from musytaste import spotify
+from musytaste.ecoutes import ecoutes_valides
 from musytaste.reglages import charger
 
 DELAI = charger()["anti_triche"]["delai_reliaison_compte_jours"]
@@ -107,3 +108,58 @@ def test_delai_apres_deliaison():
         liaisons.lier("joueur2", "sp1", maintenant=(DELAI - 1) * JOUR)
     liaisons.lier("joueur2", "sp1", maintenant=DELAI * JOUR)
     assert liaisons.joueur_de("sp1") == "joueur2"
+
+
+# --- Écoutes au format commun ---
+
+REGLAGES = charger()
+SEUIL = REGLAGES["anti_triche"]["ecoute_valide_secondes"]
+
+
+def element(id_, fin, duree_ms=200_000, artistes=("A", "B")):
+    return {
+        "played_at": fin,
+        "track": {
+            "id": id_, "name": f"Titre {id_}", "duration_ms": duree_ms,
+            "artists": [{"id": a.lower(), "name": a} for a in artistes],
+            "external_ids": {"isrc": f"FR{id_}"},
+            "album": {"id": f"alb-{id_}", "name": "Album", "artists": [{"id": "a", "name": "A"}]},
+        },
+    }
+
+
+def test_format_commun_depuis_spotify():
+    elements = [element("t2", "2026-12-07T20:05:00Z"), element("t1", "2026-12-07T20:00:00Z")]
+    ecoutes = spotify.ecoutes_depuis_historique(elements, REGLAGES)
+    assert [e.morceau.id for e in ecoutes] == ["spotify:track:t1", "spotify:track:t2"]  # du plus ancien au plus récent
+    e = ecoutes[1]
+    assert [a.id for a in e.morceau.artistes] == ["spotify:artist:a", "spotify:artist:b"]
+    assert e.album.id == "spotify:album:alb-t2" and [a.id for a in e.album.artistes] == ["spotify:artist:a"]
+    assert e.morceau.isrc == "FRt2"
+    assert e.source == "spotify_api" and e.confiance == "haute" and e.duree_estimee
+
+
+def test_duree_estimee_par_ecart_et_bornee_par_la_longueur():
+    elements = [
+        element("t1", "2026-12-07T20:00:00Z"),
+        element("t2", "2026-12-07T20:00:10Z"),             # 10 s après la précédente : passé
+        element("t3", "2026-12-07T20:30:00Z", 180_000),    # long écart : borné à 180 s
+    ]
+    ecoutes = spotify.ecoutes_depuis_historique(elements, REGLAGES)
+    assert ecoutes[0].duree_ecoutee_s is None  # la plus ancienne : durée inconnue
+    assert ecoutes[1].duree_ecoutee_s == 10
+    assert ecoutes[2].duree_ecoutee_s == 180
+    assert [e.morceau.id for e in ecoutes_valides(ecoutes, REGLAGES)] == ["spotify:track:t3"]
+
+
+def test_fichier_local_ignore():
+    local = element("x", "2026-12-07T20:00:00Z")
+    local["track"]["id"] = None
+    assert spotify.ecoutes_depuis_historique([local], REGLAGES) == []
+
+
+def test_import_demande_le_nombre_d_ecoutes_des_reglages():
+    http = FauxHttp(FausseReponse(200, {"items": [element("t1", "2026-12-07T20:00:00Z")]}))
+    assert len(spotify.ecoutes_au_format_commun("t", REGLAGES, http=http)) == 1
+    _, kw = http.appels[0]
+    assert kw["params"]["limit"] == REGLAGES["catalogue"]["ecoutes_importees_max"]

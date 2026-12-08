@@ -27,6 +27,23 @@
     "objet": { "label": "Objet culte", "raretes": ["epique", "legendaire"] }
   },
 
+  "catalogue": {
+    "ecoutes_importees_max": 50,
+    "rarete_creation": {
+      "morceau": { "commune": 100 },
+      "artiste": { "commune": 100 },
+      "album": { "commune": 100 }
+    }
+  },
+
+  "apercu": {
+    "ecoutes_simulees": 30,
+    "part_ecoutes_courtes_pct": 20,
+    "artistes_fictifs": 8,
+    "albums_fictifs": 12,
+    "morceaux_fictifs": 40
+  },
+
   "boosters": {
     "quotidien": {
       "cartes": 6,
@@ -142,7 +159,7 @@
     "alerte_heures_par_jour": 12,
     "volume_zero_exclu": true,
     "confiance": {
-      "haute": { "sources": ["android", "spotify_api"], "boosters_plein_rendement": 4, "maitrise_max_par_carte_jour": 20 },
+      "haute": { "sources": ["android", "spotify_api", "simulation"], "boosters_plein_rendement": 4, "maitrise_max_par_carte_jour": 20 },
       "moyenne": { "sources": ["lastfm", "autre_service"], "boosters_plein_rendement": 3, "maitrise_max_par_carte_jour": 12 },
       "historique": { "sources": ["export_rgpd"], "boosters_plein_rendement": 0, "maitrise_max_par_carte_jour": 0 }
     },

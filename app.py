@@ -3,6 +3,7 @@
 import html
 import json
 import random
+import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -10,16 +11,22 @@ import streamlit as st
 
 from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
-from musytaste.catalogue import catalogue_demo
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
-from musytaste.jeu import BoosterDejaOuvert, booster_quotidien_disponible, ouvrir_booster_quotidien
+from musytaste.ecoutes import ecoutes_simulees
+from musytaste.jeu import (
+    BoosterDejaOuvert,
+    CatalogueVide,
+    booster_quotidien_disponible,
+    catalogue_du_jeu,
+    importer_ecoutes,
+    ouvrir_booster_quotidien,
+)
 from musytaste.reglages import charger
 
 st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout="centered")
 
 REGLAGES = charger()
-CATALOGUE = catalogue_demo(REGLAGES)
-CARTES_PAR_ID = {carte.id: carte for carte in CATALOGUE}
+MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écoutes des joueurs."
 
 COULEURS = {
     "commune": "#8a8f98",
@@ -42,11 +49,15 @@ def carte_html(carte, possedee: bool = True) -> str:
     couleur = COULEURS[carte.rarete]
     initiales = "".join(mot[0] for mot in carte.nom.split()[:2]).upper()
     grise = "" if possedee else "filter:grayscale(1);opacity:0.45;"
+    sous_titre = (
+        f'<div style="font-size:0.8rem;opacity:0.85">{html.escape(carte.sous_titre)}</div>' if carte.sous_titre else ""
+    )
     return (
         f'<div style="border:3px solid {couleur};border-radius:14px;padding:16px 10px;'
         f'text-align:center;margin-bottom:12px;background:{couleur}1a;{grise}">'
         f'<div style="font-size:2.4rem;font-weight:700;color:{couleur}">{html.escape(initiales)}</div>'
         f'<div style="font-weight:600;margin-top:6px">{html.escape(carte.nom)}</div>'
+        f'{sous_titre}'
         f'<div style="font-size:0.85rem;opacity:0.75">{html.escape(carte.categorie_label)}</div>'
         f'<div style="font-size:0.75rem;font-weight:700;color:{couleur};text-transform:uppercase;'
         f'margin-top:8px">{LIBELLES[carte.rarete]}</div></div>'
@@ -113,13 +124,32 @@ def indicateur_base() -> None:
             st.rerun()
 
 
-def afficher_cartes(cartes, exemplaires: dict | None = None, griser_absentes: bool = False) -> None:
+def catalogue() -> list:
+    """Le catalogue dynamique, relu à chaque affichage ; vide si la base est injoignable."""
+    try:
+        return catalogue_du_jeu(depot(), REGLAGES)
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        return []
+
+
+def premiers_tirages(joueur_id: str | None) -> set[str]:
+    """Cartes que ce joueur a été le premier à tirer."""
+    if joueur_id is None:
+        return set()
+    return {e.carte_id for e in depot().entites_catalogue() if e.premier_tirage_par == joueur_id}
+
+
+def afficher_cartes(
+    cartes, exemplaires: dict | None = None, griser_absentes: bool = False, premiers: set | None = None
+) -> None:
     for debut in range(0, len(cartes), 3):
         colonnes = st.columns(3)
         for colonne, carte in zip(colonnes, cartes[debut:debut + 3]):
             with colonne:
                 possedee = not griser_absentes or carte.id in (exemplaires or {})
                 st.markdown(carte_html(carte, possedee), unsafe_allow_html=True)
+                if premiers and carte.id in premiers:
+                    st.caption("🆕 Premier tirage du jeu !")
                 if exemplaires and exemplaires.get(carte.id, 1) > 1:
                     st.caption(f"× {exemplaires[carte.id]}")
 
@@ -160,11 +190,41 @@ def traiter_retour_spotify(conf: dict) -> None:
                 # La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur).
                 st.session_state["joueur_id"] = depot().joueur_par_spotify(profil["id"], profil.get("display_name"))
                 st.session_state.pop("deconnecte", None)
+                importer_depuis_spotify(jetons["access_token"], st.session_state["joueur_id"])
             except spotify.ErreurSpotify as erreur:
                 st.session_state["spotify_erreur"] = str(erreur)
     else:
         return
     st.query_params.clear()  # un code ne sert qu'une fois
+
+
+def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
+    """À chaque connexion : les écoutes récentes enrichissent le catalogue commun."""
+    try:
+        ecoutes = spotify.ecoutes_au_format_commun(jeton, REGLAGES)
+        crees = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, datetime.now(timezone.utc))
+        st.session_state["import_message"] = f"Vos écoutes récentes ont ajouté {crees} éléments au catalogue."
+    except Exception as erreur:  # noqa: BLE001 — l'import ne doit pas empêcher la connexion
+        st.session_state["import_message"] = f"Import de vos écoutes impossible : {erreur}"
+
+
+def outils_apercu() -> None:
+    """Outil de test (aperçu seulement) : écoutes fictives, à la place de Spotify."""
+    with st.expander("🛠️ Outils de test"):
+        st.caption("Écoutes fictives : noms inventés, aucune donnée réelle.")
+        if st.button("🛠️ Simuler des écoutes fictives"):
+            maintenant = datetime.now(timezone.utc)
+            joueur_id = st.session_state.get("joueur_id")
+            if joueur_id is None:
+                joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
+                st.session_state["joueur_id"] = joueur_id
+                st.session_state.pop("deconnecte", None)
+            ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
+            crees = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
+            st.session_state["import_message"] = (
+                f"{len(ecoutes)} écoutes fictives simulées, {crees} éléments ajoutés au catalogue."
+            )
+            st.rerun()
 
 
 def maintenir_session() -> None:
@@ -257,47 +317,66 @@ maintenir_session()
 
 def onglet_booster() -> None:
     st.title("Booster quotidien")
+    if mode_apercu():
+        outils_apercu()
+    if message := st.session_state.pop("import_message", None):
+        st.success(message)
+
     joueur_id = st.session_state.get("joueur_id")
+    cartes_du_jeu = catalogue()
+    if not cartes_du_jeu:
+        st.info(MESSAGE_CATALOGUE_VIDE)
 
     if joueur_id is None:
         st.caption("Mode démo : reliez votre compte dans l'onglet Spotify pour garder vos cartes.")
-        if st.button("Ouvrir un booster", type="primary"):
-            st.session_state["booster"] = tirer_booster("quotidien", CATALOGUE, REGLAGES, random.Random())
-    else:
+        # Mode démo : le tirage n'est pas enregistré et ne compte pas comme « premier tirage ».
+        if cartes_du_jeu and st.button("Ouvrir un booster", type="primary"):
+            st.session_state["booster"] = tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random())
+    elif cartes_du_jeu:
         maintenant = datetime.now(timezone.utc)
         disponible = booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
         if disponible:
             if st.button("Ouvrir mon booster du jour", type="primary"):
                 try:
                     st.session_state["booster"] = ouvrir_booster_quotidien(
-                        depot(), joueur_id, CATALOGUE, REGLAGES, random.Random(), maintenant
+                        depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant
                     )
                     st.rerun()  # réaffiche la page : le bouton disparaît, la collection est à jour
                 except BoosterDejaOuvert:
                     st.warning("Booster déjà ouvert aujourd'hui.")
+                except CatalogueVide:
+                    st.info(MESSAGE_CATALOGUE_VIDE)
         else:
             if "booster" not in st.session_state:
                 st.info("Booster du jour déjà ouvert. Revenez demain, après minuit (heure de Paris) !")
             # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU).
             if mode_apercu() and st.button("🛠️ Debug : ouvrir un autre booster"):
                 st.session_state["booster"] = ouvrir_booster_quotidien(
-                    depot(), joueur_id, CATALOGUE, REGLAGES, random.Random(), maintenant, ignorer_limite=True
+                    depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
                 )
                 st.rerun()
 
     if booster := st.session_state.get("booster"):
-        afficher_cartes(booster)
+        afficher_cartes(booster, premiers=premiers_tirages(joueur_id))
 
 
 def onglet_collection() -> None:
     """Tout le catalogue, par catégorie ; les cartes pas encore obtenues sont grisées."""
     joueur_id = st.session_state.get("joueur_id")
     possedees = depot().collection(joueur_id) if joueur_id else {}
+    cartes_du_jeu = catalogue()
+    if not cartes_du_jeu:
+        st.info(MESSAGE_CATALOGUE_VIDE)
+        return
     if joueur_id is None:
-        st.info("Reliez votre compte dans l'onglet Spotify pour garder vos cartes. Voici toutes les cartes du jeu.")
+        st.info(
+            "Reliez votre compte dans l'onglet Spotify pour garder vos cartes. "
+            f"Voici les {len(cartes_du_jeu)} cartes du jeu."
+        )
     else:
-        obtenues = sum(1 for carte_id in possedees if carte_id in CARTES_PAR_ID)
-        st.write(f"**{obtenues}** cartes différentes sur {len(CATALOGUE)}.")
+        ids_du_jeu = {carte.id for carte in cartes_du_jeu}
+        obtenues = sum(1 for carte_id in possedees if carte_id in ids_du_jeu)
+        st.write(f"**{obtenues}** cartes différentes sur {len(cartes_du_jeu)}.")
 
     ordre = REGLAGES["raretes"]["ordre"]
     colonne_affichage, colonne_rarete = st.columns(2)
@@ -305,7 +384,7 @@ def onglet_collection() -> None:
     rarete = colonne_rarete.selectbox("Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"))
 
     for categorie, info in REGLAGES["categories"].items():
-        de_la_categorie = [c for c in CATALOGUE if c.categorie == categorie]
+        de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
         cartes = [
             c for c in de_la_categorie
             if rarete in ("toutes", c.rarete)

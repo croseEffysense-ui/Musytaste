@@ -64,7 +64,8 @@ Limites actuelles : la liaison n'est gardée que dans la session du navigateur (
 
 ## 7. Base de données Supabase
 - [ ] Créer un compte sur https://supabase.com (connexion avec GitHub possible), puis **New project** : région Europe (Paris ou Francfort), mot de passe de base généré et rangé dans un gestionnaire de mots de passe.
-- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`.
+- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `artistes`, `albums`, `morceaux`.
+- Base déjà créée avant le catalogue dynamique : appliquer une fois `supabase/migrations/20261208120000_catalogue_dynamique.sql` (⚠️ efface joueurs, collections et boosters). Les migrations ne sont jamais lancées automatiquement.
 - [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
   - la **Project URL** (`https://xxxx.supabase.co`) ;
   - la clé **secret** (`sb_secret_…`) ou, sur un ancien projet, la clé **service_role**.

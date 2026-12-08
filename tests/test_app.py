@@ -1,14 +1,31 @@
+import re
 import uuid
 
+import pytest
+import streamlit as st
 from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
 
-from musytaste.catalogue import catalogue_demo
-from musytaste.reglages import charger
 from musytaste.sessions import NOM_COOKIE
 
-NB_CARTES_CATALOGUE = len(catalogue_demo(charger()))
 SPOTIFY = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
+BOUTON_SIMULER = "🛠️ Simuler des écoutes fictives"
+
+
+@pytest.fixture(autouse=True)
+def base_neuve():
+    """Chaque test part d'un dépôt en mémoire neuf, donc d'un catalogue vide."""
+    st.cache_resource.clear()
+
+
+def remplir_catalogue() -> AppTest:
+    """Outil de l'aperçu : un joueur fictif arrive avec des écoutes simulées."""
+    app = AppTest.from_file("../app.py")
+    app.secrets["MODE_APERCU"] = "true"
+    app.run()
+    next(b for b in app.button if b.label == BOUTON_SIMULER).click().run()
+    assert not app.exception
+    return app
 
 
 def cartes_affichees(bloc) -> list:
@@ -20,7 +37,32 @@ def simuler_cookie(monkeypatch, jeton: str) -> None:
     monkeypatch.setattr(ContextProxy, "cookies", property(lambda self: {NOM_COOKIE: jeton}))
 
 
+def test_catalogue_vide_sans_plantage():
+    app = AppTest.from_file("../app.py").run()
+    assert not app.exception
+    assert any("catalogue est vide" in i.value for i in app.info)
+    assert not any(b.label == "Ouvrir un booster" for b in app.button)
+    assert cartes_affichees(app.tabs[1]) == []
+
+
+def test_simulation_cachee_hors_apercu():
+    app = AppTest.from_file("../app.py").run()
+    assert not any(b.label == BOUTON_SIMULER for b in app.button)
+
+
+def test_simulation_construit_le_catalogue():
+    app = remplir_catalogue()
+    assert "joueur_id" in app.session_state  # un joueur fictif est créé et connecté
+    assert any("écoutes fictives simulées" in s.value for s in app.success)
+    assert cartes_affichees(app.tabs[1])
+    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
+    assert not app.exception
+    assert len(app.session_state["booster"]) == 6
+    assert any("Premier tirage" in c.value for c in app.tabs[0].caption)
+
+
 def test_l_app_affiche_six_cartes_apres_ouverture():
+    remplir_catalogue()
     app = AppTest.from_file("../app.py").run()
     assert not app.exception
     next(b for b in app.button if b.label == "Ouvrir un booster").click().run()
@@ -30,6 +72,7 @@ def test_l_app_affiche_six_cartes_apres_ouverture():
 
 
 def test_joueur_connecte_un_seul_booster_par_jour():
+    remplir_catalogue()
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
@@ -136,11 +179,16 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
 
 
 def test_tout_le_catalogue_est_consultable():
+    remplir_catalogue()
     app = AppTest.from_file("../app.py").run()
-    assert len(cartes_affichees(app.tabs[1])) == NB_CARTES_CATALOGUE
+    annonce = next(i.value for i in app.info if "cartes du jeu" in i.value)
+    nombre = int(re.search(r"(\d+) cartes du jeu", annonce).group(1))
+    assert nombre > 0
+    assert len(cartes_affichees(app.tabs[1])) == nombre
 
 
 def test_filtre_cartes_possedees():
+    remplir_catalogue()
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
@@ -157,6 +205,7 @@ def test_filtre_cartes_possedees():
 
 
 def ouvrir_booster_du_jour(mode_apercu: bool) -> AppTest:
+    remplir_catalogue()
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     if mode_apercu:

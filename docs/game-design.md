@@ -1,6 +1,6 @@
 # Musytaste – Document de conception du jeu de cartes (v3)
 
-Version du 2026-12-07. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
+Version du 2026-12-08. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
 Ce fichier est la référence des règles du jeu dans le dépôt. Tous les chiffres sont repris dans `config/reglages.json`.
 
 ## 1. Synthèse
@@ -10,7 +10,7 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | Sujet | Décision |
 | --- | --- |
 | Concept | Collection à sets (A) + maîtrise liée à l'écoute (C) + échanges entre amis |
-| Catalogue | 10 catégories de cartes, catalogue le plus large possible, généré à partir des métadonnées |
+| Catalogue | 10 catégories de cartes ; catalogue construit dynamiquement à partir des écoutes réelles des joueurs (artistes, albums, morceaux pour l'instant) |
 | Boosters | Quotidien : 6 cartes, 1 par jour. Écoute : 2 cartes toutes les 60 min, 4 par jour à plein rendement |
 | Tirage | Ton écoute 45 %, Affinité 25 %, Écoute ami 18 %, Découverte 12 % |
 | Doublons | Vinyles + 10 % du seuil de maîtrise suivant + copie gardée en stock (5 max par carte) |
@@ -39,8 +39,9 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | Moments historiques | Un concert légendaire | Épique → Légendaire | Liste curée |
 | Objets cultes | Une platine, un Walkman | Épique → Légendaire | Liste curée |
 
-- Une carte Morceau n'est tirable que si le joueur l'a écoutée ou si elle dépasse un seuil de popularité.
-- Une musique absente du catalogue devient une carte créée à la volée à partir des métadonnées de la source d'écoute.
+- Une carte Morceau n'est tirable que si le joueur l'a écoutée ou si elle dépasse un seuil de popularité (pas encore appliqué : dépend des réserves de tirage, section 3).
+- Une musique absente du catalogue devient une carte créée à la volée à partir des métadonnées de la source d'écoute (section 2.6).
+- **Provisoire** : toutes les cartes créées sont Communes, y compris Artistes et Albums, en dehors des fourchettes ci-dessus (`catalogue.rarete_creation`).
 
 ### 2.2 Raretés
 
@@ -98,6 +99,18 @@ Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant.
 
 Avec un catalogue de plusieurs millions de cartes, la satisfaction vient des sets finis et atteignables, pas du catalogue complet.
 
+### 2.6 Construction du catalogue et traçabilité
+
+Le catalogue fictif de départ est abandonné. Le catalogue est vide au lancement et se construit avec les écoutes des joueurs.
+
+- **Quand** : à chaque connexion d'un joueur, l'app récupère ses écoutes récentes (50 au plus, `catalogue.ecoutes_importees_max`) et ne garde que les écoutes valides (30 s ou plus, section 8).
+- **Quoi** : pour chaque écoute, le morceau, son album et tous leurs artistes. Catégories concernées pour l'instant : Artiste, Album, Morceau.
+- **Pas de doublon** : un élément est identifié par l'identifiant de sa source (ex. `spotify:track:…`). Un élément déjà présent n'est pas recréé, même s'il vient d'un autre joueur. L'ISRC du morceau est gardé pour reconnaître plus tard un même morceau entre deux sources.
+- **Relations** : un morceau appartient à un album ; un album et un morceau ont un ou plusieurs artistes, rangés dans l'ordre (le premier est l'artiste principal). Les featurings sont donc reliés à l'artiste invité, ce qui servira à la maîtrise Artiste (section 2.3) et à la réserve Affinité.
+- **Rareté** : fixée à la création selon les poids de `catalogue.rarete_creation`, par un tirage déterministe sur l'identifiant (un élément a la même rareté quel que soit le joueur qui l'importe). Provisoirement, tout est Commune.
+- **Créé par** : le joueur qui a fait entrer l'élément dans le catalogue, et la date.
+- **Premier tirage** : le premier joueur qui l'a tiré dans un booster, et la date. Vide tant que personne ne l'a tiré, puis figé. L'app affiche « Premier tirage du jeu ! » sur la carte. Le booster de démonstration sans compte ne compte pas.
+
 ## 3. Tirage lié à l'écoute
 
 Pour chaque carte : on tire la rareté, puis la réserve, puis la carte.
@@ -112,6 +125,7 @@ Pour chaque carte : on tire la rareté, puis la réserve, puis la carte.
 Parts identiques pour les deux boosters. La part Écoute ami reste toujours supérieure à la part Découverte.
 
 - **Repli** : réserve sans carte de la rareté tirée → Affinité, puis Découverte. La rareté n'est jamais réduite.
+- **Catalogue sans la rareté tirée** (prototype, réserves pas encore branchées) : la carte est tirée dans tout le catalogue. Catalogue vide : pas de booster, le booster du jour reste disponible et l'app explique que le catalogue se construit avec les écoutes.
 - **Fraîcheur** : carte déjà possédée → poids ÷3 dans Ton écoute.
 - **Liste de souhaits** : dans Écoute ami, carte recherchée par un ami → poids ×3.
 - **Tendance du groupe** : carte écoutée par plusieurs amis → poids ×2.
@@ -246,6 +260,8 @@ XP totale pour atteindre le niveau N = 6 × (N − 1)^2,6
 | Prototype à 5 personnes | C |
 
 - Format commun : morceau, artiste, album, début, durée écoutée, source, confiance.
+- **API Spotify et durée écoutée** : l'historique récent (`/me/player/recently-played`, 50 écoutes au plus) ne donne pas la durée écoutée, seulement l'heure (`played_at`) et la longueur du morceau. La durée est estimée : au plus l'écart avec l'écoute précédente, au plus la longueur du morceau. Hypothèse à confirmer sur un vrai compte : `played_at` marque la fin de l'écoute. L'écoute la plus ancienne de la liste a une durée inconnue et n'est pas retenue. Remplacement fiable plus tard : `progress_ms` du morceau en cours (interrogation régulière) ou la source A sur Android.
+- **Écoutes simulées** : données inventées au format commun (source `simulation`), visibles seulement dans l'aperçu (`MODE_APERCU`).
 - Une écoute vue par deux sources compte une fois ; des sources contradictoires signalent l'écoute.
 - Exclu : demander les identifiants Spotify, utiliser l'API interne ou extraire le lecteur web, multiplier les identifiants d'app.
 - RGPD : consentement explicite, politique de confidentialité, suppression du compte avec ses données.
@@ -287,7 +303,7 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 - **Contrôles automatiques** : simulation de 100 000 boosters, simulation de progression, scénarios de triche, cohérence des réglages.
 
 Ordre de développement :
-1. Réglages, catalogue fictif (~200 cartes), booster quotidien, collection.
+1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection.
 2. Outils de test.
 3. Maîtrise, doublons, Vinyles, XP et niveaux.
 4. Tirage par réserves, faux amis, échanges, liste de souhaits.
@@ -319,6 +335,8 @@ Ordre de développement :
 - [ ] Règles du Play Store sur la permission d'accès aux notifications.
 - [ ] Tester l'export de données Spotify (format, délai).
 - [ ] Sources du catalogue : Spotify, MusicBrainz, Wikidata.
+- [ ] Règle de rareté définitive des cartes créées (aujourd'hui toutes Communes).
+- [ ] Sens exact de `played_at` dans l'API Spotify (début ou fin d'écoute).
 - [ ] Source pour « qui a joué où ».
 - [ ] Visuels générés avant tout test extérieur à l'équipe.
 - [ ] Vérification juridique de l'usage des noms d'artistes.

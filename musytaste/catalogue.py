@@ -1,16 +1,16 @@
-"""Catalogue fictif pour la démo : noms inventés, aucune vraie donnée musicale."""
+"""Catalogue dynamique : artistes, albums et morceaux créés à partir des écoutes des joueurs.
 
-import random
+Le catalogue fictif fixe de la démo a été abandonné : le catalogue est vide au départ.
+"""
+
+import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 
-MOTS_A = [
-    "Néon", "Velours", "Cobalt", "Minuit", "Orage", "Satellite", "Lagune", "Ambre",
-    "Écho", "Cristal", "Fauve", "Polaris", "Aurore", "Sirocco", "Vinyle", "Comète",
-]
-MOTS_B = [
-    "Club", "Collectif", "Express", "Paradis", "Machine", "Rivage", "Station", "Boulevard",
-    "Lumière", "Tempête", "Mirage", "Atlas", "Galaxie", "Tropique", "Pulsar", "Horizon",
-]
+from musytaste.ecoutes import Ecoute
+
+# Ordre d'enregistrement : un album référence ses artistes, un morceau son album et ses artistes.
+CATEGORIES_DYNAMIQUES = ("artiste", "album", "morceau")
 
 
 @dataclass(frozen=True)
@@ -20,15 +20,85 @@ class Carte:
     categorie: str
     categorie_label: str
     rarete: str
+    sous_titre: str = ""  # artiste principal d'un album ou d'un morceau
 
 
-def catalogue_demo(reglages: dict, cartes_par_rarete: int = 6, graine: int = 2026) -> list[Carte]:
-    """Génère toujours le même catalogue fictif, avec les catégories et raretés des réglages."""
-    rng = random.Random(graine)
-    cartes = []
-    for categorie, info in reglages["categories"].items():
-        for rarete in info["raretes"]:
-            for i in range(cartes_par_rarete):
-                nom = f"{rng.choice(MOTS_A)} {rng.choice(MOTS_B)}"
-                cartes.append(Carte(f"{categorie}-{rarete}-{i}", nom, categorie, info["label"], rarete))
-    return cartes
+@dataclass(frozen=True)
+class Entite:
+    """Un artiste, un album ou un morceau du catalogue, avec ses liens et sa traçabilité."""
+
+    categorie: str
+    id: str  # identifiant de la source, ex. "spotify:track:…" ou "sim:track:…"
+    nom: str
+    rarete: str
+    artistes: tuple[str, ...] = ()  # album et morceau : identifiants, artiste principal en premier
+    album_id: str | None = None     # morceau seulement
+    duree_ms: int | None = None     # morceau seulement
+    isrc: str | None = None         # morceau seulement : servira à reconnaître un morceau entre sources
+    cree_par: str | None = None
+    cree_le: datetime | None = None
+    premier_tirage_par: str | None = None
+    premier_tirage_le: datetime | None = None
+
+    @property
+    def carte_id(self) -> str:
+        return id_carte(self.categorie, self.id)
+
+
+def id_carte(categorie: str, id_entite: str) -> str:
+    return f"{categorie}:{id_entite}"
+
+
+def decouper_id_carte(carte_id: str) -> tuple[str, str]:
+    """« morceau:spotify:track:x » → (« morceau », « spotify:track:x »)."""
+    categorie, id_entite = carte_id.split(":", 1)
+    return categorie, id_entite
+
+
+def rarete_creation(categorie: str, id_entite: str, reglages: dict) -> str:
+    """Rareté fixée à la création, selon les poids de `catalogue.rarete_creation`.
+
+    Le tirage est déterministe (empreinte de l'identifiant) : un élément a la même rareté
+    quel que soit le joueur qui l'importe.
+    """
+    poids = reglages["catalogue"]["rarete_creation"][categorie]
+    valeur = int(hashlib.sha256(id_entite.encode("utf-8")).hexdigest()[:8], 16) / 0x1_0000_0000
+    position, cumul = valeur * sum(poids.values()), 0.0
+    for rarete, p in poids.items():
+        cumul += p
+        if position < cumul:
+            return rarete
+    return rarete  # arrondi : la dernière rareté
+
+
+def lot_depuis_ecoutes(ecoutes: list[Ecoute], reglages: dict) -> list[Entite]:
+    """Artistes, albums et morceaux des écoutes, sans doublon, dans l'ordre d'enregistrement."""
+    par_cle: dict[tuple[str, str], Entite] = {}
+
+    def ajouter(categorie: str, id_entite: str, nom: str, **liens) -> None:
+        cle = (categorie, id_entite)
+        if cle not in par_cle:
+            par_cle[cle] = Entite(categorie, id_entite, nom, rarete_creation(categorie, id_entite, reglages), **liens)
+
+    for e in ecoutes:
+        for artiste in (*e.album.artistes, *e.morceau.artistes):
+            ajouter("artiste", artiste.id, artiste.nom)
+        ajouter("album", e.album.id, e.album.nom, artistes=tuple(a.id for a in e.album.artistes))
+        ajouter(
+            "morceau", e.morceau.id, e.morceau.nom,
+            artistes=tuple(a.id for a in e.morceau.artistes),
+            album_id=e.album.id, duree_ms=e.morceau.duree_ms, isrc=e.morceau.isrc,
+        )
+    return sorted(par_cle.values(), key=lambda ent: CATEGORIES_DYNAMIQUES.index(ent.categorie))
+
+
+def cartes(entites: list[Entite], reglages: dict) -> list[Carte]:
+    """Les cartes tirables, une par élément du catalogue."""
+    noms_artistes = {e.id: e.nom for e in entites if e.categorie == "artiste"}
+    return [
+        Carte(
+            e.carte_id, e.nom, e.categorie, reglages["categories"][e.categorie]["label"], e.rarete,
+            noms_artistes.get(e.artistes[0], "") if e.artistes else "",
+        )
+        for e in entites
+    ]

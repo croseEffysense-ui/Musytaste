@@ -9,9 +9,14 @@ import hashlib
 import secrets
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import requests
+
+from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, MorceauSource, confiance_de
+
+SOURCE = "spotify_api"
 
 URL_AUTORISATION = "https://accounts.spotify.com/authorize"
 URL_JETON = "https://accounts.spotify.com/api/token"
@@ -128,6 +133,55 @@ def ecoutes_recentes(jeton: str, limite: int = 5, http=requests) -> list[dict]:
         }
         for element in donnees.get("items", [])
     ]
+
+
+def ecoutes_au_format_commun(jeton: str, reglages: dict, http=requests) -> list[Ecoute]:
+    """Écoutes récentes du joueur au format commun, durées estimées (voir ecoutes_depuis_historique)."""
+    limite = reglages["catalogue"]["ecoutes_importees_max"]
+    donnees = appeler_api(jeton, "/me/player/recently-played", http=http, limit=limite) or {}
+    return ecoutes_depuis_historique(donnees.get("items", []), reglages)
+
+
+def _artistes(liste: list[dict]) -> tuple[ArtisteSource, ...]:
+    return tuple(ArtisteSource(f"spotify:artist:{a['id']}", a["name"]) for a in liste if a.get("id"))
+
+
+def ecoutes_depuis_historique(elements: list[dict], reglages: dict) -> list[Ecoute]:
+    """Convertit la réponse de /me/player/recently-played au format commun.
+
+    L'API ne donne pas la durée écoutée, seulement `played_at` et la longueur du morceau.
+    Hypothèse (constatée par des développeurs, non écrite dans la documentation) : `played_at`
+    marque la fin de l'écoute. La durée écoutée est donc au plus l'écart avec l'écoute
+    précédente, et au plus la longueur du morceau. L'écoute la plus ancienne n'a pas
+    d'écoute précédente : sa durée reste inconnue et elle n'est pas valide.
+    """
+    confiance = confiance_de(SOURCE, reglages)
+    utiles = [
+        e for e in elements
+        if e.get("track") and e["track"].get("id") and e["track"].get("album", {}).get("id")
+    ]  # les fichiers locaux n'ont pas d'identifiant Spotify
+    utiles.sort(key=lambda e: e["played_at"])
+    ecoutes, fin_precedente = [], None
+    for element in utiles:
+        piste = element["track"]
+        fin = datetime.fromisoformat(element["played_at"])
+        longueur_s = piste["duration_ms"] / 1000
+        duree = None if fin_precedente is None else min(longueur_s, (fin - fin_precedente).total_seconds())
+        album = piste["album"]
+        ecoutes.append(Ecoute(
+            morceau=MorceauSource(
+                f"spotify:track:{piste['id']}", piste["name"], piste["duration_ms"],
+                _artistes(piste["artists"]), (piste.get("external_ids") or {}).get("isrc"),
+            ),
+            album=AlbumSource(f"spotify:album:{album['id']}", album["name"], _artistes(album.get("artists", []))),
+            debut=fin - timedelta(seconds=duree if duree is not None else longueur_s),
+            duree_ecoutee_s=duree,
+            source=SOURCE,
+            confiance=confiance,
+            duree_estimee=True,
+        ))
+        fin_precedente = fin
+    return ecoutes
 
 
 class LiaisonRefusee(Exception):

@@ -3,19 +3,32 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from musytaste.catalogue import catalogue_demo
+from musytaste.catalogue import cartes
 from musytaste.depot import DepotMemoire
+from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import (
     BoosterDejaOuvert,
     exemplaires_max,
+    importer_ecoutes,
     jour_de_jeu,
     ouvrir_booster_quotidien,
 )
 from musytaste.reglages import charger
 
 REGLAGES = charger()
-CATALOGUE = catalogue_demo(REGLAGES)
 UTC = timezone.utc
+
+
+def catalogue_fictif():
+    """Catalogue construit par un joueur fictif à partir d'écoutes simulées."""
+    depot = DepotMemoire()
+    joueur = depot.joueur_par_spotify("fictif", "Fictif")
+    importer_ecoutes(depot, joueur, ecoutes_simulees(REGLAGES, random.Random(0), datetime.now(UTC)), REGLAGES,
+                     datetime.now(UTC))
+    return cartes(depot.entites_catalogue(), REGLAGES)
+
+
+CATALOGUE = catalogue_fictif()
 
 
 def nouveau_joueur():
@@ -90,6 +103,7 @@ def test_etat_memoire():
     etat = depot.verifier()
     assert etat.niveau == "memoire"
     assert etat.lignes["joueurs"] == 1 and etat.lignes["boosters"] == 1
+    assert etat.lignes["artistes"] == etat.lignes["albums"] == etat.lignes["morceaux"] == 0
 
 
 def test_etat_indisponible():
@@ -118,7 +132,7 @@ class FauxClient:
 
 
 def test_etat_supabase_ok():
-    comptes = {"joueurs": 2, "collection": 9, "boosters": 3, "sessions": 4}
+    comptes = {"joueurs": 2, "collection": 9, "boosters": 3, "sessions": 4, "artistes": 5, "albums": 6, "morceaux": 7}
     etat = DepotSupabase(FauxClient(comptes)).verifier()
     assert etat.niveau == "ok"
     assert etat.lignes == comptes

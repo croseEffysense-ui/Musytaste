@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, lot_depuis_ecoutes, rarete_creation
+from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees, lot_depuis_ecoutes, rarete_creation
 from musytaste.depot import DepotMemoire
 from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, MorceauSource, ecoutes_simulees
 from musytaste.jeu import CatalogueVide, catalogue_du_jeu, importer_ecoutes, ouvrir_booster_quotidien
@@ -185,3 +185,42 @@ def test_deux_joueurs_simules_se_recoupent_sans_doublon():
     crees = importer_ecoutes(depot, bob, ecoutes_simulees(REGLAGES, random.Random(2), MAINTENANT), REGLAGES, MAINTENANT)
     assert len(depot.entites_catalogue()) == avant + crees
     assert crees < avant  # univers fictif commun : une partie était déjà là
+
+
+# --- Cartes liées (fiche de détail) ---
+
+AUTRE_ALBUM = AlbumSource("sim:album:2", "Ambre Club", (INVITE,))
+
+
+def lot_lie():
+    ecoutes = [
+        ecoute("sim:track:2"),  # « Titre sim:track:2 », album Velours Express, Néon Club + Cobalt Atlas
+        ecoute("sim:track:1"),
+        ecoute("sim:track:3", artistes=(INVITE,), album=AUTRE_ALBUM),
+    ]
+    return lot_depuis_ecoutes(ecoutes, REGLAGES)
+
+
+def test_morceau_lie_a_son_album_puis_ses_artistes():
+    assert cartes_liees("morceau:sim:track:1", lot_lie()) == [
+        "album:sim:album:1", "artiste:sim:artist:a", "artiste:sim:artist:b",
+    ]
+
+
+def test_album_lie_a_ses_artistes_puis_ses_morceaux_par_nom():
+    assert cartes_liees("album:sim:album:1", lot_lie()) == [
+        "artiste:sim:artist:a", "morceau:sim:track:1", "morceau:sim:track:2",
+    ]
+
+
+def test_artiste_lie_aux_albums_dont_il_est_credite():
+    lot = lot_lie()
+    assert cartes_liees("artiste:sim:artist:a", lot) == ["album:sim:album:1"]
+    # Invité sur un morceau de Velours Express, mais crédité seulement sur l'album Ambre Club.
+    assert cartes_liees("artiste:sim:artist:b", lot) == ["album:sim:album:2"]
+
+
+def test_lien_vers_un_element_absent_du_catalogue_ignore():
+    lot = [e for e in lot_lie() if e.carte_id != "album:sim:album:1"]
+    assert cartes_liees("morceau:sim:track:1", lot) == ["artiste:sim:artist:a", "artiste:sim:artist:b"]
+    assert cartes_liees("morceau:inconnu", lot) == []

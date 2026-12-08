@@ -13,7 +13,7 @@ import composant_session
 from interface import LIBELLES, PLURIELS, STYLE, carte_html, echapper_markdown, grille_html, provenance
 from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
-from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes
+from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
 from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import (
@@ -137,12 +137,13 @@ def premiers_tirages(joueur_id: str | None) -> set[str]:
     return {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id}
 
 
-def afficher_cartes(cartes, exemplaires: dict, cle: str) -> str | None:
+def afficher_cartes(cartes, exemplaires: dict, cle: str, classe: str = "mt-grille") -> str | None:
     """Grille de 3 cartes par ligne (st.columns les empilerait sur téléphone) ; les cartes pas encore
     obtenues sont grisées. Un toucher sur une carte rend son identifiant, pour en montrer le détail."""
     return composant_grille.grille_cliquable(
         [(c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1))) for c in cartes],
         cle,
+        classe,
     )
 
 
@@ -153,9 +154,29 @@ def nom_du_joueur(joueur_id: str) -> str | None:
         return None
 
 
+def ouvrir_fiche(carte_id: str, exemplaires: dict) -> None:
+    st.session_state["fiches"] = [carte_id]  # pile : la dernière est affichée, les autres servent au retour
+    detail_carte(exemplaires)
+
+
 @st.dialog("Détail de la carte")
-def detail_carte(carte, exemplaires: dict) -> None:
-    """Fiche d'une carte de la collection : liens, exemplaires possédés, création et premier tirage."""
+def detail_carte(exemplaires: dict) -> None:
+    """Fiche d'une carte : liens, exemplaires possédés, création, premier tirage et cartes liées.
+
+    Une fenêtre de dialogue est un fragment : toucher une carte liée réaffiche seulement la fenêtre
+    (st.rerun(scope="fragment")), avec la fiche de cette carte par-dessus la précédente.
+    """
+    pile = st.session_state.get("fiches", [])
+    par_id = {c.id: c for c in catalogue()}
+    carte = par_id.get(pile[-1]) if pile else None
+    if carte is None:
+        st.info("Cette carte n'est plus dans le catalogue.")
+        return
+    if len(pile) > 1:
+        precedente = par_id[pile[-2]].nom if pile[-2] in par_id else "Retour"
+        if st.button(f"← {precedente}", type="tertiary"):
+            pile.pop()
+            st.rerun(scope="fragment")
     st.markdown(grille_html([carte], exemplaires, griser_absentes=True).replace("mt-grille", "mt-grille mt-seule"),
                 unsafe_allow_html=True)
     entites = {e.carte_id: e for e in entites_du_catalogue()}
@@ -177,6 +198,13 @@ def detail_carte(carte, exemplaires: dict) -> None:
     )
     st.markdown(f"**Entrée dans le catalogue**  \n{creation}")  # deux espaces + \n : retour à la ligne Markdown
     st.markdown(f"**Premier tirage**  \n{tirage}")
+
+    liees = [par_id[c] for c in cartes_liees(carte.id, list(entites.values())) if c in par_id]
+    if liees:
+        st.markdown("**Cartes liées**")
+        if touchee := afficher_cartes(liees, exemplaires, "grille_liees", "mt-grille mt-liees"):
+            pile.append(touchee)
+            st.rerun(scope="fragment")
 
 
 @st.cache_resource
@@ -510,8 +538,8 @@ def onglet_collection() -> None:
             if choisies := filtrees(categorie):
                 st.subheader(f"{info['label']} · {compte(categorie)}")
                 touchee = afficher_cartes(choisies, possedees, f"grille_toutes_{categorie}") or touchee
-    if carte := next((c for c in cartes_du_jeu if c.id == touchee), None):
-        detail_carte(carte, possedees)
+    if touchee:
+        ouvrir_fiche(touchee, possedees)
 
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page

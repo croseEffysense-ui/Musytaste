@@ -21,9 +21,9 @@ export default function ({ data, parentElement, setTriggerValue }) {
   let grille = parentElement.querySelector(".mt-grille");
   if (!grille) {
     grille = document.createElement("div");
-    grille.className = "mt-grille";
     parentElement.appendChild(grille);
   }
+  grille.className = data.classe;
   // Cartes (interface.carte_html) et identifiants déjà échappés côté Python.
   grille.innerHTML = data.cartes.map((c) => `
     <div class="mg-carte" role="button" tabindex="0" data-id="${c.id}" aria-label="Voir le détail">${c.html}</div>`).join("");
@@ -40,11 +40,16 @@ export default function ({ data, parentElement, setTriggerValue }) {
 _grille = st.components.v2.component("musytaste_grille", css=CSS, js=JS, isolate_styles=False)
 
 
-def grille_cliquable(cartes_html: list[tuple[str, str]], cle: str) -> str | None:
-    """Affiche les cartes (identifiant, HTML) ; rend l'identifiant de la carte touchée, s'il y en a une."""
+def grille_cliquable(cartes_html: list[tuple[str, str]], cle: str, classe: str = "mt-grille") -> str | None:
+    """Affiche les cartes (identifiant, HTML) ; rend l'identifiant de la carte touchée, s'il y en a une.
+
+    `classe` : « mt-grille » (3 colonnes) ou « mt-grille mt-liees » (jusqu'à 5 colonnes)."""
     resultat = _grille(
         # Identifiant échappé pour l'attribut data-id ; le navigateur le rend tel quel via dataset.id.
-        data={"cartes": [{"id": html.escape(carte_id), "html": code} for carte_id, code in cartes_html]},
+        data={
+            "classe": classe,
+            "cartes": [{"id": html.escape(carte_id), "html": code} for carte_id, code in cartes_html],
+        },
         key=cle,
         on_carte_change=lambda: None,
     )

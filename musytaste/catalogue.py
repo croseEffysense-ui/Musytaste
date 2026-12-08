@@ -105,3 +105,28 @@ def cartes(entites: list[Entite], reglages: dict) -> list[Carte]:
         )
         for e in entites
     ]
+
+
+def cartes_liees(carte_id: str, entites: list[Entite]) -> list[str]:
+    """Cartes liées à une carte, sans doublon, pour sa fiche de détail :
+    - morceau : son album, puis ses artistes (principal en premier) ;
+    - album : ses artistes, puis ses morceaux (par nom) ;
+    - artiste : les albums dont il est crédité (par nom).
+    """
+    par_carte = {e.carte_id: e for e in entites}
+    source = par_carte.get(carte_id)
+    if source is None:
+        return []
+    if source.categorie == "morceau":
+        liees = ([id_carte("album", source.album_id)] if source.album_id else [])
+        liees += [id_carte("artiste", a) for a in source.artistes]
+    elif source.categorie == "album":
+        morceaux = sorted((e for e in entites if e.categorie == "morceau" and e.album_id == source.id), key=lambda e: e.nom)
+        liees = [id_carte("artiste", a) for a in source.artistes] + [e.carte_id for e in morceaux]
+    elif source.categorie == "artiste":
+        albums = sorted((e for e in entites if e.categorie == "album" and source.id in e.artistes), key=lambda e: e.nom)
+        liees = [e.carte_id for e in albums]
+    else:
+        liees = []
+    # Seulement les cartes présentes dans le catalogue, dans l'ordre, sans doublon.
+    return [c for c in dict.fromkeys(liees) if c in par_carte and c != carte_id]

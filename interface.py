@@ -53,6 +53,10 @@ STYLE = """<style>
 /* Colonne flexible : la rareté reste collée en bas, toutes les cartes d'une ligne ont la même hauteur. */
 .mt-carte { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
   border: 3px solid; border-radius: 12px; padding: 8px 5px; text-align: center; line-height: 1.2; }
+/* Cartes liées (fenêtre de détail) : 5 colonnes au plus, et pas plus étroites que 84 px,
+   donc moins de colonnes sur un écran étroit. Écart fixe pour que le calcul des 5 colonnes reste juste. */
+.mt-grille.mt-liees { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(max(84px, calc((100% - 32px) / 5)), 1fr)); }
+.mt-liees .mt-nom { font-size: 0.75rem; }
 /* Une carte seule, centrée (fenêtre de détail). */
 .mt-seule { grid-template-columns: minmax(0, 170px); justify-content: center; }
 .mt-absente { filter: grayscale(1); opacity: 0.45; }

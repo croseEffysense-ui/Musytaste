@@ -1,0 +1,249 @@
+"""Booster à ouvrir en glissant le doigt, puis cartes à retourner une à une.
+
+Composant Streamlit (st.components.v2) écrit dans le code : HTML, CSS et JS, sans image ni fichier externe.
+Le geste ne fait qu'envoyer un signal à Python : le tirage et la limite d'un booster par jour
+restent dans `musytaste/`.
+
+Trois états, choisis par `app.py` :
+- « ferme » : le paquet scellé, à déchirer en glissant le long des pointillés ;
+- « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes ;
+- « vide » : le paquet déjà ouvert et le compte à rebours jusqu'au prochain booster.
+"""
+
+import streamlit as st
+
+# Préfixe « mb- » : le composant n'isole pas ses styles (la face des cartes reprend ceux de interface.py).
+CSS = """
+.mb-scene { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 6px 0 4px; }
+.mb-aide { font-size: 0.85rem; opacity: 0.75; text-align: center; }
+
+/* Le paquet : un haut détachable (16 % de la hauteur) au-dessus du corps. */
+.mb-paquet { position: relative; width: min(210px, 60vw); aspect-ratio: 5 / 7; user-select: none;
+  -webkit-user-select: none; cursor: grab; outline: none; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
+  touch-action: pan-y; /* le glissement horizontal est pour nous, le défilement vertical reste à la page */ }
+.mb-paquet:focus-visible { outline: 3px solid #d4a017; outline-offset: 4px; border-radius: 12px; }
+.mb-haut, .mb-corps { position: absolute; left: 0; right: 0; overflow: hidden;
+  background: linear-gradient(160deg, #5b2bd6 0%, #2f6fd6 55%, #1fb5a8 100%); }
+.mb-haut { top: 0; height: 16%; border-radius: 10px 10px 2px 2px; background-size: 100% 625%;
+  transform-origin: 100% 100%; transition: transform 0.25s, opacity 0.25s; }
+.mb-corps { top: 16%; bottom: 0; border-radius: 2px 2px 10px 10px; background-size: 100% 119%;
+  background-position: bottom; color: #fff; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 4px; text-align: center; }
+/* Bords sertis du sachet : fines rayures en haut du paquet et en bas du corps. */
+.mb-haut::before, .mb-corps::before { content: ""; position: absolute; left: 0; right: 0; height: 8px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 2px, transparent 2px 6px); }
+.mb-haut::before { top: 0; }
+.mb-corps::before { bottom: 0; }
+/* Reflet métallisé qui traverse le paquet. */
+.mb-corps::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.3) 50%, transparent 65%);
+  background-size: 250% 100%; animation: mb-reflet 3.5s ease-in-out infinite; }
+@keyframes mb-reflet { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.mb-logo { font-size: 2.6rem; line-height: 1; }
+.mb-titre { font-weight: 800; letter-spacing: 0.12em; font-size: 1rem; }
+.mb-sous-titre { font-size: 0.8rem; opacity: 0.9; }
+.mb-nombre { margin-top: 6px; font-size: 0.7rem; font-weight: 700; padding: 2px 10px; border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2); }
+/* Ligne de découpe : pointillés, et trait lumineux qui suit le doigt. */
+.mb-decoupe { position: absolute; left: 3%; right: 3%; top: 16%; z-index: 2; border-top: 2px dashed rgba(255, 255, 255, 0.85); }
+.mb-progression { height: 3px; margin-top: -2.5px; width: 0; background: #fff; box-shadow: 0 0 8px #fff; }
+.mb-actif .mb-haut { transition: none; }
+.mb-ouvert .mb-haut { transform: translate(70%, -90%) rotate(28deg) !important; opacity: 0; transition: transform 0.45s, opacity 0.45s; }
+.mb-ouvert .mb-decoupe { opacity: 0; transition: opacity 0.2s; }
+.mb-ouvert .mb-corps { animation: mb-secousse 0.35s; }
+@keyframes mb-secousse { 30% { transform: rotate(-2deg); } 60% { transform: rotate(2deg); } }
+/* Paquet déjà ouvert : sans son haut, grisé, sans reflet. */
+.mb-vide { cursor: default; filter: grayscale(1) opacity(0.5); }
+.mb-vide .mb-corps::after { display: none; }
+
+/* Cartes face cachée : dos et face superposés dans la même case de grille, retournés en 3D. */
+.mb-entete { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mb-tout { font: inherit; font-size: 0.85rem; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid rgba(128, 128, 128, 0.5); background: transparent; color: inherit; }
+.mb-carte { display: grid; perspective: 700px; cursor: pointer; -webkit-tap-highlight-color: transparent; outline: none; }
+.mb-carte > div { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: transform 0.5s; }
+.mb-face { transform: rotateY(180deg); }
+.mb-face .mt-carte { height: 100%; box-sizing: border-box; }
+.mb-revelee { cursor: default; }
+.mb-revelee .mb-face { transform: rotateY(0deg); }
+.mb-revelee .mb-dos { transform: rotateY(-180deg); }
+.mb-dos { border-radius: 12px; border: 3px solid rgba(255, 255, 255, 0.55); display: flex; align-items: center;
+  justify-content: center; font-size: 2rem; background: linear-gradient(160deg, #5b2bd6 0%, #2f6fd6 55%, #1fb5a8 100%); }
+.mb-carte:focus-visible .mb-dos { outline: 3px solid #d4a017; outline-offset: 2px; }
+"""
+
+JS = """
+const SEUIL = 0.7;  // part de la largeur à parcourir pour déchirer le paquet
+// Cartes déjà retournées, par booster : gardées si Streamlit réaffiche la page.
+const revelees = (globalThis.__musytasteRevelees ||= {});
+
+function texte(valeur) {
+  const div = document.createElement("div");
+  div.textContent = String(valeur);
+  return div.innerHTML;
+}
+
+function paquetFerme(racine, data, setTriggerValue) {
+  racine.innerHTML = `
+    <div class="mb-scene">
+      <div class="mb-paquet" role="button" tabindex="0" aria-label="Ouvrir le booster : glissez le long des pointillés">
+        <div class="mb-haut"></div>
+        <div class="mb-decoupe"><div class="mb-progression"></div></div>
+        <div class="mb-corps">
+          <div class="mb-logo">🎴</div>
+          <div class="mb-titre">MUSYTASTE</div>
+          <div class="mb-sous-titre">${texte(data.titre)}</div>
+          <div class="mb-nombre">${texte(data.nombre)} cartes</div>
+        </div>
+      </div>
+      <div class="mb-aide">Glissez le long des pointillés →</div>
+    </div>`;
+  const paquet = racine.querySelector(".mb-paquet");
+  const haut = racine.querySelector(".mb-haut");
+  const trait = racine.querySelector(".mb-progression");
+  let depart = null, largeur = 1, fini = false;
+
+  const suivre = (p) => {
+    trait.style.width = `${p * 100}%`;
+    haut.style.transform = `rotate(${-p * 8}deg) translateY(${-p * 6}px)`;
+  };
+  const avancement = (e) => Math.min(1, Math.max(0, (e.clientX - depart) / largeur));
+  const ouvrir = () => {
+    if (fini) return;
+    fini = true;
+    suivre(1);
+    paquet.classList.add("mb-ouvert");
+    setTimeout(() => setTriggerValue("ouvert", true), 450);  // laisse le haut s'envoler
+  };
+
+  paquet.addEventListener("pointerdown", (e) => {
+    if (fini) return;
+    depart = e.clientX;
+    largeur = paquet.getBoundingClientRect().width;
+    paquet.setPointerCapture(e.pointerId);
+    paquet.classList.add("mb-actif");
+  });
+  paquet.addEventListener("pointermove", (e) => { if (depart !== null) suivre(avancement(e)); });
+  const relacher = (e, annule) => {
+    if (depart === null) return;
+    const p = annule ? 0 : avancement(e);
+    depart = null;
+    paquet.classList.remove("mb-actif");
+    if (p >= SEUIL) ouvrir(); else suivre(0);
+  };
+  paquet.addEventListener("pointerup", (e) => relacher(e, false));
+  paquet.addEventListener("pointercancel", (e) => relacher(e, true));
+  paquet.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ouvrir(); }
+  });
+}
+
+function duree(secondes) {
+  if (secondes < 60) return "moins d'une minute";
+  const h = Math.floor(secondes / 3600), min = Math.floor((secondes % 3600) / 60);
+  return h ? `${h} h ${String(min).padStart(2, "0")}` : `${min} min`;
+}
+
+function paquetVide(racine, data, setTriggerValue) {
+  racine.innerHTML = `
+    <div class="mb-scene">
+      <div class="mb-paquet mb-vide" aria-hidden="true">
+        <div class="mb-corps">
+          <div class="mb-logo">🎴</div>
+          <div class="mb-titre">MUSYTASTE</div>
+          <div class="mb-sous-titre">Déjà ouvert</div>
+        </div>
+      </div>
+      <div class="mb-aide">Prochain booster dans <b class="mb-compte"></b></div>
+    </div>`;
+  const compte = racine.querySelector(".mb-compte");
+  const fin = Date.now() + data.secondes * 1000;
+  const minuteur = setInterval(() => maj(), 15000);
+  function maj() {
+    if (!compte.isConnected) return clearInterval(minuteur);
+    const reste = Math.round((fin - Date.now()) / 1000);
+    if (reste <= 0) {
+      clearInterval(minuteur);
+      compte.textContent = "un instant…";
+      setTriggerValue("disponible", true);  // Python réaffiche l'écran avec le nouveau paquet
+      return;
+    }
+    compte.textContent = duree(reste);
+  }
+  maj();
+}
+
+function cartesARetourner(racine, data) {
+  const vues = (revelees[data.booster_id] ||= []);
+  racine.innerHTML = `
+    <div class="mb-entete">
+      <span class="mb-aide">Touchez une carte pour la retourner</span>
+      <button class="mb-tout" type="button">⏭️ Tout révéler</button>
+    </div>
+    <div class="mt-grille">${data.cartes.map((carte, i) => `
+      <div class="mb-carte${vues.includes(i) ? " mb-revelee" : ""}" data-i="${i}" role="button" tabindex="0"
+           aria-label="Retourner la carte ${i + 1}">
+        <div class="mb-dos" aria-hidden="true">🎴</div>
+        <div class="mb-face">${carte}</div>
+      </div>`).join("")}
+    </div>`;
+  const entete = racine.querySelector(".mb-entete");
+  const tout = racine.querySelector(".mb-tout");
+  const cachees = () => [...racine.querySelectorAll(".mb-carte:not(.mb-revelee)")];
+  const retourner = (carte) => {
+    carte.classList.add("mb-revelee");
+    carte.removeAttribute("role");
+    const i = Number(carte.dataset.i);
+    if (!vues.includes(i)) vues.push(i);
+    if (!cachees().length) entete.hidden = true;
+  };
+  racine.querySelectorAll(".mb-carte").forEach((carte) => {
+    carte.addEventListener("click", () => retourner(carte));
+    carte.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); retourner(carte); }
+    });
+  });
+  // Toutes d'un coup, en cascade.
+  tout.addEventListener("click", () => cachees().forEach((carte, n) => setTimeout(() => retourner(carte), n * 120)));
+  if (!cachees().length) entete.hidden = true;  // tout est déjà révélé : plus d'aide ni de bouton
+}
+
+export default function (composant) {
+  const { data, parentElement, setTriggerValue } = composant;
+  let racine = parentElement.querySelector(".mb-racine");
+  if (!racine) {
+    racine = document.createElement("div");
+    racine.className = "mb-racine";
+    parentElement.appendChild(racine);
+  }
+  // Même état qu'à l'affichage précédent : on ne touche à rien (animation ou cartes retournées en cours).
+  const cle = `${data.etat}:${data.booster_id || ""}`;
+  if (racine.dataset.cle === cle) return;
+  racine.dataset.cle = cle;
+  if (data.etat === "ferme") paquetFerme(racine, data, setTriggerValue);
+  else if (data.etat === "vide") paquetVide(racine, data, setTriggerValue);
+  else cartesARetourner(racine, data);
+}
+"""
+
+_booster = st.components.v2.component("musytaste_booster", css=CSS, js=JS, isolate_styles=False)
+
+
+def _monter(data: dict):
+    # Les rappels vides déclarent les signaux « ouvert » et « disponible » que le JS peut envoyer.
+    return _booster(data=data, key="booster_paquet", on_ouvert_change=lambda: None, on_disponible_change=lambda: None)
+
+
+def paquet_ferme(titre: str, nombre: int) -> bool:
+    """Le paquet scellé ; vrai quand le joueur vient de le déchirer."""
+    return bool(_monter({"etat": "ferme", "titre": titre, "nombre": nombre}).ouvert)
+
+
+def paquet_vide(secondes: int) -> bool:
+    """Le paquet déjà ouvert et le compte à rebours ; vrai quand le compte à rebours arrive à zéro."""
+    return bool(_monter({"etat": "vide", "secondes": secondes}).disponible)
+
+
+def cartes_a_retourner(booster_id: str, cartes_html: list[str]) -> None:
+    """Les cartes du booster, face cachée ; `cartes_html` vient de interface.carte_html (déjà échappé)."""
+    _monter({"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html})

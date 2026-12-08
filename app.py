@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from interface import LIBELLES, PLURIELS, STYLE, grille_html
+import composant_booster
+from interface import LIBELLES, PLURIELS, STYLE, carte_html, grille_html
 from musytaste import sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes
@@ -20,6 +21,7 @@ from musytaste.jeu import (
     booster_quotidien_disponible,
     importer_ecoutes,
     ouvrir_booster_quotidien,
+    prochain_booster_quotidien,
 )
 from musytaste.reglages import charger
 
@@ -34,6 +36,8 @@ ECRANS = {
     "collection": ":material/collections_bookmark: Collection",
     "compte": ":material/settings: Compte",
 }
+URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
+URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/overview/"  # on y lit l'e-mail du compte
 LECTURES: dict = {}  # vidé à chaque affichage : la page entière est réexécutée à chaque clic
 
 
@@ -262,10 +266,29 @@ def onglet_compte() -> None:
     onglet_spotify()
 
 
+def guide_connexion(url_spotify: str) -> None:
+    """Visiteur pas encore connecté : les étapes pour relier son compte, avec les liens utiles."""
+    st.write("Pour garder vos cartes, reliez votre compte Spotify : le jeu suivra ce que vous écoutez.")
+    st.markdown("**① Avoir un compte Spotify** (gratuit ou Premium)")
+    st.link_button("Créer un compte Spotify", URL_INSCRIPTION_SPOTIFY, icon=":material/open_in_new:")
+    st.markdown("**② Être inscrit comme testeur**")
+    st.caption(
+        "Prototype : seuls les 5 testeurs déclarés par l'équipe dans l'app Spotify peuvent se connecter. "
+        "Envoyez à l'équipe l'adresse e-mail de votre compte Spotify."
+    )
+    st.link_button("Retrouver mon e-mail Spotify", URL_COMPTE_SPOTIFY, icon=":material/open_in_new:")
+    st.markdown("**③ Relier votre compte**")
+    st.link_button("Relier mon compte Spotify", url_spotify, type="primary", icon=":material/link:")
+    st.caption("Spotify s'ouvre dans un nouvel onglet ; après votre accord, continuez dans cet onglet.")
+    st.info("Sans compte, vous pouvez ouvrir des boosters en mode démo, mais vos cartes ne sont pas gardées.")
+
+
 def onglet_spotify() -> None:
     conf = config_spotify()
     if conf is None:
-        st.info("Spotify n'est pas configuré : ajoutez client_id et redirect_uri dans les secrets (voir docs/SETUP.md).")
+        st.info("La connexion Spotify n'est pas encore disponible : vous pouvez jouer en mode démo.")
+        if mode_apercu():
+            st.caption("Aperçu : ajoutez client_id et redirect_uri dans les secrets (voir docs/SETUP.md).")
         return
 
     if erreur := st.session_state.pop("spotify_erreur", None):
@@ -274,18 +297,18 @@ def onglet_spotify() -> None:
     profil = st.session_state.get("spotify_profil")
     if profil is None:
         joueur_id = st.session_state.get("joueur_id")
+        state, verificateur = demandes_spotify().creer()
+        url = spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
         if joueur_id:
             # Reconnecté par le cookie : le compte joueur est retrouvé, mais pas le jeton Spotify.
             st.success(f"Connecté : {depot().nom_joueur(joueur_id) or 'joueur'}")
             st.write("Reconnectez Spotify pour voir vos dernières écoutes.")
+            st.link_button("Reconnecter Spotify", url, type="primary")
         else:
-            st.write("Reliez votre compte pour que le jeu suive ce que vous écoutez.")
-            st.caption("Prototype : seuls les 5 testeurs déclarés dans l'app Spotify peuvent se connecter.")
-        state, verificateur = demandes_spotify().creer()
-        url = spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
-        st.link_button("Reconnecter Spotify" if joueur_id else "Relier mon compte Spotify", url, type="primary")
-        st.caption("Adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
-        st.code(conf["redirect_uri"], language=None)
+            guide_connexion(url)
+        if mode_apercu():
+            st.caption("Aperçu : adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
+            st.code(conf["redirect_uri"], language=None)
         if joueur_id:
             bouton_deconnexion()
         return
@@ -308,6 +331,27 @@ if conf_spotify:
     traiter_retour_spotify(conf_spotify)
 maintenir_session()
 
+def garder_booster(booster: list) -> None:
+    """Garde le booster tiré pour l'afficher ; un nouvel identifiant remet ses cartes face cachée."""
+    st.session_state["booster"] = booster
+    st.session_state["booster_id"] = uuid.uuid4().hex
+
+
+def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> None:
+    """Déclenché par le glissement sur le paquet ou par le bouton « Ouvrir sans glisser »."""
+    if joueur_id is None:
+        # Mode démo : le tirage n'est pas enregistré et ne compte pas comme « premier tirage ».
+        garder_booster(tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random()))
+        st.rerun()
+    try:
+        garder_booster(ouvrir_booster_quotidien(depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant))
+        st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
+    except BoosterDejaOuvert:
+        st.warning("Booster déjà ouvert aujourd'hui.")
+    except CatalogueVide:
+        st.info(MESSAGE_CATALOGUE_VIDE)
+
+
 def onglet_booster() -> None:
     st.title("Booster quotidien")
     if mode_apercu():
@@ -317,40 +361,46 @@ def onglet_booster() -> None:
 
     joueur_id = st.session_state.get("joueur_id")
     cartes_du_jeu = catalogue()
+    maintenant = datetime.now(timezone.utc)
+    booster = st.session_state.get("booster")
     if not cartes_du_jeu:
         st.info(MESSAGE_CATALOGUE_VIDE)
-
     if joueur_id is None:
         st.caption("Mode démo : reliez votre compte dans l'écran Compte pour garder vos cartes.")
-        # Mode démo : le tirage n'est pas enregistré et ne compte pas comme « premier tirage ».
-        if cartes_du_jeu and st.button("Ouvrir un booster", type="primary"):
-            st.session_state["booster"] = tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random())
-    elif cartes_du_jeu:
-        maintenant = datetime.now(timezone.utc)
-        disponible = booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
-        if disponible:
-            if st.button("Ouvrir mon booster du jour", type="primary"):
-                try:
-                    st.session_state["booster"] = ouvrir_booster_quotidien(
-                        depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant
-                    )
-                    st.rerun()  # réaffiche la page : le bouton disparaît, la collection est à jour
-                except BoosterDejaOuvert:
-                    st.warning("Booster déjà ouvert aujourd'hui.")
-                except CatalogueVide:
-                    st.info(MESSAGE_CATALOGUE_VIDE)
-        else:
-            if "booster" not in st.session_state:
-                st.info("Booster du jour déjà ouvert. Revenez demain, après minuit (heure de Paris) !")
-            # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU).
-            if mode_apercu() and st.button("🛠️ Debug : ouvrir un autre booster"):
-                st.session_state["booster"] = ouvrir_booster_quotidien(
-                    depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
-                )
-                st.rerun()
 
-    if booster := st.session_state.get("booster"):
-        afficher_cartes(booster, premiers=premiers_tirages(joueur_id))
+    if joueur_id is None:
+        # En démo, on peut toujours ouvrir un nouveau paquet ; le dernier booster reste affiché jusque-là.
+        disponible = bool(cartes_du_jeu) and not booster
+    else:
+        disponible = bool(cartes_du_jeu) and booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
+
+    if disponible:
+        nombre = len(REGLAGES["boosters"]["quotidien"]["emplacements"])
+        titre = "Booster du jour" if joueur_id else "Booster démo"
+        dechire = composant_booster.paquet_ferme(titre, nombre)
+        if dechire or st.button("Ouvrir sans glisser", type="tertiary"):
+            ouvrir_booster(joueur_id, cartes_du_jeu, maintenant)
+        return
+
+    if booster:
+        premiers = premiers_tirages(joueur_id)
+        composant_booster.cartes_a_retourner(
+            st.session_state.get("booster_id", ""), [carte_html(c, premier=c.id in premiers) for c in booster]
+        )
+        if joueur_id is None and cartes_du_jeu and st.button("Nouveau booster (démo)", type="tertiary"):
+            st.session_state.pop("booster", None)
+            st.rerun()
+    elif joueur_id and cartes_du_jeu:
+        secondes = (prochain_booster_quotidien(maintenant, REGLAGES) - maintenant).total_seconds()
+        if composant_booster.paquet_vide(max(0, round(secondes))):
+            st.rerun()
+
+    # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU).
+    if joueur_id and cartes_du_jeu and mode_apercu() and st.button("🛠️ Debug : ouvrir un autre booster"):
+        garder_booster(ouvrir_booster_quotidien(
+            depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
+        ))
+        st.rerun()
 
 
 def onglet_collection() -> None:

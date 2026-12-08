@@ -1,7 +1,7 @@
 """Actions de jeu qui touchent aux données d'un joueur."""
 
 import random
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from musytaste.booster import tirer_booster
@@ -33,6 +33,12 @@ def catalogue_du_jeu(depot, reglages: dict) -> list[Carte]:
 def jour_de_jeu(moment: datetime, reglages: dict) -> date:
     """Le jour change à minuit dans le fuseau horaire du jeu, pas à minuit UTC."""
     return moment.astimezone(ZoneInfo(reglages["temps"]["fuseau_horaire"])).date()
+
+
+def prochain_booster_quotidien(maintenant: datetime, reglages: dict) -> datetime:
+    """Moment où le booster quotidien suivant devient disponible : le prochain minuit du fuseau du jeu."""
+    lendemain = jour_de_jeu(maintenant, reglages) + timedelta(days=1)
+    return datetime.combine(lendemain, time(0), ZoneInfo(reglages["temps"]["fuseau_horaire"]))
 
 
 def booster_quotidien_disponible(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> bool:

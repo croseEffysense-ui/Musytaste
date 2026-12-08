@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 
@@ -10,6 +11,7 @@ from musytaste.sessions import NOM_COOKIE
 
 SPOTIFY = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
 BOUTON_SIMULER = "🛠️ Simuler des écoutes fictives"
+BOUTON_OUVRIR = "Ouvrir sans glisser"  # même effet que glisser sur le paquet, que AppTest ne sait pas simuler
 
 
 @pytest.fixture(autouse=True)
@@ -38,6 +40,17 @@ def cartes_affichees(bloc) -> list[str]:
     ]
 
 
+def booster(app: AppTest) -> dict:
+    """Ce que l'écran Booster passe au composant du paquet : état, et cartes une fois ouvert."""
+    return json.loads(app.get("bidi_component")[0].proto.json)
+
+
+def ouvrir(app: AppTest) -> AppTest:
+    next(b for b in app.button if b.label == BOUTON_OUVRIR).click().run()
+    assert not app.exception
+    return app
+
+
 def aller(app: AppTest, ecran: str) -> AppTest:
     """Appuie sur un bouton de la navigation (booster, collection, compte)."""
     app.segmented_control(key="ecran").set_value(ecran).run()
@@ -54,7 +67,8 @@ def test_catalogue_vide_sans_plantage():
     app = AppTest.from_file("../app.py").run()
     assert not app.exception
     assert any("catalogue est vide" in i.value for i in app.info)
-    assert not any(b.label == "Ouvrir un booster" for b in app.button)
+    assert not any(b.label == BOUTON_OUVRIR for b in app.button)
+    assert not app.get("bidi_component")  # pas de paquet sans catalogue
     aller(app, "collection")
     assert any("catalogue est vide" in i.value for i in app.info)
     assert cartes_affichees(app) == []
@@ -69,20 +83,32 @@ def test_simulation_construit_le_catalogue():
     app = remplir_catalogue()
     assert "joueur_id" in app.session_state  # un joueur fictif est créé et connecté
     assert any("écoutes fictives simulées" in s.value for s in app.success)
-    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
-    assert not app.exception
+    assert booster(app)["titre"] == "Booster du jour"
+    ouvrir(app)
     assert len(app.session_state["booster"]) == 6
-    assert any("1er tirage du jeu" in c for c in cartes_affichees(app))
+    assert any("1er tirage du jeu" in c for c in booster(app)["cartes"])
     assert cartes_affichees(aller(app, "collection"))
 
 
 def test_l_app_affiche_six_cartes_apres_ouverture():
     remplir_catalogue()
     app = AppTest.from_file("../app.py").run()
-    assert not app.exception
-    next(b for b in app.button if b.label == "Ouvrir un booster").click().run()
-    assert not app.exception
-    assert len(cartes_affichees(app)) == 6
+    assert booster(app) == {"etat": "ferme", "titre": "Booster démo", "nombre": 6}
+    ouvrir(app)
+    contenu = booster(app)
+    assert contenu["etat"] == "ouvert"
+    assert len(contenu["cartes"]) == 6
+    assert all('class="mt-carte' in c for c in contenu["cartes"])
+
+
+def test_demo_nouveau_booster():
+    remplir_catalogue()
+    app = ouvrir(AppTest.from_file("../app.py").run())
+    premier = app.session_state["booster_id"]
+    next(b for b in app.button if b.label == "Nouveau booster (démo)").click().run()
+    assert booster(app)["etat"] == "ferme"
+    ouvrir(app)
+    assert app.session_state["booster_id"] != premier  # nouvelles cartes, à nouveau face cachée
 
 
 def test_joueur_connecte_un_seul_booster_par_jour():
@@ -90,34 +116,43 @@ def test_joueur_connecte_un_seul_booster_par_jour():
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
-    assert any(b.label == "Ouvrir mon booster du jour" for b in app.button)
-    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
-    assert not app.exception
-    assert not any(b.label == "Ouvrir mon booster du jour" for b in app.button)
+    assert booster(app)["etat"] == "ferme"
+    ouvrir(app)
+    assert booster(app)["etat"] == "ouvert"
+    assert not any(b.label == BOUTON_OUVRIR for b in app.button)
     aller(app, "collection")
     assert any("cartes différentes" in m.value and "**0**" not in m.value for m in app.markdown)
 
-    # Nouvelle visite le même jour : plus de bouton, message « déjà ouvert ».
+    # Nouvelle visite le même jour : paquet vide et compte à rebours jusqu'à minuit (heure de Paris).
     retour = AppTest.from_file("../app.py")
     retour.session_state["joueur_id"] = app.session_state["joueur_id"]
     retour.run()
-    assert any("déjà ouvert" in i.value for i in retour.info)
+    contenu = booster(retour)
+    assert contenu["etat"] == "vide"
+    assert 0 < contenu["secondes"] <= 24 * 3600
+    assert not any(b.label == BOUTON_OUVRIR for b in retour.button)
 
 
 def test_onglet_spotify_sans_configuration():
     app = aller(AppTest.from_file("../app.py").run(), "compte")
-    assert any("pas configuré" in info.value for info in app.info)
+    assert any("pas encore disponible" in info.value for info in app.info)
 
 
 def test_onglet_spotify_configure_propose_la_connexion():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
     aller(app.run(), "compte")
-    assert any("Reliez votre compte" in m.value for m in app.markdown)
+    assert any("reliez votre compte Spotify" in m.value for m in app.markdown)
+    liens = {b.proto.label: b.proto.url for b in app.get("link_button")}
+    assert liens["Créer un compte Spotify"] == "https://www.spotify.com/signup"
+    assert liens["Retrouver mon e-mail Spotify"].startswith("https://www.spotify.com/account")
+    assert liens["Relier mon compte Spotify"].startswith("https://accounts.spotify.com/")
+    assert not app.code  # l'adresse de retour technique est réservée à l'aperçu
 
 
 def test_adresse_de_retour_affichee_sans_espaces():
     app = AppTest.from_file("../app.py")
+    app.secrets["MODE_APERCU"] = "true"  # adresse technique affichée seulement dans l'aperçu
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": " http://127.0.0.1:8501 \n"}
     aller(app.run(), "compte")
     assert [c.value for c in app.code] == ["http://127.0.0.1:8501"]
@@ -214,7 +249,7 @@ def test_filtre_cartes_possedees():
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
-    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
+    ouvrir(app)
     aller(app, "collection")
     app.selectbox[0].select("Possédées").run()
     affichees = cartes_affichees(app.tabs[-1])
@@ -234,7 +269,7 @@ def ouvrir_booster_du_jour(mode_apercu: bool) -> AppTest:
     if mode_apercu:
         app.secrets["MODE_APERCU"] = "true"
     app.run()
-    next(b for b in app.button if b.label == "Ouvrir mon booster du jour").click().run()
+    ouvrir(app)
     return app
 
 

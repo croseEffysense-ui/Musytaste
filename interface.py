@@ -11,7 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, Entite
-from musytaste.collection import CarteInconnue, progression_maitrise
+from musytaste.collection import MASQUE, CarteInconnue, progression_maitrise
 from musytaste.maitrise import Maitrise, seuils
 from musytaste.progression import etat_niveau, seuils_des_niveaux
 from musytaste.vinyles import MouvementVinyles
@@ -135,8 +135,17 @@ STYLE = """<style>
 .mt-vinyles-ligne { display: flex; gap: 4px; font-size: 0.68rem; text-align: left; }
 .mt-vinyles-ligne span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-vinyles-ligne b { flex-shrink: 0; font-variant-numeric: tabular-nums; }
-/* Composants invisibles qui lisent et écrivent le cookie de session : aucune place à l'écran. */
-.st-key-cookie_lecture, .st-key-cookie_ecriture { display: none; }
+/* Composants invisibles qui lisent et écrivent les cookies : aucune place à l'écran. */
+[class*="st-key-cookie_lecture"], [class*="st-key-cookie_ecriture"] { display: none; }
+/* Carte annotée de la fenêtre explicative : numéros posés sur chaque élément, légende en dessous. */
+.mt-annotee .mt-carte { position: relative; padding-top: 22px; }
+.mt-num { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em;
+  border-radius: 50%; background: #d4a017; color: #1d1d1f; font-size: 0.65rem; font-weight: 800;
+  line-height: 1; margin: 0 3px; vertical-align: middle; flex-shrink: 0; }
+.mt-annotee .mt-num-coin { position: absolute; top: 3px; left: 3px; margin: 0; }
+.mt-annotee .mt-badge-palier { position: absolute; top: 3px; right: 4px; font-size: 0.7rem; font-weight: 600; }
+.mt-legende-annotee { list-style: none; padding: 0; margin: 0.5rem 0 0; font-size: 0.85rem; }
+.mt-legende-annotee li { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
 /* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
    `.st-key-onglet` est la classe que Streamlit donne au widget de clé « onglet ». */
 @media (max-width: 359px) {
@@ -309,6 +318,56 @@ def carte_inconnue_html(inconnue: CarteInconnue) -> str:
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{jauge}'
         '<div class="mt-badge mt-cadenas">🔒</div></div>'
     )
+
+
+def _num(n: int, classe: str = "") -> str:
+    return f'<span class="mt-num {classe}">{n}</span>'
+
+
+def carte_annotee_html(carte: Carte, maitrise: Maitrise, progression: float, reglages: dict) -> str:
+    """Fenêtre explicative du parcours d'arrivée : une carte fictive entièrement remplie, chaque élément
+    marqué d'un numéro, et la légende de chaque numéro. Les chiffres (paliers, plafond) viennent des réglages."""
+    couleur = COULEURS[carte.rarete]
+    emoji, nom_palier = PALIERS[maitrise.palier].split(" ", 1)
+    liens_cartes = dict(liens(carte))
+    carte_html_annotee = (
+        f'<div class="mt-grille mt-seule mt-annotee"><div class="mt-carte" '
+        f'style="border-color:{couleur};background:{couleur}1a">{_num(2, "mt-num-coin")}'
+        f'<div class="mt-badge-palier">{emoji} {nom_palier}{_num(7)}</div>'
+        f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>{_num(1)}'
+        f'<div class="mt-nom">{html.escape(carte.nom)}{_num(4)}</div>'
+        f'<div class="mt-lien">{icone_svg("album", "")}{html.escape(liens_cartes.get("album", ""))}{_num(5)}</div>'
+        f'<div class="mt-lien">{icone_svg("artiste", "")}{html.escape(liens_cartes.get("artiste", ""))}{_num(6)}</div>'
+        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}{_num(3)}</div>'
+        f'{jauge_html(progression, couleur)}<div style="margin-top:2px">{_num(8)}</div></div></div>'
+    )
+    conf = reglages["maitrise"]
+    paliers = " → ".join(PALIERS[p] for p in conf["paliers"])
+    legendes = [
+        "**Type** de la carte, par son icône : artiste, album ou morceau.",
+        "**Contour et couleur** : la rareté, de la plus courante à la plus rare : "
+        + ", ".join(LIBELLES[r] for r in reglages["raretes"]["ordre"]) + ".",
+        "**Nom de la rareté**, écrit en bas de la carte.",
+        "**Nom** de la carte.",
+        "**Album lié** (pour un morceau).",
+        "**Artiste lié**, l'artiste principal.",
+        f"**Palier de maîtrise** : il monte quand vous écoutez sa musique, {paliers}.",
+        "**Jauge de maîtrise** : le chemin parcouru vers le palier suivant, sans chiffre.",
+    ]
+    lignes = "".join(f"<li>{_num(i)}<span>{_gras(t)}</span></li>" for i, t in enumerate(legendes, start=1))
+    plafond = PALIERS[conf["pre_maitrise_plafond"]]
+    fin = (
+        f"<p>Une carte que vous n'avez pas encore est masquée : son nom, son album et son artiste sont "
+        f"remplacés par « {MASQUE} ». Obtenez-la dans un booster pour la découvrir. Vos écoutes lui donnent "
+        f"déjà des points, gardés jusqu'à {html.escape(plafond)}.</p>"
+    )
+    return f'{carte_html_annotee}<ol class="mt-legende-annotee">{lignes}</ol>{fin}'
+
+
+def _gras(texte: str) -> str:
+    """« **mot** » → <b>mot</b>, le reste échappé (la légende est du HTML, pas du Markdown)."""
+    morceaux = html.escape(texte).split("**")
+    return "".join(f"<b>{m}</b>" if i % 2 else m for i, m in enumerate(morceaux))
 
 
 def legende_raretes(ordre: list[str]) -> str:

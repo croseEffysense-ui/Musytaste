@@ -122,11 +122,13 @@ def test_migration_niveaux_sans_perte_de_donnees():
 
 def test_niveaux_et_pseudo_dans_le_schema_et_la_migration():
     sources = "', '".join(SOURCES)
-    for texte in (SCHEMA, MIGRATION_NIVEAUX):
+    # La source « tutoriel » est arrivée ensuite (migration du parcours d'arrivée, tests/test_parcours.py).
+    sources_d_alors = "', '".join(s for s in SOURCES if s != "tutoriel")
+    for texte, attendues in ((SCHEMA, sources), (MIGRATION_NIVEAUX, sources_d_alors)):
         assert "create table if not exists gains_xp (" in texte
         assert "alter table gains_xp enable row level security" in texte
         assert "unique (joueur_id, cle)" in texte  # la même XP n'est jamais donnée deux fois
-        assert f"check (source in ('{sources}'))" in texte
+        assert f"check (source in ('{attendues}'))" in texte
         assert "add column if not exists xp bigint not null default 0 check (xp >= 0)" in texte
         assert "pseudo_cle text generated always as (lower(pseudo)) stored" in texte
         assert "create unique index if not exists joueurs_pseudo_unique on joueurs (pseudo_cle)" in texte

@@ -139,8 +139,10 @@
     "coefficient": 6,
     "exposant": 2.6,
     "niveau_max": 50,
+    "niveau_booster_quotidien": 2,
     "xp": {
       "booster_quotidien": 50,
+      "tutoriel": 10,
       "booster_ecoute": 20,
       "booster_ecoute_max_par_jour": 4,
       "nouvelle_carte": { "commune": 5, "peu_commune": 10, "rare": 25, "epique": 60, "legendaire": 150 },
@@ -153,8 +155,8 @@
       "serie_bonus_pct_max": 50
     },
     "paliers": [
-      { "niveau": 1, "debloque": ["booster_quotidien", "collection", "maitrise", "amis"] },
-      { "niveau": 2, "debloque": ["booster_ecoute"] },
+      { "niveau": 1, "debloque": ["collection", "maitrise", "amis"] },
+      { "niveau": 2, "debloque": ["booster_quotidien", "booster_ecoute"] },
       { "niveau": 3, "debloque": ["sets_decouverte", "liste_souhaits"] },
       { "niveau": 5, "debloque": ["echanges"] },
       { "niveau": 6, "debloque": ["mission_1_par_jour"] },
@@ -193,6 +195,17 @@
         }
       }
     }
+  },
+
+  "parcours": {
+    "explication": "Parcours d'arrivée (section 6.5) : jeu de démo fictif du visiteur, cartes d'exemple de « À obtenir » quand il est vide, carte annotée de la fenêtre explicative. L'XP de tutoriel et le niveau du booster quotidien sont dans progression.",
+    "demo": {
+      "graine": 2026,
+      "artistes": 10,
+      "cartes_par_rarete": { "commune": 20, "peu_commune": 12, "rare": 8, "epique": 4, "legendaire": 2 }
+    },
+    "exemples_progression_pct": [70, 40, 20],
+    "carte_exemple": { "categorie": "morceau", "rarete": "rare", "palier": "argent", "part_vers_suivant_pct": 60 }
   },
 
   "joueurs": {

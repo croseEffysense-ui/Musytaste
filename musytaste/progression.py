@@ -11,7 +11,8 @@ XP d'un booster : celle du booster du jour est donnée à l'ouverture ; celle de
 carte, paliers atteints dès l'obtention) est mise de côté à l'ouverture (`XPReservee`) et donnée quand
 le joueur retourne la carte, ou plus tard s'il ne la retourne pas (voir `jeu.crediter_xp_en_attente`).
 
-Sources branchées : booster quotidien, nouvelle carte, palier de maîtrise (et outil d'aperçu).
+Sources branchées : booster quotidien, nouvelle carte, palier de maîtrise, tutoriel du parcours
+d'arrivée (et outil d'aperçu).
 Pas encore branchées, faute de fonctionnalité : booster d'écoute, missions, échanges, sets,
 bonus de série de jours.
 """
@@ -22,7 +23,8 @@ from datetime import date
 
 from musytaste.maitrise import Maitrise
 
-SOURCES = ("booster_quotidien", "nouvelle_carte", "palier_maitrise", "apercu")
+SOURCES = ("booster_quotidien", "nouvelle_carte", "palier_maitrise", "tutoriel", "apercu")
+CLE_TUTORIEL = "tutoriel:carte_expliquee"  # une seule fois par joueur, même s'il rouvre la fenêtre
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,11 @@ def xp_pour_fixer_niveau(niveau: int, xp_actuelle: int, reglages: dict) -> int:
 def gain_booster_quotidien(jour: date, reglages: dict) -> GainXP:
     """Une fois par jour de jeu : un booster supplémentaire (outil de test) ne rapporte rien de plus."""
     return GainXP("booster_quotidien", f"booster_quotidien:{jour.isoformat()}", reglages["progression"]["xp"]["booster_quotidien"])
+
+
+def gain_tutoriel(reglages: dict) -> GainXP:
+    """Parcours d'arrivée : XP donnée à la fermeture de la fenêtre explicative, une seule fois par joueur."""
+    return GainXP("tutoriel", CLE_TUTORIEL, reglages["progression"]["xp"]["tutoriel"])
 
 
 def gains_nouvelles_cartes(raretes: dict[str, str], reglages: dict) -> list[GainXP]:

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import maitrise, progression, vinyles
+from musytaste import demandes, maitrise, parcours, progression, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
@@ -17,6 +17,10 @@ from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
 
 class BoosterDejaOuvert(Exception):
     pass
+
+
+class CompteNonValide(Exception):
+    """Connexion Spotify d'un nouveau joueur sans demande de compte validée : aucun joueur n'est créé."""
 
 
 class CatalogueVide(Exception):
@@ -295,3 +299,59 @@ def donner_pseudo_par_defaut(depot, joueur_id: str, nom: str | None, reglages: d
     pseudo = suggerer_pseudo(depot, joueur_id, nom, reglages)
     depot.definir_pseudo(joueur_id, pseudo)
     return pseudo
+
+
+# --- Parcours d'arrivée (section 6.5 du document de conception) ---
+
+
+def avancer_parcours(depot, joueur_id: str, evenement: str) -> str:
+    """Applique l'événement à l'étape du joueur et l'enregistre si elle change. Rend la nouvelle étape.
+
+    Rejouer l'événement ne change rien : si l'enregistrement de l'étape échoue après un gain (coupure),
+    le joueur refait simplement le geste (fenêtre rouverte, booster suivant) sans rien gagner deux fois."""
+    etape = depot.etape_parcours(joueur_id)
+    suivante = parcours.avancer(etape, evenement)
+    if suivante != etape:
+        depot.fixer_etape_parcours(joueur_id, suivante)
+    return suivante
+
+
+def terminer_tutoriel(depot, joueur_id: str, reglages: dict, maintenant: datetime) -> tuple[int, int]:
+    """Fenêtre explicative fermée : XP de tutoriel (une seule fois, clé unique) et étape suivante.
+    Rend (XP avant, XP après) : égales si l'XP avait déjà été donnée."""
+    avant = depot.xp_joueur(joueur_id)
+    apres = depot.gagner_xp(joueur_id, [progression.gain_tutoriel(reglages)], maintenant)
+    avancer_parcours(depot, joueur_id, parcours.FENETRE_FERMEE)
+    return avant, apres
+
+
+def joueur_depuis_spotify(depot, spotify_id: str, nom: str | None, demande) -> str:
+    """Joueur lié à ce compte Spotify. Un joueur déjà inscrit est retrouvé ; un nouveau joueur n'est créé
+    qu'avec une demande validée (`demande` : celle du visiteur, ou None), qui lui est alors rattachée
+    et dont l'adresse est effacée. Sinon, lève CompteNonValide : rien n'est créé."""
+    if depot.joueur_existant(spotify_id) is None:
+        if not demandes.peut_creer_un_compte(demande):
+            raise CompteNonValide(message_compte_non_valide(demande))
+        joueur_id = depot.joueur_par_spotify(spotify_id, nom)
+        depot.lier_demande(demande.id, joueur_id)
+        return joueur_id
+    return depot.joueur_par_spotify(spotify_id, nom)  # met aussi le nom à jour
+
+
+def message_compte_non_valide(demande) -> str:
+    if demande is None:
+        return "Aucune demande de compte sur cet appareil : touchez « Créer un compte » pour en faire une."
+    if demande.statut == parcours.EN_ATTENTE:
+        return "Votre demande de compte est encore en attente : l'administrateur doit d'abord la valider."
+    if demande.statut == parcours.REFUSEE:
+        return "Votre demande de compte a été refusée."
+    return "Cette demande a déjà servi à créer un compte."
+
+
+def placer_dans_le_parcours(depot, joueur_id: str, etape: str, reglages: dict, maintenant: datetime) -> None:
+    """Outil d'aperçu : place le joueur à cette étape (ou le remet au début, étape « compte validé »).
+    À partir de l'étape 3, l'XP de tutoriel est donnée si elle ne l'a pas été, sinon le booster resterait
+    verrouillé ; remis au début, le joueur ne la reçoit pas une seconde fois."""
+    if parcours.rang(etape) >= parcours.rang(parcours.CARTE_EXPLIQUEE):
+        depot.gagner_xp(joueur_id, [progression.gain_tutoriel(reglages)], maintenant)
+    depot.fixer_etape_parcours(joueur_id, etape)

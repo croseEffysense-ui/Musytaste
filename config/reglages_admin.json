@@ -5,7 +5,7 @@
     "version", "source", "**.explication", "**.simulation", "**.simulation.**",
     "temps", "temps.**", "categories", "categories.**",
     "raretes.ordre", "maitrise.paliers", "progression.paliers", "progression.formule_xp_totale",
-    "tirage.regle", "tirage.ordre_repli", "anti_triche.confiance.*.sources"
+    "tirage.regle", "tirage.ordre_repli", "anti_triche.confiance.*.sources", "parcours.demo.graine"
   ],
 
   "sections": [
@@ -22,6 +22,8 @@
       "motifs": ["tirage.usure.**", "tirage.pitie.**"] },
     { "titre": "Maîtrise", "aide": "Points gagnés par l'écoute et points nécessaires pour chaque palier.",
       "motifs": ["maitrise.**", "doublons.bonus_maitrise_pct_seuil_suivant", "doublons.bonus_hors_plafond_quotidien"] },
+    { "titre": "Parcours d'arrivée", "aide": "Déblocage du booster quotidien, XP de la fenêtre explicative, jeu de démo et cartes d'exemple. L'XP de tutoriel doit faire atteindre le niveau du booster quotidien.",
+      "motifs": ["progression.niveau_booster_quotidien", "progression.xp.tutoriel", "parcours.**"] },
     { "titre": "XP et niveaux", "aide": "Gains d'XP (boosters, cartes, paliers, missions) et courbe des niveaux.",
       "motifs": ["progression.**"] },
     { "titre": "Vinyles et doublons", "aide": "Valeur des doublons, coût de fabrication et bonus des boosters.",
@@ -107,6 +109,18 @@
       "aide": "XP totale du niveau N = coefficient × (N − 1) ^ exposant." },
     { "motif": "progression.exposant", "libelle": "Courbe : exposant", "decimal": true, "min": 0.1 },
     { "motif": "progression.niveau_max", "libelle": "Niveau maximum", "min": 1, "max": 1000 },
+    { "motif": "progression.niveau_booster_quotidien", "libelle": "Niveau qui débloque le booster quotidien", "min": 1,
+      "aide": "Atteint grâce à l'XP de tutoriel, à la fin de la fenêtre explicative." },
+    { "motif": "progression.xp.tutoriel", "libelle": "XP de tutoriel (fenêtre explicative)", "min": 1,
+      "aide": "Donnée une seule fois ; doit suffire pour atteindre le niveau du booster quotidien." },
+    { "motif": "parcours.demo", "libelle": "Booster de démo" },
+    { "motif": "parcours.demo.artistes", "libelle": "Artistes fictifs du jeu de démo", "min": 1 },
+    { "motif": "parcours.demo.cartes_par_rarete", "libelle": "Cartes du jeu de démo par rareté" },
+    { "motif": "parcours.demo.cartes_par_rarete.*", "min": 0 },
+    { "motif": "parcours.exemples_progression_pct", "libelle": "Cartes d'exemple de « À obtenir » : jauge (%)",
+      "aide": "Une carte d'exemple par valeur, montrée tant que « À obtenir » est vide.", "min": 1, "max": 100 },
+    { "motif": "parcours.carte_exemple", "libelle": "Carte annotée" },
+    { "motif": "parcours.carte_exemple.part_vers_suivant_pct", "libelle": "Jauge de la carte annotée (%)", "min": 0, "max": 100 },
     { "motif": "progression.saison_semaines", "libelle": "Durée d'une saison (semaines)", "min": 1 },
     { "motif": "progression.xp", "libelle": "Gains d'XP" },
     { "motif": "progression.xp.booster_quotidien", "libelle": "Booster quotidien" },

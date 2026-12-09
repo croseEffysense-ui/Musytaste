@@ -46,18 +46,18 @@ Limites à connaître :
 ## 5. Spotify (prototype, 5 personnes maximum)
 - [ ] Sur https://developer.spotify.com/dashboard (compte Premium) : Create app, cocher **Web API**.
 - [ ] Redirect URIs : l'adresse de l'app Streamlit principale (`https://….streamlit.app`) et, pour le PC, `http://127.0.0.1:8501` (Spotify refuse le mot `localhost`).
-- [ ] User Management : ajouter les testeurs (5 maximum, propriétaire compris).
+- [ ] User Management : ajouter les testeurs (5 maximum, propriétaire compris). Un nouveau joueur fait sa demande depuis l'app (« Créer un compte ») ; l'administrateur ajoute son adresse ici, puis la valide dans l'écran « Réglages du jeu » → « Demandes de compte ».
 - [ ] Copier le **Client ID** (pas besoin du Client Secret : connexion PKCE) dans `.streamlit/secrets.toml` et dans les secrets de l'app Streamlit :
   ```toml
   [spotify]
   client_id = "…"
   redirect_uri = "http://127.0.0.1:8501"   # sur Streamlit Cloud : l'adresse https de l'app
   ```
-- [ ] Tester : écran « Compte » → « Relier mon compte Spotify ». Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
+- [ ] Tester : « Créer un compte » (ou « Déjà un compte ? Se connecter avec Spotify » pour un joueur existant). Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
 - En local, ouvrir l'app par `http://127.0.0.1:8501` (et non `localhost`), sinon l'adresse de retour ne correspond pas.
 
 Limites actuelles :
-- La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur), qui reste connecté 30 jours grâce à un cookie.
+- La connexion Spotify retrouve le compte joueur (un compte Spotify = un joueur), qui reste connecté 30 jours grâce à un cookie. Elle ne crée un compte que pour un visiteur dont la demande a été validée (parcours d'arrivée, section 6.5 du document de conception).
 - L'accès Spotify (jeton de renouvellement) est gardé dans Supabase : les écoutes sont importées à chaque visite, au plus toutes les 15 min. Seules les 50 dernières écoutes sont visibles à chaque import.
 - Le délai de 30 jours après avoir délié un compte est codé mais pas branché (pas encore de bouton « délier »).
 
@@ -77,6 +77,7 @@ Limites actuelles :
 - Base déjà créée avant la remise en ordre de décembre 2026, en deux temps :
   1. **avant** de déployer le code : appliquer une fois `supabase/migrations/20261213090000_base_de_donnees.sql` (n'efface aucune donnée de jeu ; ouverture d'un booster en une seule transaction avec tirages, premier tirage et XP ; index des clés étrangères ; contrôle du format des identifiants de carte ; supprime l'ancienne fonction `ajouter_carte` à 3 paramètres et un index en double). Elle garde l'ancienne `ouvrir_booster` pour l'app encore en ligne ;
   2. **après** le déploiement : appliquer une fois `supabase/migrations/20261213100000_nettoyage_apres_deploiement.sql` (supprime l'ancienne `ouvrir_booster` à 8 paramètres).
+- Base déjà créée avant le parcours d'arrivée : appliquer une fois `supabase/migrations/20261215090000_parcours_arrivee.sql` (n'efface rien ; ajoute l'étape du parcours des joueurs, en plaçant les joueurs existants à l'étape finale, la table `demandes_compte`, la fonction `traiter_demande_compte` et la source d'XP `tutoriel`). À faire avant de déployer le code qui l'utilise : sans elle, aucune demande de compte ne peut être envoyée ni validée.
 - Vérifications en lecture seule (tailles, index, cohérence XP et Vinyles, droits) : `supabase/diagnostic.sql`. Le SQL Editor n'affiche que le résultat de la **dernière** requête : sélectionner une requête à la fois avant **Run**.
 - [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
   - la **Project URL** (`https://xxxx.supabase.co`) ;

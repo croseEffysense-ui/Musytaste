@@ -93,7 +93,7 @@ def test_renouvellement_refuse_demande_de_relier_le_compte():
 
 
 def test_compte_hors_liste_des_testeurs():
-    with pytest.raises(spotify.ErreurSpotify, match="User Management"):
+    with pytest.raises(spotify.ErreurSpotify, match="pas encore autorisé"):
         spotify.profil("t", http=FauxHttp(FausseReponse(403)))
 
 

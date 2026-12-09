@@ -98,7 +98,7 @@ La façon de gagner des points ne change pas selon la rareté.
   - **Cartes liées** : dans la fiche d'une carte, les cartes liées que le joueur n'a pas sont masquées de la même façon (avec ou sans points) et placées après les siennes.
   - **Aucune fuite** : le masquage est fait avant l'affichage ; ni le vrai nom ni l'identifiant de la source d'écoute n'est envoyé au navigateur (texte, info-bulle, attribut ou lien).
   - **Aides** : section repliable fermée, tout en bas : légende des raretés (pastille de couleur et nom), « Touchez une carte pour voir… », et les paliers de maîtrise (Bronze à Holo) avec, pour chaque type de carte, les points à atteindre pour une carte Commune, le multiplicateur de chaque rareté, l'XP gagnée à chaque palier et la façon de gagner des points. Tous les chiffres sont lus dans les réglages.
-  - **Invité** : sans compte, l'écran n'a que la section Boosters (booster démo) et un bouton « S'enregistrer », qui ouvre l'écran Compte. Pas de collection ni de catalogue.
+  - **Visiteur sans compte** : un écran à part, sans bandeau ni navigation, avec le booster de démo (cartes fictives) et « Créer un compte ». Les sections de la Collection apparaissent ensuite une à une (parcours d'arrivée, section 6.5).
   - **Administrateur** : une section repliable « Toutes les cartes (administrateur) », fermée, montre tout le catalogue avec les noms, selon les filtres actifs. Invisible pour les autres joueurs.
 - **Calcul** : la maîtrise est recalculée à partir de l'historique d'écoute du joueur (section 2.6) et de la date d'obtention de chaque carte ; elle n'est pas stockée. Points par écoute : `maitrise.points` ; part du morceau à dépasser : `maitrise.morceau_part_ecoutee_min_pct`.
 - **Pas encore appliqués** : plafond de maîtrise par carte et par jour, et limite de 3 écoutes d'un même morceau par heure (section 8)  ; bonus de maîtrise des doublons (section 4.2).
@@ -266,6 +266,7 @@ Saisons de 10 semaines : classement entre amis (cartes nouvelles, maîtrise gagn
 | Échange (3 premiers du jour) | 30 | En attente des échanges |
 | Set complété | 100 à 1 000 selon la taille | En attente des sets |
 | Série de jours consécutifs | +10 % par jour, plafonné à +50 % | Reporté : reste à préciser sur quelle XP le bonus s'applique (section 11) |
+| Fermer la fenêtre « Comment lire une carte » (parcours d'arrivée) | 10 (`progression.xp.tutoriel`) | Branché : une seule fois par joueur (clé `tutoriel:carte_expliquee`) ; fait passer au niveau qui débloque le booster quotidien |
 
 Joueur régulier : ~380 XP par jour. Joueur léger : ~180 XP par jour.
 
@@ -310,15 +311,15 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
   - Ligne 2 : barre vers le niveau suivant (XP du niveau / XP requise, « MAX » au niveau maximum). Le curseur est une note de musique posée sur une onde.
   - À chaque gain d'XP, quelle qu'en soit la source, « +N XP » apparaît au-dessus de la note et la barre avance. Pendant un gain et quelques secondes après, l'onde serpente et vibre et la note la suit ; ensuite l'onde s'aplatit et s'arrête. Rien ne bouge si le téléphone demande de réduire les animations.
   - Montée de niveau : la barre se remplit, repart de zéro et le niveau change.
-- **Navigation** : un seul onglet, Collection (le booster est en haut de cet écran). L'écran Compte (paramètres) n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau (« Invité » pour un visiteur).
-- **Paliers de la section 6.3** : pas encore appliqués. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
+- **Navigation** : un seul onglet, Collection (le booster est en haut de cet écran). L'écran Compte (paramètres) n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau. Un visiteur sans compte n'a ni bandeau ni navigation (section 6.5).
+- **Paliers de la section 6.3** : seul le booster quotidien est appliqué (section 6.5) ; les autres pas encore. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
 
 ### 6.3 Paliers
 
 | Niveau | Débloque | Pourquoi à ce moment |
 | --- | --- | --- |
-| 1 | Booster quotidien, collection, maîtrise, ajout d'amis | Cœur du jeu et invitation dès la première session |
-| 2 | Booster d'écoute | Premier déblocage le jour même |
+| 1 | Collection, maîtrise, ajout d'amis | Cœur du jeu et invitation dès la première session |
+| 2 | Booster quotidien, booster d'écoute | Atteint dès la première minute grâce à l'XP du parcours d'arrivée (section 6.5) : le joueur découvre une carte avant d'en tirer |
 | 3 | Sets découverte, liste de souhaits | Assez de cartes pour savoir ce qui manque |
 | 5 | Échanges entre amis | Premiers doublons en stock vers le 2e jour |
 | 6 | 1 mission d'écoute par jour | Missions utiles avec une petite collection |
@@ -333,6 +334,27 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 | 35 | Fabrication d'épiques | Objectif de long terme |
 | 40 | Réserve « Moments historiques » renforcée | Récompense les vétérans |
 | 50 | Prestige : finition Holo prisme et titre | Récompense ultime, sans avantage de jeu |
+
+### 6.5 Parcours d'arrivée
+
+L'interface se dévoile étape par étape. L'étape atteinte est gardée en base (`joueurs.etape_parcours`) et ne recule jamais ; la machine à états est dans `musytaste/parcours.py` (fonction pure, testée) et l'app ne fait que lire « ce qui est visible ».
+
+| Étape | Ce qui la fait atteindre | Ce qui est visible |
+| --- | --- | --- |
+| 0. Visiteur | Première visite, ou demande refusée | Booster de démo (à l'infini, mêmes animations, cartes fictives, rien n'est écrit en base : ni XP, ni Vinyles, ni compteur de tirages), « Créer un compte » |
+| 1. Demande en attente | Adresse e-mail Spotify envoyée | Booster de démo, message « demande envoyée le … » ; une fois validée, « Relier mon compte Spotify » |
+| 2. Compte validé | Première connexion Spotify avec une demande validée | Écran Compte (message de bienvenue), bandeau, onglet Collection avec « À obtenir » seule, ouverte |
+| 3. Carte expliquée | Fenêtre « Comment lire une carte » fermée | + Aides ; + Boosters dès le niveau `progression.niveau_booster_quotidien` (2), atteint grâce à l'XP de tutoriel |
+| 4. Terminé | Premier booster quotidien ouvert | + Ma collection (cartes possédées, filtres, « À découvrir ») : interface complète |
+
+- **Demande de compte** : Spotify, en mode développement, n'accepte que les comptes ajoutés un par un par l'administrateur (section 7.1). Le visiteur laisse l'adresse e-mail de son compte Spotify (lien vers la page de compte Spotify pour la retrouver). Un cookie (`musytaste_demande`, jeton aléatoire dont seule l'empreinte est en base) permet de le reconnaître à son retour. Une même adresse renvoyée depuis un autre appareil retrouve la demande existante. Pas d'autre limite d'envoi.
+- **Validation** : l'écran de l'administrateur liste les demandes en attente (adresse et date) avec Valider et Refuser, et rappelle d'ajouter d'abord l'adresse dans le tableau de bord Spotify (User Management). Seule la fonction SQL `traiter_demande_compte`, qui vérifie l'administrateur, change le statut.
+- **Création du compte** : une connexion Spotify ne crée un joueur que si la demande du visiteur est validée et pas encore utilisée ; un joueur qui existe déjà est toujours retrouvé. Sinon un message explique pourquoi (en attente, refusée, aucune demande).
+- **Étape 2 sans écoutes** : si « À obtenir » est vide, elle montre des cartes d'exemple masquées (fictives) pour que l'étape reste faisable.
+- **Étape 3** : toucher une carte de « À obtenir » l'affiche en grand, masquée, et ouvre une fenêtre avec une carte fictive complète dont chaque élément est numéroté et expliqué : nom, type, rareté (contour, couleur et icône), album et artiste liés, palier de maîtrise, jauge. La fermer (bouton ou croix) donne l'XP de tutoriel avec le « +N XP » du bandeau, une seule fois, et un message annonce le booster quotidien débloqué.
+- **Réglages** : `progression.niveau_booster_quotidien`, `progression.xp.tutoriel` et le bloc `parcours` (jeu de démo, cartes d'exemple, carte annotée), modifiables dans l'écran de l'administrateur. Règle de cohérence : l'XP de tutoriel suffit pour atteindre le niveau du booster, et la table des paliers le place à ce niveau.
+- **Joueurs existants** : la migration les place à l'étape finale.
+- **Outils de l'aperçu** : créer un joueur fictif au début du parcours, placer le joueur à une étape, ou réinitialiser son parcours (l'XP de tutoriel déjà reçue n'est pas redonnée).
 
 ## 7. Données d'écoute
 
@@ -366,6 +388,7 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 - Une écoute vue par deux sources compte une fois ; des sources contradictoires signalent l'écoute.
 - Exclu : demander les identifiants Spotify, utiliser l'API interne ou extraire le lecteur web, multiplier les identifiants d'app.
 - RGPD : consentement explicite, politique de confidentialité, suppression du compte avec ses données.
+- Adresse e-mail de la demande de compte (section 6.5) : gardée seulement pour la validation, visible seulement par l'administrateur, effacée au refus ou dès que le compte est créé ; la demande est supprimée avec le compte.
 
 ## 8. Garde-fous
 
@@ -408,7 +431,7 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 
 Ordre de développement :
 1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection. *(fait)*
-2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire, ajouter de l'XP, fixer le niveau)*
+2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire, ajouter de l'XP, fixer le niveau, étape du parcours d'arrivée)*
 3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute, pré-maîtrise, XP, niveaux, pseudo, Vinyles des doublons et bonus de booster faits ; bonus de maîtrise des doublons et fabrication à faire)*
 4. Tirage par réserves, faux amis, échanges, liste de souhaits.
 5. Sets, missions, paliers.

@@ -122,13 +122,17 @@ def simuler_cookie(monkeypatch, jeton: str) -> None:
 
 
 def test_catalogue_vide_sans_plantage():
-    app = AppTest.from_file("../app.py").run()
+    # Le visiteur a toujours son booster de démo : ses cartes sont fictives, pas celles du catalogue.
+    visiteur = AppTest.from_file("../app.py").run()
+    assert not visiteur.exception
+    assert booster(visiteur)["titre"] == "Booster démo"
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
     assert not app.exception
     assert any("catalogue est vide" in i.value for i in app.info)
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
     assert not composants(app, "musytaste_booster")  # pas de paquet sans catalogue
-    aller(app, "collection")
-    assert any("catalogue est vide" in i.value for i in app.info)
     assert cartes_affichees(app) == []
 
 
@@ -193,26 +197,35 @@ def test_joueur_connecte_un_seul_booster_par_jour():
 
 
 def test_onglet_spotify_sans_configuration():
-    app = aller(AppTest.from_file("../app.py").run(), "compte")
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    aller(app.run(), "compte")
     assert any("pas encore disponible" in info.value for info in app.info)
+    visiteur = AppTest.from_file("../app.py").run()
+    assert not visiteur.get("link_button")  # sans Spotify configuré, pas de lien de connexion
+
+
+def liens(app: AppTest) -> dict:
+    return {b.proto.label: b.proto.url for b in app.get("link_button")}
 
 
 def test_onglet_spotify_configure_propose_la_connexion():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
-    aller(app.run(), "compte")
-    assert any("reliez votre compte Spotify" in m.value for m in app.markdown)
-    liens = {b.proto.label: b.proto.url for b in app.get("link_button")}
-    assert liens["Créer un compte Spotify"] == "https://www.spotify.com/signup"
-    assert liens["Retrouver mon e-mail Spotify"].startswith("https://www.spotify.com/account")
-    assert liens["Relier mon compte Spotify"].startswith("https://accounts.spotify.com/")
+    app.run()
+    # Un joueur déjà inscrit se connecte depuis l'écran du visiteur.
+    assert liens(app)["Déjà un compte ? Se connecter avec Spotify"].startswith("https://accounts.spotify.com/")
     assert not app.code  # l'adresse de retour technique est réservée à l'aperçu
+    next(b for b in app.button if b.label == "Créer un compte").click().run()
+    assert liens(app)["Retrouver mon e-mail Spotify"] == "https://www.spotify.com/account/profile/"
+    assert liens(app)["Pas encore de compte Spotify ? En créer un"] == "https://www.spotify.com/signup"
 
 
 def test_adresse_de_retour_affichee_sans_espaces():
     app = AppTest.from_file("../app.py")
     app.secrets["MODE_APERCU"] = "true"  # adresse technique affichée seulement dans l'aperçu
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": " http://127.0.0.1:8501 \n"}
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     aller(app.run(), "compte")
     assert [c.value for c in app.code] == ["http://127.0.0.1:8501"]
 
@@ -224,14 +237,15 @@ def test_retour_spotify_avec_demande_inconnue():
     app.query_params["state"] = "inconnu"
     app.run()
     assert not app.exception
-    assert app.session_state["ecran"] == "compte"  # le retour de Spotify ouvre l'écran Compte
-    assert app.segmented_control(key="onglet").value is None
-    assert any("expirée" in e.value for e in app.error)
+    assert "joueur_id" not in app.session_state
+    assert any("expirée" in w.value for w in app.warning)  # sur l'écran du visiteur
 
 
 def test_indicateur_sans_base():
-    app = AppTest.from_file("../app.py").run()
-    assert not app.expander  # l'indicateur est rangé dans l'écran Compte
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    assert not any("non configurée" in e.label for e in app.expander)  # rangé dans l'écran Compte
     aller(app, "compte")
     assert any("non configurée" in e.label for e in app.expander)
 
@@ -241,6 +255,9 @@ def test_indicateur_adresse_invalide():
     app.secrets["supabase"] = {"url": "pas-une-url", "cle_secrete": "x"}
     app.run()
     assert not app.exception
+    assert any("Détails dans l'écran Compte" in e.value for e in app.error)  # visible même du visiteur
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
     assert any("Détails dans l'écran Compte" in e.value for e in app.error)  # bandeau visible partout
     aller(app, "compte")
     assert any(e.label.startswith("🔴") for e in app.expander)
@@ -281,8 +298,11 @@ def test_cookie_lu_par_le_navigateur_reconnecte_le_joueur(monkeypatch):
 
 
 def test_cookie_lu_a_chaque_affichage():
+    # Visiteur : le cookie de session, et celui d'une éventuelle demande de compte.
     app = AppTest.from_file("../app.py").run()
-    assert composants(app, "musytaste_cookie") == [{"mode": "lire", "nom": NOM_COOKIE}]
+    assert composants(app, "musytaste_cookie") == [
+        {"mode": "lire", "nom": NOM_COOKIE}, {"mode": "lire", "nom": "musytaste_demande"},
+    ]
 
 
 def test_cookie_inconnu_ne_connecte_personne(monkeypatch):
@@ -313,17 +333,19 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
 # --- Collection complète ---
 
 
-def test_l_invite_n_a_que_le_booster_et_s_enregistrer():
+def test_l_invite_n_a_que_le_booster_et_creer_un_compte():
     remplir_catalogue()
     app = AppTest.from_file("../app.py").run()
     assert [e.label for e in app.expander] == ["Booster démo"]
     assert booster(app)["etat"] == "ferme"
-    # Ni collection, ni filtres, ni légende : rien du catalogue n'est montré à l'invité.
+    # Ni bandeau, ni navigation, ni collection, ni filtres, ni légende.
+    assert not composants(app, "musytaste_bandeau") and not app.segmented_control
     assert not cartes_affichees(app) and not app.selectbox
     assert not any(h.proto.body.startswith('<div class="mt-legende"') for h in app.get("html"))
-    next(b for b in app.button if b.label == "S'enregistrer").click().run()
-    assert app.session_state["ecran"] == "compte"
-    assert [t.value for t in app.title] == ["Compte"]
+    assert [b.label for b in app.button] == ["Ouvrir sans glisser", "Créer un compte"]
+    next(b for b in app.button if b.label == "Créer un compte").click().run()
+    assert app.session_state["ecran"] == "demande"
+    assert [t.value for t in app.title] == ["Créer un compte"]
 
 
 def test_toutes_les_cartes_reservees_a_l_administrateur():
@@ -511,7 +533,9 @@ def test_bouton_debug_ouvre_un_autre_booster():
 
 
 def test_navigation_un_seul_ecran_a_la_fois():
-    app = AppTest.from_file("../app.py").run()
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
     assert app.segmented_control(key="onglet").value == "collection"  # l'écran d'accueil
     assert not app.title  # la collection n'a pas de titre
     aller(app, "compte")
@@ -524,7 +548,9 @@ def test_navigation_un_seul_ecran_a_la_fois():
 def test_pas_d_onglet_compte_ni_booster():
     """Le booster est dans la collection, et l'écran Compte s'ouvre par le pseudo du bandeau :
     la navigation n'a plus que Collection."""
-    app = AppTest.from_file("../app.py").run()
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
     assert [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] == ["Collection"]
     aller(app, "compte")
     assert app.segmented_control(key="onglet").value is None  # aucun onglet sélectionné sur le Compte
@@ -534,6 +560,7 @@ def test_pas_d_onglet_compte_ni_booster():
 
 def test_ancien_ecran_booster_mene_a_la_collection():
     app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.session_state["ecran"] = "booster"
     app.run()
     assert not app.exception
@@ -699,10 +726,9 @@ def test_bandeau_sur_tous_les_ecrans():
         assert pseudo_affiche(app) == REGLAGES["joueurs"]["pseudo"]["par_defaut"]  # sans nom Spotify
 
 
-def test_bandeau_du_visiteur():
+def test_pas_de_bandeau_pour_le_visiteur():
     app = AppTest.from_file("../app.py").run()
-    assert pseudo_affiche(app) == "Invité"
-    assert "Connectez-vous" in bandeau(app)["message"]
+    assert not composants(app, "musytaste_bandeau")  # étape 0 du parcours : le booster de démo seul
 
 
 def test_toucher_le_pseudo_ouvre_le_compte():

@@ -1,4 +1,8 @@
-"""Démo Musytaste : booster quotidien, collection et compte Spotify."""
+"""Démo Musytaste : booster quotidien, collection et compte Spotify.
+
+L'interface se dévoile au fil du parcours d'arrivée (`musytaste.parcours`) : chaque écran demande
+seulement à `parcours.visibles` ce qu'il doit montrer.
+"""
 
 import random
 import uuid
@@ -19,6 +23,7 @@ from interface import (
     PLURIELS,
     STYLE,
     aide_paliers,
+    carte_annotee_html,
     carte_html,
     carte_inconnue_html,
     carte_vinyles_html,
@@ -30,7 +35,7 @@ from interface import (
     nombre,
     provenance,
 )
-from musytaste import admin, collection, jeu, progression, sessions, spotify
+from musytaste import admin, collection, demandes, demo, jeu, parcours, progression, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -40,6 +45,7 @@ from musytaste.jeu import (
     BoosterEnCours,
     BoosterOuvert,
     CatalogueVide,
+    CompteNonValide,
     booster_quotidien_disponible,
     choisir_pseudo,
     crediter_cartes_retournees,
@@ -49,9 +55,11 @@ from musytaste.jeu import (
     fixer_vinyles_apercu,
     import_spotify_du,
     importer_ecoutes,
+    joueur_depuis_spotify,
     ouvrir_booster_quotidien,
     prochain_booster_quotidien,
     synchroniser_xp,
+    terminer_tutoriel,
 )
 from musytaste.pseudo import PseudoInvalide, PseudoPris
 from musytaste.reglages import charger as charger_defauts, effectifs
@@ -66,11 +74,12 @@ ONGLETS = {
     "collection": ":material/collections_bookmark: Collection",
 }
 URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
-URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/overview/"  # on y lit l'e-mail du compte
+URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/profile/"  # page officielle où se lit l'e-mail du compte
 SOURCES_XP = {
     "booster_quotidien": "booster du jour",
     "nouvelle_carte": "nouvelle carte",
     "palier_maitrise": "palier de maîtrise",
+    "tutoriel": "découverte d'une carte",
     "apercu": "outil de test",
 }
 JOURNAL_AFFICHE = 30  # derniers gains montrés dans l'écran Compte (affichage, pas une règle de jeu)
@@ -380,17 +389,20 @@ def traiter_retour_spotify(conf: dict) -> None:
         st.session_state["ecran"] = "compte"
     elif "code" in params and "state" in params:
         st.session_state["ecran"] = "compte"  # le résultat de la connexion s'affiche dans l'écran Compte
-        verificateur = demandes_spotify().consommer(params["state"])
-        if verificateur is None:
+        retour = demandes_spotify().consommer_avec_contexte(params["state"])
+        if retour is None:
             st.session_state["spotify_erreur"] = "Demande de connexion expirée : recommencez."
         else:
+            verificateur, empreinte_demande = retour
             try:
                 jetons = spotify.echanger_code(conf["client_id"], conf["redirect_uri"], params["code"], verificateur)
-                st.session_state["spotify_jeton"] = jetons["access_token"]
                 profil = spotify.profil(jetons["access_token"])
+                # La connexion Spotify retrouve le compte joueur (un compte Spotify = un joueur). Un nouveau
+                # joueur n'est créé qu'avec la demande de compte validée du visiteur (parcours d'arrivée).
+                demande = depot().demande_par_empreinte(empreinte_demande) if empreinte_demande else None
+                joueur_id = joueur_depuis_spotify(depot(), profil["id"], profil.get("display_name"), demande)
+                st.session_state["spotify_jeton"] = jetons["access_token"]
                 st.session_state["spotify_profil"] = profil
-                # La connexion Spotify crée ou retrouve le compte joueur (un compte Spotify = un joueur).
-                joueur_id = depot().joueur_par_spotify(profil["id"], profil.get("display_name"))
                 st.session_state["joueur_id"] = joueur_id
                 st.session_state.pop("deconnecte", None)
                 if jetons.get("refresh_token"):
@@ -399,6 +411,8 @@ def traiter_retour_spotify(conf: dict) -> None:
                 importer_depuis_spotify(jetons["access_token"], joueur_id)
             except spotify.ErreurSpotify as erreur:
                 st.session_state["spotify_erreur"] = str(erreur)
+            except CompteNonValide as refus:
+                st.session_state["spotify_erreur"] = str(refus)
     else:
         return
     st.query_params.clear()  # un code ne sert qu'une fois
@@ -458,25 +472,66 @@ def import_automatique(conf: dict) -> None:
     importer_depuis_spotify(jetons["access_token"], joueur_id)
 
 
+def joueur_fictif(etape: str) -> str:
+    """Aperçu : crée un joueur fictif (sans Spotify ni demande de compte), le connecte et le place à `etape`."""
+    joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
+    depot().fixer_etape_parcours(joueur_id, etape)
+    st.session_state["joueur_id"] = joueur_id
+    st.session_state.pop("deconnecte", None)
+    return joueur_id
+
+
+def simuler_ecoutes(joueur_id: str) -> None:
+    maintenant = datetime.now(timezone.utc)
+    ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
+    resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
+    st.session_state["import_message"] = message_import(resultat, f"{len(ecoutes)} écoutes fictives simulées")
+    demander_synchro_xp()
+
+
 def outils_apercu() -> None:
-    """Outils de test (aperçu seulement) : écoutes fictives à la place de Spotify, XP et niveau."""
+    """Outils de test (aperçu seulement) : écoutes fictives à la place de Spotify, parcours, XP et niveau."""
     with st.expander("🛠️ Outils de test"):
         st.caption("Écoutes fictives : noms inventés, aucune donnée réelle.")
         if st.button("🛠️ Simuler des écoutes fictives"):
-            maintenant = datetime.now(timezone.utc)
-            joueur_id = st.session_state.get("joueur_id")
-            if joueur_id is None:
-                joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
-                st.session_state["joueur_id"] = joueur_id
-                st.session_state.pop("deconnecte", None)
-            ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
-            resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
-            st.session_state["import_message"] = message_import(resultat, f"{len(ecoutes)} écoutes fictives simulées")
-            demander_synchro_xp()
+            # Sans joueur connecté : un joueur fictif qui a déjà fini le parcours d'arrivée.
+            simuler_ecoutes(st.session_state.get("joueur_id") or joueur_fictif(parcours.TERMINE))
+            st.rerun()
+        if st.button("🛠️ Nouveau joueur fictif, au début du parcours"):
+            # Comme un compte tout juste validé : arrive sur l'écran Compte, avec des écoutes fictives.
+            simuler_ecoutes(joueur_fictif(parcours.COMPTE_VALIDE))
+            st.session_state["ecran"] = "compte"
             st.rerun()
         if joueur_id := st.session_state.get("joueur_id"):
+            outils_parcours(joueur_id)
             outils_xp(joueur_id)
             outils_vinyles(joueur_id)
+
+
+NOMS_ETAPES = {
+    parcours.COMPTE_VALIDE: "2 · compte validé (« À obtenir » seul)",
+    parcours.CARTE_EXPLIQUEE: "3 · carte expliquée (booster débloqué)",
+    parcours.TERMINE: "4 · parcours terminé",
+}
+
+
+def outils_parcours(joueur_id: str) -> None:
+    """Aperçu : placer le joueur à une étape du parcours d'arrivée, ou l'y remettre au début."""
+    actuelle = etape_du_joueur(joueur_id)
+    st.caption(f"Parcours d'arrivée : étape {NOMS_ETAPES.get(actuelle, actuelle)}.")
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        choisie = st.selectbox(
+            "Étape du parcours", list(NOMS_ETAPES), index=list(NOMS_ETAPES).index(actuelle),
+            format_func=NOMS_ETAPES.get, key=f"apercu_etape_{actuelle}",
+        )
+        if st.button("🛠️ Placer à cette étape"):
+            jeu.placer_dans_le_parcours(depot(), joueur_id, choisie, REGLAGES, datetime.now(timezone.utc))
+            st.rerun()
+    if st.button("🛠️ Réinitialiser le parcours"):
+        # L'XP de tutoriel, déjà reçue, n'est pas redonnée : pour la revoir, prendre un nouveau joueur fictif.
+        jeu.placer_dans_le_parcours(depot(), joueur_id, parcours.COMPTE_VALIDE, REGLAGES, datetime.now(timezone.utc))
+        st.session_state["ecran"] = "compte"
+        st.rerun()
 
 
 def outils_xp(joueur_id: str) -> None:
@@ -543,6 +598,49 @@ def fiche_joueur(joueur_id: str) -> tuple[str | None, int, int] | None:
 def etat_du_joueur(joueur_id: str) -> progression.EtatNiveau | None:
     fiche = fiche_joueur(joueur_id)
     return progression.etat_niveau(fiche[1], REGLAGES) if fiche else None
+
+
+# --- Parcours d'arrivée ---
+
+
+def etape_du_joueur(joueur_id: str) -> str:
+    """Étape enregistrée, lue une fois par affichage. Base injoignable : rien n'est caché (étape finale)."""
+    if "etape" not in LECTURES:
+        try:
+            LECTURES["etape"] = depot().etape_parcours(joueur_id)
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            LECTURES["etape"] = parcours.TERMINE
+    return LECTURES["etape"]
+
+
+def jeton_de_demande() -> str | None:
+    """Jeton de la demande de compte du visiteur : celui qu'il vient de recevoir, sinon son cookie
+    (lu une fois par affichage : le composant qui lit le cookie ne peut être monté qu'une fois)."""
+    if "jeton_demande" not in LECTURES:
+        serveur = st.context.cookies.get(demandes.NOM_COOKIE)
+        navigateur = composant_session.jeton_du_navigateur(demandes.NOM_COOKIE)
+        LECTURES["jeton_demande"] = st.session_state.get("demande_jeton") or serveur or navigateur
+    return LECTURES["jeton_demande"]
+
+
+def demande_du_visiteur():
+    """Demande de compte du visiteur, lue une fois par affichage ; None sans demande ou base injoignable."""
+    if "demande" not in LECTURES:
+        try:
+            LECTURES["demande"] = demandes.du_visiteur(depot(), jeton_de_demande())
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            LECTURES["demande"] = None
+    return LECTURES["demande"]
+
+
+def ce_qui_est_visible() -> parcours.Visibles:
+    """Ce que l'interface montre, d'après l'étape du joueur (ou la demande du visiteur) et son niveau."""
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id is None:
+        demande = demande_du_visiteur()
+        return parcours.visibles(parcours.etape_visiteur(demande.statut if demande else None), 1, REGLAGES)
+    etat = etat_du_joueur(joueur_id)
+    return parcours.visibles(etape_du_joueur(joueur_id), etat.niveau if etat else 1, REGLAGES)
 
 
 def pseudo_par_defaut() -> None:
@@ -724,9 +822,11 @@ def maintenir_session() -> None:
 
 
 def ecrire_cookie_en_attente() -> None:
-    """Écrit (ou efface, avec une durée de 0) le cookie de session dans le navigateur."""
+    """Écrit (ou efface, avec une durée de 0) le cookie de session, et celui d'une demande de compte."""
     if en_attente := st.session_state.pop("cookie_a_ecrire", None):
         composant_session.ecrire_cookie(*en_attente)
+    if demande := st.session_state.pop("cookie_demande_a_ecrire", None):
+        composant_session.ecrire_cookie(*demande, nom=demandes.NOM_COOKIE)
 
 
 def diagnostic_session() -> None:
@@ -758,6 +858,9 @@ def onglet_compte() -> None:
     if est_admin() and st.button("⚙️ Réglages du jeu", key="aller_admin", width="stretch"):
         st.session_state["ecran"] = "admin"
         st.rerun()
+    if VISIBLES.tutoriel:
+        st.info("Bienvenue ! Votre compte est prêt. Ouvrez l'onglet **Collection** : vos premières cartes "
+                "à obtenir vous y attendent.")
     if joueur_id := st.session_state.get("joueur_id"):
         section_profil(joueur_id)
     indicateur_base()
@@ -785,21 +888,18 @@ def ecran_admin_du_jeu() -> None:
     )
 
 
-def guide_connexion(url_spotify: str) -> None:
-    """Visiteur pas encore connecté : les étapes pour relier son compte, avec les liens utiles."""
-    st.write("Pour garder vos cartes, reliez votre compte Spotify : le jeu suivra ce que vous écoutez.")
-    st.markdown("**① Avoir un compte Spotify** (gratuit ou Premium)")
-    st.link_button("Créer un compte Spotify", URL_INSCRIPTION_SPOTIFY, icon=":material/open_in_new:")
-    st.markdown("**② Être inscrit comme testeur**")
-    st.caption(
-        "Prototype : seuls les 5 testeurs déclarés par l'équipe dans l'app Spotify peuvent se connecter. "
-        "Envoyez à l'équipe l'adresse e-mail de votre compte Spotify."
-    )
-    st.link_button("Retrouver mon e-mail Spotify", URL_COMPTE_SPOTIFY, icon=":material/open_in_new:")
-    st.markdown("**③ Relier votre compte**")
-    st.link_button("Relier mon compte Spotify", url_spotify, type="primary", icon=":material/link:")
-    st.caption("Spotify s'ouvre dans un nouvel onglet ; après votre accord, continuez dans cet onglet.")
-    st.info("Sans compte, vous pouvez ouvrir des boosters en mode démo, mais vos cartes ne sont pas gardées.")
+def adresse_de_retour(conf: dict) -> None:
+    if mode_apercu():
+        st.caption("Aperçu : adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
+        st.code(conf["redirect_uri"], language=None)
+
+
+def lien_spotify(conf: dict, demande=None) -> str:
+    """Adresse de connexion Spotify. Avec la demande validée du visiteur : elle est retrouvée au retour,
+    pour créer son compte (le cookie n'est pas encore lu dans la session qui reçoit le retour)."""
+    contexte = sessions.empreinte(jeton_de_demande()) if demande is not None else None
+    state, verificateur = demandes_spotify().creer(contexte=contexte)
+    return spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
 
 
 def onglet_spotify() -> None:
@@ -816,20 +916,14 @@ def onglet_spotify() -> None:
     profil = st.session_state.get("spotify_profil")
     if profil is None:
         joueur_id = st.session_state.get("joueur_id")
-        state, verificateur = demandes_spotify().creer()
-        url = spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
-        if joueur_id:
-            # Reconnecté par le cookie : le compte joueur est retrouvé, mais pas le jeton Spotify.
-            st.success(f"Connecté : {depot().nom_joueur(joueur_id) or 'joueur'}")
-            st.write("Reconnectez Spotify pour voir vos dernières écoutes.")
-            st.link_button("Reconnecter Spotify", url, type="primary")
-        else:
-            guide_connexion(url)
-        if mode_apercu():
-            st.caption("Aperçu : adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
-            st.code(conf["redirect_uri"], language=None)
-        if joueur_id:
-            bouton_deconnexion()
+        url = lien_spotify(conf)
+        # Reconnecté par le cookie : le compte joueur est retrouvé, mais pas le jeton Spotify.
+        # (Un visiteur sans compte n'arrive pas ici : il a son propre écran, `ecran_visiteur`.)
+        st.success(f"Connecté : {depot().nom_joueur(joueur_id) or 'joueur'}")
+        st.write("Reconnectez Spotify pour voir vos dernières écoutes.")
+        st.link_button("Reconnecter Spotify", url, type="primary")
+        adresse_de_retour(conf)
+        bouton_deconnexion()
         return
 
     st.success(f"Compte relié : {profil.get('display_name') or profil['id']}")
@@ -846,6 +940,85 @@ def onglet_spotify() -> None:
         for e in ecoutes:
             st.write(f"- **{e['titre']}** — {e['artistes']}")
     bouton_deconnexion()
+
+
+# --- Visiteur sans compte (étapes 0 et 1 du parcours) ---
+
+
+def ecran_visiteur(v: parcours.Visibles) -> None:
+    """Le booster de démo, puis « Créer un compte » ou l'état de la demande ; rien d'autre."""
+    if outils_de_test():
+        outils_apercu()
+    if st.session_state.get("ecran") == "demande":
+        vue_demande()
+        return
+    if erreur := st.session_state.pop("spotify_erreur", None):
+        st.warning(erreur)
+    if v.demo:
+        section_boosters(None, demo.jeu_de_demo(REGLAGES))
+        st.caption("Booster de démonstration : cartes fictives, rien n'est gardé.")
+    conf = config_spotify()
+    demande = demande_du_visiteur()
+    if v.demande_en_cours and demande.statut == parcours.VALIDEE:
+        st.success("✅ Votre accès est validé : reliez votre compte Spotify pour commencer à jouer.")
+        if conf:
+            st.link_button("Relier mon compte Spotify", lien_spotify(conf, demande), type="primary",
+                           icon=":material/link:", width="stretch")
+            st.caption("Spotify s'ouvre ; après votre accord, vous revenez ici.")
+        else:
+            st.info("La connexion Spotify n'est pas encore disponible : revenez un peu plus tard.")
+    elif v.demande_en_cours:
+        fuseau = ZoneInfo(REGLAGES["temps"]["fuseau_horaire"])
+        st.info(
+            f"⏳ Demande de compte envoyée le {demande.cree_le.astimezone(fuseau):%d/%m}. L'administrateur doit "
+            "ajouter votre adresse chez Spotify, puis valider votre demande. Revenez plus tard : en attendant, "
+            "ouvrez autant de boosters de démo que vous voulez."
+        )
+    if v.creer_un_compte:
+        if demande is not None and demande.statut == parcours.REFUSEE:
+            st.warning("Votre demande de compte a été refusée. Vous pouvez en faire une nouvelle.")
+        if st.button("Créer un compte", type="primary", width="stretch"):
+            st.session_state["ecran"] = "demande"
+            st.rerun()
+    if conf and not (v.demande_en_cours and demande.statut == parcours.VALIDEE):
+        st.link_button("Déjà un compte ? Se connecter avec Spotify", lien_spotify(conf), type="tertiary",
+                       width="stretch")
+    if conf:
+        adresse_de_retour(conf)
+
+
+def vue_demande() -> None:
+    """Demande de compte : pourquoi l'adresse e-mail Spotify est demandée, où la trouver, et la saisie."""
+    if st.button("← Retour", key="demande_retour", type="tertiary"):
+        st.session_state["ecran"] = "visiteur"
+        st.rerun()
+    st.title("Créer un compte")
+    st.write(
+        "Musytaste suit ce que vous écoutez sur Spotify. Pendant sa phase de test, Spotify n'autorise que "
+        "quelques joueurs, ajoutés un par un par l'administrateur avec **l'adresse e-mail de leur compte "
+        "Spotify**. Laissez-la ici : dès que l'administrateur l'aura validée, vous pourrez relier votre "
+        "compte et jouer."
+    )
+    st.link_button("Retrouver mon e-mail Spotify", URL_COMPTE_SPOTIFY, icon=":material/open_in_new:")
+    st.caption("Sur cette page de Spotify, votre adresse est indiquée dans le champ « E-mail ».")
+    adresse = st.text_input(
+        "Adresse e-mail de votre compte Spotify", max_chars=demandes.LONGUEUR_MAX, key="demande_email",
+        placeholder="nom@exemple.fr",
+    )
+    st.caption("Elle ne sert qu'à valider votre accès, n'est visible que par l'administrateur, et elle est "
+               "effacée dès que votre compte est créé.")
+    if st.button("Envoyer la demande", type="primary", width="stretch"):
+        try:
+            jeton, _ = demandes.envoyer(depot(), adresse, datetime.now(timezone.utc))
+        except demandes.AdresseInvalide as refus:
+            st.error(str(refus))
+            return
+        st.session_state["demande_jeton"] = jeton
+        st.session_state["cookie_demande_a_ecrire"] = (jeton, demandes.DUREE_COOKIE_JOURS * 86400)
+        st.session_state["ecran"] = "visiteur"
+        st.rerun()
+    st.link_button("Pas encore de compte Spotify ? En créer un", URL_INSCRIPTION_SPOTIFY, type="tertiary",
+                   icon=":material/open_in_new:")
 
 
 conf_spotify = config_spotify()
@@ -912,7 +1085,8 @@ def cartes_du_booster(joueur_id: str | None) -> None:
 def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> None:
     """Déclenché par le glissement sur le paquet ou par le bouton « Ouvrir sans glisser »."""
     if joueur_id is None:
-        # Mode démo : le tirage n'est pas enregistré et ne compte pas comme « premier tirage ».
+        # Mode démo (jeu fictif de musytaste.demo) : rien n'est lu ni écrit dans la base, ni XP, ni Vinyles,
+        # ni compteur de tirages, ni « premier tirage ».
         garder_booster(tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random()))
         st.rerun()
     try:
@@ -920,6 +1094,7 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
             depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, entites=entites_du_catalogue()
         ))
         demander_synchro_xp()  # paliers atteints à l'obtention (pré-maîtrise)
+        premier_booster_ouvert(joueur_id)
         st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
     except BoosterDejaOuvert:
         st.warning("Booster déjà ouvert aujourd'hui.")
@@ -927,6 +1102,18 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.warning("Un booster est déjà en cours d'ouverture.")
     except CatalogueVide:
         st.info(MESSAGE_CATALOGUE_VIDE)
+
+
+def premier_booster_ouvert(joueur_id: str) -> None:
+    """Parcours d'arrivée : le premier booster ouvert dévoile « Ma collection » (fin du parcours)."""
+    try:
+        avant = etape_du_joueur(joueur_id)
+        if avant != parcours.TERMINE and jeu.avancer_parcours(depot(), joueur_id, parcours.BOOSTER_OUVERT) == parcours.TERMINE:
+            st.session_state["message_parcours"] = (
+                "🎉 Premier booster ouvert ! Vos cartes sont maintenant dans « Ma collection »."
+            )
+    except Exception:  # noqa: BLE001 — base injoignable : l'étape avancera au booster suivant
+        pass
 
 
 def booster_disponible(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> bool:
@@ -984,6 +1171,7 @@ def contenu_boosters(joueur_id: str | None, cartes_du_jeu: list, maintenant: dat
             st.warning("Un booster est déjà en cours d'ouverture.")
             return
         demander_synchro_xp()
+        premier_booster_ouvert(joueur_id)
         st.rerun()
 
 
@@ -1020,58 +1208,115 @@ def filtres_actifs(type_carte: str, rarete: str) -> str:
     return ", ".join(actifs)
 
 
-def onglet_collection() -> None:
+def onglet_collection(v: parcours.Visibles) -> None:
     """Boosters en haut, puis « Ma collection » (avec les filtres Type et Rareté) et « À obtenir » (pas
-    encore obtenues mais déjà écoutées), masquées. L'invité n'a que les boosters démo et de quoi s'enregistrer ;
-    la section « Toutes les cartes » est réservée à l'administrateur."""
+    encore obtenues mais déjà écoutées), masquées. Chaque section n'apparaît qu'à son étape du parcours
+    d'arrivée (`v`) ; la section « Toutes les cartes » est réservée à l'administrateur."""
     if outils_de_test():
         outils_apercu()
     if message := st.session_state.pop("import_message", None):
         st.success(message)
     if erreur := st.session_state.pop("import_erreur", None):
         st.warning(erreur)
+    if message := st.session_state.pop("message_parcours", None):
+        st.success(message)
 
-    joueur_id = st.session_state.get("joueur_id")
+    joueur_id = st.session_state["joueur_id"]
     cartes_du_jeu = catalogue()
-    if not cartes_du_jeu:
-        st.info(MESSAGE_CATALOGUE_VIDE)
-    else:
-        section_boosters(joueur_id, cartes_du_jeu)
-    if joueur_id is None:
-        st.button("S'enregistrer", type="primary", width="stretch", on_click=aller_au_compte)
-        return
-    if not cartes_du_jeu:
+    if v.boosters:
+        if cartes_du_jeu:
+            section_boosters(joueur_id, cartes_du_jeu)
+        else:
+            st.info(MESSAGE_CATALOGUE_VIDE)
+    if v.ma_collection and not cartes_du_jeu:
         return
 
-    possedees = collection_du_joueur(joueur_id)[0]
-    type_carte, rarete = st.session_state["filtre_type"], st.session_state["filtre_rarete"]
+    possedees = collection_du_joueur(joueur_id)[0] if cartes_du_jeu else {}
+    # Avant « Ma collection », pas de filtres à l'écran : « À obtenir » montre tout.
+    type_carte, rarete = (
+        (st.session_state["filtre_type"], st.session_state["filtre_rarete"]) if v.ma_collection
+        else (collection.TOUS, collection.TOUTES)
+    )
     choisies = collection.filtrer(cartes_du_jeu, type_carte, rarete, REGLAGES)
-    compteurs = collection.compter(cartes_du_jeu, possedees, type_carte, rarete, REGLAGES)
-    a_moi = collection.possedees(choisies, possedees, REGLAGES)
     cachees = collection.inconnues(choisies, possedees, maitrises_du_joueur(joueur_id), REGLAGES, "inconnue-")
 
     touchee = None
-    # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
-    with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
-        filtres_collection()
-        st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}")
-        if a_moi:
-            touchee = afficher_cartes(a_moi, possedees, "grille_possedees", GRILLE_COLLECTION)
-        else:
-            st.caption("Aucune carte possédée avec ces filtres.")
+    if v.ma_collection:
+        compteurs = collection.compter(cartes_du_jeu, possedees, type_carte, rarete, REGLAGES)
+        a_moi = collection.possedees(choisies, possedees, REGLAGES)
+        # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
+        with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
+            filtres_collection()
+            st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}")
+            if a_moi:
+                touchee = afficher_cartes(a_moi, possedees, "grille_possedees", GRILLE_COLLECTION)
+            else:
+                st.caption("Aucune carte possédée avec ces filtres.")
     rappel = filtres_actifs(type_carte, rarete)
-    with st.expander(f"À obtenir{f' · {rappel}' if rappel else ''} ({len(cachees)})", expanded=False, key="inconnues"):
+    exemples = demo.exemples_a_obtenir(REGLAGES) if v.exemples and not cachees else []
+    a_obtenir = None
+    # Seule section avant la fin du parcours : ouverte (clé distincte, pour garder ensuite son état fermé).
+    with st.expander(f"À obtenir{f' · {rappel}' if rappel else ''} ({len(cachees)})", expanded=not v.ma_collection,
+                     key="inconnues" if v.ma_collection else "inconnues_parcours"):
+        en_grand = st.container()  # la carte touchée pendant le parcours s'affiche ici, en grand
         if cachees:
             st.caption("Pas encore obtenues, mais vos écoutes leur ont déjà donné des points.")
-            touchee = afficher_cartes([], possedees, "grille_inconnues", GRILLE_COLLECTION, cachees) or touchee
+            a_obtenir = afficher_cartes([], possedees, "grille_inconnues", GRILLE_COLLECTION, cachees)
+        elif exemples:
+            st.caption("Vos écoutes n'ont pas encore été récupérées : voici des cartes d'exemple. "
+                       "Touchez-en une pour découvrir comment lire une carte.")
+            a_obtenir = afficher_cartes([], {}, "grille_exemples", GRILLE_COLLECTION, exemples)
         else:
             st.caption("Écoutez de la musique : les cartes que vous faites progresser sans les avoir apparaîtront ici.")
+    if a_obtenir and v.tutoriel:
+        montrer_en_grand(en_grand, {i.carte_id: i for i in cachees + exemples}[a_obtenir])
+        fenetre_explicative()
+    else:
+        touchee = a_obtenir or touchee
     if est_admin():
         touchee = toutes_les_cartes(cartes_du_jeu, possedees, type_carte, rarete) or touchee
-    st.caption(f"À découvrir : {nombre(len(cartes_du_jeu))}")
-    section_aides()
+    if v.ma_collection:
+        st.caption(f"À découvrir : {nombre(len(cartes_du_jeu))}")
+    if v.aides:
+        section_aides()
     if touchee:
         ouvrir_fiche(touchee, possedees)
+
+
+def montrer_en_grand(zone, inconnue: collection.CarteInconnue) -> None:
+    """Parcours d'arrivée : la carte touchée, en grand et masquée, sous la fenêtre explicative."""
+    carte = inconnue.carte
+    zone.markdown(f'<div class="mt-grille mt-seule">{carte_inconnue_html(inconnue)}</div>', unsafe_allow_html=True)
+    nature = "Carte d'exemple" if demo.est_exemple(inconnue.carte_id) else "Pas encore dans votre collection"
+    zone.caption(f"{carte.categorie_label} · {LIBELLES[carte.rarete]} · {nature}")
+
+
+def fermer_la_fenetre() -> None:
+    """Fenêtre explicative fermée (bouton ou croix) : XP de tutoriel, une seule fois, et étape suivante.
+    Le bandeau anime le « +N XP » à l'affichage suivant ; un message annonce le booster débloqué."""
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id is None:
+        return
+    try:
+        avant, apres = terminer_tutoriel(depot(), joueur_id, REGLAGES, datetime.now(timezone.utc))
+    except Exception:  # noqa: BLE001 — base injoignable : la fenêtre se rouvrira au prochain toucher
+        return
+    niveau = progression.etat_niveau(apres, REGLAGES).niveau
+    message = f"+{nombre(apres - avant)} XP : niveau {niveau} ! " if apres > avant else ""
+    if niveau >= REGLAGES["progression"]["niveau_booster_quotidien"]:
+        message += "🎉 Le booster quotidien est débloqué : il vous attend en haut de la Collection, dans « Boosters »."
+    if message:
+        st.session_state["message_parcours"] = message
+
+
+@st.dialog("Comment lire une carte", on_dismiss=fermer_la_fenetre)
+def fenetre_explicative() -> None:
+    """Une carte fictive entièrement remplie, chaque élément annoté (`interface.carte_annotee_html`)."""
+    exemple = demo.carte_exemple(REGLAGES)
+    st.html(carte_annotee_html(exemple.carte, exemple.maitrise, exemple.progression, REGLAGES))
+    if st.button("J'ai compris", type="primary", width="stretch", key="tutoriel_compris"):
+        fermer_la_fenetre()
+        st.rerun()
 
 
 def section_aides() -> None:
@@ -1106,13 +1351,21 @@ def toutes_les_cartes(cartes_du_jeu: list, possedees: dict, type_carte: str, rar
 
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
+if st.session_state.get("joueur_id") is None:
+    # Visiteur (étapes 0 et 1 du parcours) : ni bandeau ni navigation, seulement son écran.
+    bandeau_erreur_base()
+    ecran_visiteur(ce_qui_est_visible())
+    ecrire_cookie_en_attente()
+    st.stop()
+
 pseudo_par_defaut()
 crediter_xp_restante()  # avant la synchro et le bandeau : XP des cartes jamais retournées
 synchro_xp()  # avant le bandeau : il montre l'XP à jour
 bandeau_joueur()
+VISIBLES = ce_qui_est_visible()  # après la synchro : le niveau est à jour
 # `ecran` est l'écran affiché ; l'onglet sélectionné le suit (aucun sur l'écran Compte).
 # Le retour de Spotify et le bandeau changent `ecran` ; un appui sur un onglet aussi.
-# Un écran disparu (l'ancien écran Booster est dans Collection) mène à Collection.
+# Un écran disparu (l'ancien écran Booster est dans Collection) ou propre au visiteur mène à Collection.
 if st.session_state.get("ecran") not in (*ONGLETS, "compte", "admin"):
     st.session_state["ecran"] = "collection"
 garder_les_filtres()
@@ -1140,7 +1393,7 @@ if ecran != "compte":
 if ecran == "collection":
     # Page large pour la collection seulement : 8 cartes par ligne sur ordinateur.
     st.set_page_config(layout="wide")
-    onglet_collection()
+    onglet_collection(VISIBLES)
 elif ecran == "admin" and est_admin():
     ecran_admin_du_jeu()
 else:

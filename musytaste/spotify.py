@@ -64,22 +64,29 @@ class DemandesEnAttente:
 
     _demandes: dict = field(default_factory=dict)
 
-    def creer(self, maintenant: float | None = None) -> tuple[str, str]:
+    def creer(self, maintenant: float | None = None, contexte: str | None = None) -> tuple[str, str]:
+        """`contexte` : gardé avec la demande et rendu au retour (empreinte de la demande de compte du
+        visiteur), car le retour de Spotify ouvre une session où le cookie n'est pas encore lu."""
         maintenant = time.time() if maintenant is None else maintenant
         self._purger(maintenant)
         state, verificateur = secrets.token_urlsafe(24), creer_verificateur()
-        self._demandes[state] = (verificateur, maintenant)
+        self._demandes[state] = (verificateur, maintenant, contexte)
         return state, verificateur
 
     def consommer(self, state: str, maintenant: float | None = None) -> str | None:
         """Rend le vérificateur une seule fois, ou None si la demande est inconnue ou expirée."""
+        resultat = self.consommer_avec_contexte(state, maintenant)
+        return resultat[0] if resultat else None
+
+    def consommer_avec_contexte(self, state: str, maintenant: float | None = None) -> tuple[str, str | None] | None:
+        """(vérificateur, contexte), une seule fois ; None si la demande est inconnue ou expirée."""
         maintenant = time.time() if maintenant is None else maintenant
         self._purger(maintenant)
         demande = self._demandes.pop(state, None)
-        return demande[0] if demande else None
+        return (demande[0], demande[2]) if demande else None
 
     def _purger(self, maintenant: float) -> None:
-        for state, (_, cree) in list(self._demandes.items()):
+        for state, (_, cree, _) in list(self._demandes.items()):
             if maintenant - cree > DUREE_VIE_DEMANDE_S:
                 del self._demandes[state]
 
@@ -133,7 +140,10 @@ def appeler_api(jeton: str, chemin: str, http=requests, **parametres) -> dict | 
     if reponse.status_code == 204:  # rien en cours de lecture
         return None
     if reponse.status_code == 403:
-        raise ErreurSpotify("Compte non autorisé : il doit figurer dans User Management de l'app Spotify.")
+        raise ErreurSpotify(
+            "Ce compte Spotify n'est pas encore autorisé : l'administrateur doit d'abord ajouter son adresse "
+            "e-mail chez Spotify et valider votre demande de compte."
+        )
     if reponse.status_code != 200:
         raise ErreurSpotify(f"Appel Spotify {chemin} refusé ({reponse.status_code}).")
     return reponse.json()

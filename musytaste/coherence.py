@@ -170,8 +170,41 @@ def pseudo(r: dict) -> list[str]:
     return problemes
 
 
+def parcours(r: dict) -> list[str]:
+    """Parcours d'arrivée : l'XP de tutoriel fait atteindre le niveau du booster quotidien (le joueur n'a
+    pas encore d'XP à ce moment), ce niveau est celui de la table des paliers, et le jeu de démo existe."""
+    from musytaste.progression import xp_pour_niveau  # import local : progression.py ne dépend pas de ce module
+
+    prog, conf, problemes = r["progression"], r["parcours"], []
+    niveau = prog["niveau_booster_quotidien"]
+    if not 1 <= niveau <= prog["niveau_max"]:
+        return ["Parcours : le niveau du booster quotidien est entre 1 et le niveau maximum."]
+    if prog["xp"]["tutoriel"] < xp_pour_niveau(niveau, r):
+        problemes.append(
+            f"Parcours : l'XP de tutoriel ({prog['xp']['tutoriel']}) ne suffit pas pour atteindre le niveau "
+            f"{niveau} du booster quotidien ({xp_pour_niveau(niveau, r)} XP)."
+        )
+    paliers = [p["niveau"] for p in prog["paliers"] if "booster_quotidien" in p["debloque"]]
+    if paliers != [niveau]:
+        problemes.append("Parcours : la table des paliers doit débloquer le booster quotidien à son niveau réglé.")
+    par_rarete = conf["demo"]["cartes_par_rarete"]
+    if list(par_rarete) != r["raretes"]["ordre"] or any(n < 0 for n in par_rarete.values()):
+        problemes.append("Parcours : il faut un nombre de cartes de démo (0 ou plus) par rareté.")
+    elif sum(par_rarete.values()) < max(1, len(conf["exemples_progression_pct"])):
+        problemes.append("Parcours : le jeu de démo a moins de cartes que de cartes d'exemple.")
+    if conf["demo"]["artistes"] < 1:
+        problemes.append("Parcours : le jeu de démo a au moins un artiste.")
+    if not all(0 < p <= 100 for p in conf["exemples_progression_pct"]):
+        problemes.append("Parcours : la jauge d'une carte d'exemple est entre 1 et 100 %.")
+    exemple = conf["carte_exemple"]
+    if (exemple["categorie"] not in r["categories"] or exemple["rarete"] not in r["raretes"]["ordre"]
+            or exemple["palier"] not in r["maitrise"]["paliers"] or not 0 <= exemple["part_vers_suivant_pct"] <= 100):
+        problemes.append("Parcours : la carte annotée doit avoir une catégorie, une rareté et un palier du jeu.")
+    return problemes
+
+
 REGLES = (taux_a_100, emplacements_des_boosters, reserves_de_tirage, maitrise, xp, vinyles,
-          boosters_d_ecoute, tirage, pseudo)
+          boosters_d_ecoute, tirage, pseudo, parcours)
 
 
 def incoherences(reglages: dict) -> list[str]:

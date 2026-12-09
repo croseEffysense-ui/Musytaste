@@ -1,7 +1,7 @@
 # Musytaste – Document de conception du jeu de cartes (v3)
 
 Version du 2026-12-09. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
-Ce fichier est la référence des règles du jeu dans le dépôt. Tous les chiffres sont repris dans `config/reglages.json`.
+Ce fichier est la référence des règles du jeu dans le dépôt. Tous les chiffres sont repris dans `config/reglages.json` (valeurs par défaut), que l'administrateur peut surcharger en direct depuis l'écran « Réglages du jeu » : les chiffres en jeu peuvent donc différer de ceux de ce document (voir section 9).
 
 ## 1. Synthèse
 
@@ -384,7 +384,7 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 - **Logique de jeu en Python pur** dans `musytaste/`, séparée de l'interface Streamlit (`app.py`).
 - **Stockage** : le disque de Streamlit Community Cloud est effacé au redémarrage ; les joueurs, leur collection, leur historique d'écoute et le catalogue sont dans une base Supabase (`supabase/schema.sql`).
 - **Outils de test dans l'aperçu uniquement** : avancer le temps, simuler une écoute, profils types, faux amis, forcer un tirage, fixer le niveau, journal du tirage.
-- **Tous les chiffres dans `config/reglages.json`**, jamais dans le code.
+- **Tous les chiffres dans `config/reglages.json`**, jamais dans le code. Le fichier donne les valeurs par défaut ; l'administrateur (un seul joueur, désigné par le secret `ADMIN_JOUEUR_ID` et la table `administrateur`) peut les modifier en direct depuis l'écran « Réglages du jeu », sans redéployer. Les valeurs modifiées sont gardées dans Supabase avec leur historique et vérifiées avant enregistrement (types, bornes, règles de cohérence de `musytaste/coherence.py`). Le nombre d'emplacements d'un booster est réglable (nombre de cartes). Tests et simulations utilisent `reglages.json` seul.
 - **Contrôles automatiques** : simulation de 100 000 boosters, simulation de progression, scénarios de triche, cohérence des réglages.
 
 Ordre de développement :

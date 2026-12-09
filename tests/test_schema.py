@@ -169,3 +169,47 @@ def test_vinyles_dans_le_schema_et_la_migration():
     fin = "grant execute on function mouvementer_vinyles(uuid, jsonb, timestamptz) to service_role;"
     extrait = lambda t: t[t.index(debut):t.index(fin)]  # noqa: E731
     assert extrait(SCHEMA) == extrait(MIGRATION_VINYLES)
+
+
+MIGRATION_REGLAGES = (RACINE / "supabase" / "migrations" / "20261212090000_reglages_admin.sql").read_text(encoding="utf-8")
+TABLES_REGLAGES = ("administrateur", "reglages_modifies", "historique_reglages")
+FONCTION_REGLAGES = "modifier_reglages(uuid, jsonb, timestamptz)"
+
+
+def test_migration_reglages_sans_perte_de_donnees():
+    code = re.sub(r"--.*", "", MIGRATION_REGLAGES)
+    assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
+    assert "raise exception 'Migration des Vinyles" in code  # garde-fou
+    for interdit in ("truncate", "drop "):
+        assert interdit not in code.lower(), interdit
+    # Seule suppression : une valeur modifiée remise par défaut, dans la fonction.
+    assert re.findall(r"delete from (\w+)", code) == ["reglages_modifies"]
+
+
+def test_reglages_dans_le_schema_et_la_migration():
+    for texte in (SCHEMA, MIGRATION_REGLAGES):
+        for table in TABLES_REGLAGES:
+            assert f"create table if not exists {table} (" in texte, table
+            assert f"alter table {table} enable row level security" in texte, table
+        assert "seul boolean primary key default true check (seul)" in texte  # un seul administrateur
+
+
+def test_seule_la_fonction_ecrit_les_reglages_et_elle_verifie_l_administrateur():
+    tables = ", ".join(TABLES_REGLAGES)
+    for texte in (SCHEMA, MIGRATION_REGLAGES):
+        assert f"revoke all on {tables} from public, anon, authenticated, service_role;" in texte
+        assert f"grant select on {tables} to service_role;" in texte  # l'app lit, n'écrit pas directement
+        assert "security definer" in texte
+        assert "if not exists (select 1 from administrateur where joueur_id = p_auteur) then" in texte
+        assert f"revoke execute on function {FONCTION_REGLAGES} from public, anon, authenticated" in texte
+        assert f"grant execute on function {FONCTION_REGLAGES} to service_role" in texte
+        assert "insert into historique_reglages" in texte  # chaque modification laisse une trace
+    # Le message d'erreur est celui que DepotSupabase traduit en AccesRefuse.
+    assert "administrateur des réglages" in MIGRATION_REGLAGES
+
+
+def test_bloc_des_reglages_identique_dans_le_schema_et_la_migration():
+    debut = "-- Réglages modifiés par l'administrateur"
+    fin = f"grant execute on function {FONCTION_REGLAGES} to service_role;"
+    extrait = lambda t: t[t.index(debut):t.index(fin)]  # noqa: E731
+    assert extrait(SCHEMA) == extrait(MIGRATION_REGLAGES)

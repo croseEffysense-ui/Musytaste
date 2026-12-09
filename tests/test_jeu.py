@@ -156,7 +156,8 @@ class FauxClient:
 def test_etat_supabase_ok():
     comptes = {
         "joueurs": 2, "collection": 9, "boosters": 3, "sessions": 4, "artistes": 5, "albums": 6, "morceaux": 7,
-        "ecoutes": 8, "jetons_spotify": 1, "gains_xp": 10, "mouvements_vinyles": 11,
+        "ecoutes": 8, "jetons_spotify": 1, "gains_xp": 10, "mouvements_vinyles": 11, "reglages_modifies": 12,
+        "historique_reglages": 13,
     }
     etat = DepotSupabase(FauxClient(comptes)).verifier()
     assert etat.niveau == "ok"

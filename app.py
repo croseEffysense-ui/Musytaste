@@ -10,6 +10,7 @@ import streamlit as st
 import composant_booster
 import composant_grille
 import composant_session
+import ecran_admin
 from interface import (
     ICONE_VINYLE,
     LIBELLES,
@@ -26,7 +27,7 @@ from interface import (
     nombre,
     provenance,
 )
-from musytaste import jeu, progression, sessions, spotify
+from musytaste import admin, jeu, progression, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -47,11 +48,10 @@ from musytaste.jeu import (
     synchroniser_xp,
 )
 from musytaste.pseudo import PseudoInvalide, PseudoPris
-from musytaste.reglages import charger
+from musytaste.reglages import charger as charger_defauts, effectifs
 
 st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout="centered")
 
-REGLAGES = charger()
 MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écoutes des joueurs."
 
 # Onglets de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
@@ -86,6 +86,18 @@ def mode_apercu() -> bool:
         return False
 
 
+def admin_id() -> str:
+    """Identifiant (joueurs.id) de l'administrateur des réglages, lu dans le secret ADMIN_JOUEUR_ID ; vide : personne."""
+    try:
+        return str(st.secrets.get("ADMIN_JOUEUR_ID", "")).strip()
+    except FileNotFoundError:
+        return ""
+
+
+def est_admin() -> bool:
+    return admin.est_admin(st.session_state.get("joueur_id"), admin_id())
+
+
 def config_supabase() -> tuple[str, str]:
     conf = secrets_section("supabase")
     return str(conf.get("url", "")).strip(), str(conf.get("cle_secrete", "")).strip()
@@ -104,6 +116,22 @@ def depot_pour(url: str, cle: str):
         except Exception as erreur:  # noqa: BLE001 — affiché dans l'indicateur d'état
             return DepotIndisponible(erreur=erreur)
     return DepotMemoire()
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def reglages_du_jeu(_depot, cle_cache: str) -> tuple[dict, str | None]:
+    """reglages.json avec les valeurs modifiées par l'administrateur, et une éventuelle alerte.
+    Relu au plus toutes les 30 s ; vidé dès que l'administrateur enregistre (tous les joueurs suivent)."""
+    return effectifs(_depot)
+
+
+def charger_reglages() -> tuple[dict, str | None]:
+    url, cle = config_supabase()
+    return reglages_du_jeu(depot(), f"{url}|{hash(cle)}")
+
+
+# Réglages de cet affichage : toute la page est réexécutée à chaque clic, donc à jour sans redémarrer.
+REGLAGES, ALERTE_REGLAGES = charger_reglages()
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -566,6 +594,7 @@ def section_profil(joueur_id: str) -> None:
     if message := st.session_state.pop("pseudo_message", None):
         st.success(message)
     champ_pseudo(joueur_id, fiche[0] or "", "pseudo_compte", "Enregistrer le pseudo")
+    st.caption(f"Identifiant joueur : `{joueur_id}`")  # sert à désigner l'administrateur (docs/SETUP.md)
     etat = progression.etat_niveau(fiche[1], REGLAGES)
     if etat.est_max:
         st.markdown(f"**Niveau {etat.niveau}** · niveau maximum · {nombre(etat.xp_totale)} XP")
@@ -649,6 +678,9 @@ def bouton_deconnexion() -> None:
 def onglet_compte() -> None:
     """Connexion Spotify, déconnexion, historique d'écoute et état de la base de données."""
     st.title("Compte")
+    if est_admin() and st.button("⚙️ Réglages du jeu", key="aller_admin", width="stretch"):
+        st.session_state["ecran"] = "admin"
+        st.rerun()
     if joueur_id := st.session_state.get("joueur_id"):
         section_profil(joueur_id)
     indicateur_base()
@@ -659,6 +691,21 @@ def onglet_compte() -> None:
             st.caption(f"Historique d'écoute : {n} écoutes valides enregistrées.")
         except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
             pass
+
+
+def ecran_admin_du_jeu() -> None:
+    """Écran « Réglages du jeu », réservé à l'administrateur (vérifié aussi par la logique et la base)."""
+    if st.button("← Retour au compte", key="admin_retour", type="tertiary"):
+        st.session_state["ecran"] = "compte"
+        st.rerun()
+    base = depot()
+    memoire = isinstance(base, DepotMemoire)
+    if memoire:  # en mémoire, pas de table `administrateur` : on recopie le secret
+        base.administrateur = admin_id()
+    ecran_admin.afficher(
+        base, st.session_state.get("joueur_id"), admin_id(), charger_defauts(), ALERTE_REGLAGES,
+        reglages_du_jeu.clear, memoire,
+    )
 
 
 def guide_connexion(url_spotify: str) -> None:
@@ -918,6 +965,8 @@ elif ecran == "collection":
     # Page large pour la collection seulement : 8 cartes par ligne sur ordinateur.
     st.set_page_config(layout="wide")
     onglet_collection()
+elif ecran == "admin" and est_admin():
+    ecran_admin_du_jeu()
 else:
     onglet_compte()
 

@@ -5,12 +5,14 @@ Deux implémentations de la même interface :
 - DepotSupabase : la vraie base (schéma dans supabase/schema.sql).
 """
 
+import copy
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
+from musytaste.admin import AccesRefuse, Modification
 from musytaste.catalogue import Entite, decouper_id_carte
 from musytaste.ecoutes import EcouteHistorique
 from musytaste.progression import GainXP
@@ -18,7 +20,7 @@ from musytaste.pseudo import PseudoPris, cle as cle_pseudo
 from musytaste.vinyles import MouvementVinyles, Ouverture, SoldeInsuffisant, cle_bonus, cle_doublon
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
-          "jetons_spotify", "gains_xp", "mouvements_vinyles")
+          "jetons_spotify", "gains_xp", "mouvements_vinyles", "reglages_modifies", "historique_reglages")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 
@@ -74,6 +76,10 @@ class DepotMemoire:
         self._mouvements: list[tuple[str, MouvementVinyles]] = []  # journal : (joueur, mouvement)
         self._verrou = threading.Lock()            # protège `_ouvertures` (l'app sert plusieurs visiteurs à la fois)
         self._ouvertures: set[str] = set()         # joueurs qui ouvrent un booster en ce moment
+        self._reglages: dict[str, object] = {}     # chemin -> valeur modifiée par l'administrateur
+        self._historique_reglages: list[Modification] = []
+        # Tient lieu de la table `administrateur` de Supabase : l'app y recopie le secret ADMIN_JOUEUR_ID.
+        self.administrateur: str | None = None
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
@@ -242,6 +248,26 @@ class DepotMemoire:
         """Mouvements de Vinyles du joueur, du plus ancien au plus récent."""
         return [m for j, m in self._mouvements if j == joueur_id]
 
+    def reglages_modifies(self) -> dict:
+        """Valeurs modifiées par l'administrateur : chemin -> valeur."""
+        return copy.deepcopy(self._reglages)
+
+    def modifier_reglages(self, auteur: str, modifications: list[Modification], moment: datetime) -> None:
+        """Applique les modifications et les ajoute à l'historique, toutes ou aucune.
+        Lève AccesRefuse si `auteur` n'est pas l'administrateur."""
+        if self.administrateur is None or auteur != self.administrateur:
+            raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
+        for m in modifications:
+            if m.retour_au_defaut:
+                self._reglages.pop(m.chemin, None)
+            else:
+                self._reglages[m.chemin] = copy.deepcopy(m.nouvelle)
+            self._historique_reglages.append(replace(m, auteur=auteur, moment=moment))
+
+    def historique_reglages(self, limite: int) -> list[Modification]:
+        """Dernières modifications des réglages, de la plus récente à la plus ancienne."""
+        return list(reversed(self._historique_reglages))[:limite]
+
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé."""
         crees = 0
@@ -289,6 +315,8 @@ class DepotMemoire:
                 "jetons_spotify": len(self._jetons_spotify),
                 "gains_xp": len(self._gains_xp),
                 "mouvements_vinyles": len(self._mouvements),
+                "reglages_modifies": len(self._reglages),
+                "historique_reglages": len(self._historique_reglages),
             },
         )
 
@@ -511,6 +539,41 @@ class DepotSupabase:
             MouvementVinyles(l["source"], l["cle"], l["montant"], l["booster_id"], l["carte_id"],
                              datetime.fromisoformat(l["cree_le"]))
             for l in lignes
+        ]
+
+    def reglages_modifies(self) -> dict:
+        lignes = self._tout_lire("reglages_modifies", "chemin, valeur", ("chemin",))
+        return {ligne["chemin"]: ligne["valeur"] for ligne in lignes}
+
+    def modifier_reglages(self, auteur: str, modifications: list[Modification], moment: datetime) -> None:
+        """Fonction SQL `modifier_reglages` : valeurs et historique changent ensemble, en une transaction.
+        Elle refuse tout joueur autre que celui de la table `administrateur` (traduit en AccesRefuse)."""
+        if not modifications:
+            return
+        lignes = [
+            {"chemin": m.chemin, "ancienne": m.ancienne, "nouvelle": m.nouvelle, "retour_au_defaut": m.retour_au_defaut}
+            for m in modifications
+        ]
+        try:
+            self.db.rpc(
+                "modifier_reglages", {"p_auteur": auteur, "p_modifs": lignes, "p_moment": moment.isoformat()}
+            ).execute()
+        except Exception as erreur:  # noqa: BLE001 — seul le refus de l'administrateur est traduit
+            if "administrateur des réglages" in str(erreur):
+                raise AccesRefuse("Ce joueur n'est pas l'administrateur enregistré dans la base.") from erreur
+            raise
+
+    def historique_reglages(self, limite: int) -> list[Modification]:
+        """Dernières modifications des réglages, de la plus récente à la plus ancienne."""
+        reponse = (
+            self.db.table("historique_reglages")
+            .select("chemin, ancienne_valeur, nouvelle_valeur, retour_au_defaut, auteur, modifie_le")
+            .order("id", desc=True).limit(limite).execute()
+        )
+        return [
+            Modification(l["chemin"], l["ancienne_valeur"], l["nouvelle_valeur"], l["retour_au_defaut"],
+                         l["auteur"], datetime.fromisoformat(l["modifie_le"]))
+            for l in reponse.data or []
         ]
 
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:

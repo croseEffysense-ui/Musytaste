@@ -293,6 +293,6 @@ def test_simulation_gros_auditeur_a_peine_plus_rapide(progressions):
 
 
 def test_reglages_d_xp_coherents():
-    assert list(XP["nouvelle_carte"]) == REGLAGES["raretes"]["ordre"]
-    assert list(XP["palier_maitrise"]) == REGLAGES["maitrise"]["paliers"][1:]
-    assert XP["booster_ecoute_max_par_jour"] == REGLAGES["boosters"]["ecoute"]["plein_rendement_par_jour"]
+    from musytaste.coherence import xp  # règle partagée avec l'écran d'administration
+
+    assert xp(REGLAGES) == []

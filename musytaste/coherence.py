@@ -1,0 +1,185 @@
+"""Règles de cohérence des réglages : vérifiées par les tests sur `config/reglages.json`, et avant
+chaque enregistrement depuis l'écran d'administration.
+
+Chaque règle rend la liste de ses problèmes, en français (vide si tout va bien).
+`incoherences` les applique toutes.
+"""
+
+import re
+
+TOLERANCE = 1e-6  # écart toléré sur un total de 100 % (taux décimaux)
+
+
+def _pct(valeur: float) -> str:
+    return f"{valeur:g} %"
+
+
+def _total_a_100(taux: dict, nom: str, ordre: list[str]) -> list[str]:
+    problemes = []
+    if inconnues := [r for r in taux if r not in ordre]:
+        problemes.append(f"{nom} : rareté inconnue ({', '.join(inconnues)}).")
+    if any(t < 0 for t in taux.values()):
+        problemes.append(f"{nom} : un taux est négatif.")
+    total = sum(taux.values())
+    if abs(total - 100) > TOLERANCE:
+        problemes.append(f"{nom} : les taux totalisent {_pct(total)} au lieu de 100 %.")
+    return problemes
+
+
+def taux_a_100(r: dict) -> list[str]:
+    """Taux standard, taux de chaque emplacement et rareté à la création : 100 % chacun."""
+    ordre = r["raretes"]["ordre"]
+    problemes = _total_a_100(r["raretes"]["taux_standard"], "Taux standard", ordre)
+    for type_booster, booster in r["boosters"].items():
+        for i, emplacement in enumerate(booster["emplacements"], start=1):
+            taux = emplacement.get("taux")
+            if taux == "standard":
+                continue
+            if not isinstance(taux, dict) or not taux:
+                problemes.append(f"Booster {type_booster}, emplacement {i} : taux absents.")
+                continue
+            problemes += _total_a_100(taux, f"Booster {type_booster}, emplacement {i}", ordre)
+    for categorie, poids in r["catalogue"]["rarete_creation"].items():
+        problemes += _total_a_100(poids, f"Rareté à la création ({categorie})", ordre)
+    return problemes
+
+
+def emplacements_des_boosters(r: dict) -> list[str]:
+    """Au moins un emplacement par booster, et `cartes` égal au nombre d'emplacements."""
+    problemes = []
+    for type_booster, booster in r["boosters"].items():
+        n = len(booster["emplacements"])
+        if n == 0:
+            problemes.append(f"Booster {type_booster} : il faut au moins un emplacement.")
+        if booster.get("cartes", n) != n:
+            problemes.append(f"Booster {type_booster} : {booster['cartes']} cartes annoncées pour {n} emplacements.")
+    return problemes
+
+
+def reserves_de_tirage(r: dict) -> list[str]:
+    """Les réserves totalisent 100 % et la part Écoute ami reste supérieure à la part Découverte."""
+    reserves = r["tirage"]["reserves"]
+    problemes = []
+    if abs(sum(reserves.values()) - 100) > TOLERANCE:
+        problemes.append(f"Réserves de tirage : elles totalisent {_pct(sum(reserves.values()))} au lieu de 100 %.")
+    if reserves["ecoute_ami"] <= reserves["decouverte"]:
+        problemes.append(
+            f"Réserves de tirage : la part Écoute ami ({_pct(reserves['ecoute_ami'])}) doit rester supérieure "
+            f"à la part Découverte ({_pct(reserves['decouverte'])})."
+        )
+    return problemes
+
+
+def maitrise(r: dict) -> list[str]:
+    """Multiplicateurs : un par rareté, 1 pour la première, croissants. Seuils : un par palier, de 0, croissants."""
+    conf, problemes = r["maitrise"], []
+    multiplicateurs = conf["multiplicateur_rarete"]
+    valeurs = list(multiplicateurs.values())
+    if list(multiplicateurs) != r["raretes"]["ordre"]:
+        problemes.append("Maîtrise : il faut un multiplicateur par rareté, dans l'ordre des raretés.")
+    elif valeurs[0] != 1 or not all(a < b for a, b in zip(valeurs, valeurs[1:])):
+        problemes.append("Maîtrise : les multiplicateurs de rareté commencent à 1 et augmentent avec la rareté.")
+    for categorie, seuils in conf["seuils"].items():
+        if len(seuils) != len(conf["paliers"]):
+            problemes.append(f"Seuils de maîtrise ({categorie}) : il faut un seuil par palier.")
+        elif seuils[0] != 0 or not all(a < b for a, b in zip(seuils, seuils[1:])):
+            problemes.append(f"Seuils de maîtrise ({categorie}) : ils commencent à 0 et augmentent d'un palier à l'autre.")
+    return problemes
+
+
+def xp(r: dict) -> list[str]:
+    """Gains d'XP : un par rareté et par palier (sauf le premier) ; plafond égal au plein rendement d'écoute."""
+    conf, problemes = r["progression"]["xp"], []
+    if list(conf["nouvelle_carte"]) != r["raretes"]["ordre"]:
+        problemes.append("XP : il faut un gain de nouvelle carte par rareté.")
+    if list(conf["palier_maitrise"]) != r["maitrise"]["paliers"][1:]:
+        problemes.append("XP : il faut un gain par palier de maîtrise (sauf le premier).")
+    if conf["booster_ecoute_max_par_jour"] != r["boosters"]["ecoute"]["plein_rendement_par_jour"]:
+        problemes.append(
+            "XP : le nombre de boosters d'écoute qui rapportent de l'XP doit être égal à leur plein rendement par jour."
+        )
+    if conf["set_complete_min"] > conf["set_complete_max"]:
+        problemes.append("XP : le gain minimum d'un set complété dépasse le maximum.")
+    if conf["serie_bonus_pct_par_jour"] > conf["serie_bonus_pct_max"]:
+        problemes.append("XP : le bonus de série par jour dépasse son maximum.")
+    if r["progression"]["niveau_max"] < 1:
+        problemes.append("Niveaux : le niveau maximum doit être au moins 1.")
+    return problemes
+
+
+def vinyles(r: dict) -> list[str]:
+    """Un doublon rapporte moins que le coût de fabrication ; chaque type de booster a un bonus valide."""
+    raretes, problemes = r["raretes"], []
+    ordre = raretes["ordre"]
+    if not list(raretes["vinyles_doublon"]) == ordre == list(raretes["cout_fabrication"]):
+        problemes.append("Vinyles : il faut une valeur de doublon et un coût de fabrication par rareté.")
+    else:
+        for rarete in ordre:
+            if not 0 < raretes["vinyles_doublon"][rarete] < raretes["cout_fabrication"][rarete]:
+                problemes.append(f"Vinyles ({rarete}) : un doublon rapporte plus de 0 et moins que le coût de fabrication.")
+    for type_booster in r["boosters"]:
+        conf = r["vinyles"]["bonus_booster"].get(type_booster)
+        if conf is None:
+            problemes.append(f"Vinyles : le booster {type_booster} n'a pas de bonus.")
+            continue
+        if not 0 <= conf["probabilite_pct"] <= 100:
+            problemes.append(f"Vinyles ({type_booster}) : la probabilité de bonus est entre 0 et 100 %.")
+        if not conf["montants"] or not all(int(m) > 0 and p > 0 for m, p in conf["montants"].items()):
+            problemes.append(f"Vinyles ({type_booster}) : les montants et leurs poids sont positifs.")
+    return problemes
+
+
+def boosters_d_ecoute(r: dict) -> list[str]:
+    conf = r["boosters"]["ecoute"]
+    if conf["plein_rendement_par_jour"] > conf["max_par_jour"]:
+        return ["Booster d'écoute : le plein rendement par jour dépasse le maximum par jour."]
+    return []
+
+
+def tirage(r: dict) -> list[str]:
+    """Usure, pitié et repli renvoient à des valeurs possibles."""
+    conf, problemes = r["tirage"], []
+    if not 0 <= conf["usure"]["plancher"] <= 1:
+        problemes.append("Usure : le plancher est entre 0 et 1.")
+    if conf["usure"]["demi_vie_tirages"] <= 0:
+        problemes.append("Usure : la demi-vie doit être positive.")
+    if conf["pitie"]["pas_pct"] > conf["pitie"]["max_pct"]:
+        problemes.append("Pitié : le pas dépasse le maximum.")
+    if conf["pitie"]["rarete_visee"] not in r["raretes"]["ordre"]:
+        problemes.append("Pitié : la rareté visée doit être une rareté du jeu.")
+    if conf["sans_ami_vers"] not in conf["reserves"]:
+        problemes.append("Tirage : la réserve de repli sans ami doit être une réserve de tirage.")
+    if r["maitrise"]["pre_maitrise_plafond"] not in r["maitrise"]["paliers"]:
+        problemes.append("Pré-maîtrise : le plafond doit être un palier de maîtrise.")
+    return problemes
+
+
+def pseudo(r: dict) -> list[str]:
+    """Longueurs cohérentes, caractères autorisés lisibles, pseudo par défaut lui-même valide."""
+    from musytaste.pseudo import erreur  # import local : pseudo.py ne dépend pas de ce module
+
+    conf, problemes = r["joueurs"]["pseudo"], []
+    if not 1 <= conf["longueur_min"] <= conf["longueur_max"]:
+        return ["Pseudo : la longueur minimale est au moins 1 et ne dépasse pas la longueur maximale."]
+    try:
+        re.compile(f"[{conf['caracteres_autorises']}]+")
+    except re.error:
+        return ["Pseudo : la liste des caractères autorisés n'est pas lisible (expression régulière)."]
+    if raison := erreur(conf["par_defaut"], r):
+        problemes.append(f"Pseudo par défaut refusé par ses propres règles : {raison}")
+    return problemes
+
+
+REGLES = (taux_a_100, emplacements_des_boosters, reserves_de_tirage, maitrise, xp, vinyles,
+          boosters_d_ecoute, tirage, pseudo)
+
+
+def incoherences(reglages: dict) -> list[str]:
+    """Problèmes de cohérence de tous les réglages ; une structure abîmée est signalée, pas levée."""
+    problemes = []
+    for regle in REGLES:
+        try:
+            problemes += regle(reglages)
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as erreur:
+            problemes.append(f"Réglages mal formés ({regle.__name__}) : {type(erreur).__name__} {erreur}.")
+    return problemes

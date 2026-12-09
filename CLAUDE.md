@@ -5,18 +5,19 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 
 ## Références
 - Règles du jeu : `docs/game-design.md` (fait foi). Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
-- Chiffres d'équilibrage : `config/reglages.json`.
+- Chiffres d'équilibrage : `config/reglages.json` (valeurs par défaut), éventuellement surchargés en direct par l'administrateur depuis l'écran « Réglages du jeu » (valeurs gardées dans Supabase, voir `docs/SETUP.md`, section 8).
 - Configuration de l'environnement : `docs/SETUP.md`.
 
 ## Organisation du code
 - `app.py` : point d'entrée Streamlit, uniquement de l'interface.
 - `musytaste/` : logique de jeu en Python pur (tirage, maîtrise, XP, échanges, anti-triche), sans dépendance à Streamlit, pour être réutilisée plus tard par l'app Android ou un serveur.
 - `tests/` : tests `pytest`, dont les simulations (100 000 boosters, progression, triche, cohérence des réglages).
+- `ecran_admin.py` : écran « Réglages du jeu », réservé à l'administrateur (secret `ADMIN_JOUEUR_ID`).
 - Outils de test (avancer le temps, simuler une écoute, forcer un tirage, fixer le niveau) affichés seulement si le secret `MODE_APERCU` vaut `true`.
 
 ## Règles de travail
 1. Ne jamais travailler sur `main` : créer une branche `feature/<sujet>` ou `fix/<sujet>`, puis ouvrir une demande de fusion.
-2. Tout chiffre d'équilibrage se lit dans `config/reglages.json`. Aucun nombre de règle de jeu écrit en dur dans le code.
+2. Tout chiffre d'équilibrage se lit dans `config/reglages.json`. Aucun nombre de règle de jeu écrit en dur dans le code. Dans l'app, les réglages viennent de `musytaste.reglages.effectifs` (fichier + valeurs de l'administrateur) ; les tests utilisent `charger()` (fichier seul). Une règle de cohérence entre réglages va dans `musytaste/coherence.py` (utilisée par les tests et par l'écran d'administration) ; un nouveau paramètre reçoit son libellé et ses bornes dans `config/reglages_admin.json`.
 3. Chaque règle de jeu ajoutée ou modifiée a un test. `pytest` doit passer avant de pousser.
 4. Quand une règle change, mettre à jour `docs/game-design.md` dans la même demande de fusion.
 5. Pousser le travail sur GitHub à la fin de chaque tâche.
@@ -32,5 +33,6 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 ## Priorités actuelles
 Version Streamlit, dans l'ordre de la section 9 de `docs/game-design.md`.
 - Fait : étape 1 (catalogue dynamique, booster quotidien, collection, Supabase, connexion Spotify avec import à chaque visite).
+- Fait : écran « Réglages du jeu » (modification en direct des réglages par l'administrateur, avec historique).
 - En cours : étape 3, maîtrise liée à l'écoute, pré-maîtrise, XP, niveaux, pseudo et Vinyles (doublons, bonus de booster) faits ; restent le bonus de maîtrise des doublons et la fabrication.
 - Ensuite : étape 2 (outils de test manquants : avancer le temps, forcer un tirage), puis remise en ordre du dépôt (fusion dans `main`, contrôles automatiques).

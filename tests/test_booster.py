@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import pytest
 
+from musytaste import coherence
 from musytaste.booster import (
     atteint_rarete_visee,
     bonus_pitie,
@@ -29,15 +30,13 @@ def tous_les_taux():
             yield f"{nom}[{i}]", taux_emplacement(emplacement, REGLAGES)
 
 
-@pytest.mark.parametrize("nom,taux", list(tous_les_taux()))
-def test_les_taux_totalisent_100(nom, taux):
-    assert sum(taux.values()) == pytest.approx(100), nom
+def test_les_taux_totalisent_100():
+    # Règle partagée avec l'écran d'administration (musytaste/coherence.py, tests dans test_coherence.py).
+    assert coherence.taux_a_100(REGLAGES) == []
 
 
 def test_ecoute_ami_superieur_a_decouverte():
-    reserves = REGLAGES["tirage"]["reserves"]
-    assert reserves["ecoute_ami"] > reserves["decouverte"]
-    assert sum(reserves.values()) == 100
+    assert coherence.reserves_de_tirage(REGLAGES) == []
 
 
 def test_catalogue_vide_donne_un_booster_vide():

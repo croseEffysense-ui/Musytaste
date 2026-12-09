@@ -69,11 +69,10 @@ def test_carte_morceau_porte_le_nom_de_son_album():
 
 
 def test_poids_de_rarete_coherents():
-    ordre = REGLAGES["raretes"]["ordre"]
-    for categorie in CATEGORIES_DYNAMIQUES:
-        poids = REGLAGES["catalogue"]["rarete_creation"][categorie]
-        assert sum(poids.values()) == pytest.approx(100), categorie
-        assert set(poids) <= set(ordre), categorie
+    from musytaste.coherence import taux_a_100  # règle partagée avec l'écran d'administration
+
+    assert set(CATEGORIES_DYNAMIQUES) <= set(REGLAGES["catalogue"]["rarete_creation"])
+    assert taux_a_100(REGLAGES) == []
 
 
 def test_toutes_les_raretes_possibles_pour_chaque_categorie():

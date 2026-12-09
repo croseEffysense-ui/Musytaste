@@ -83,10 +83,9 @@ SEUILS_ATTENDUS = {  # tableau de la section 2.3 du document de conception
 
 
 def test_multiplicateurs_coherents():
-    multiplicateurs = CONF["multiplicateur_rarete"]
-    assert list(multiplicateurs) == ORDRE
-    valeurs = list(multiplicateurs.values())
-    assert valeurs[0] == 1 and all(a < b for a, b in zip(valeurs, valeurs[1:]))
+    from musytaste.coherence import maitrise  # règle partagée avec l'écran d'administration
+
+    assert maitrise(REGLAGES) == []
 
 
 @pytest.mark.parametrize("cle,attendu", SEUILS_ATTENDUS.items())

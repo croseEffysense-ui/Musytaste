@@ -1,0 +1,286 @@
+"""Écran « Réglages du jeu » : l'administrateur modifie en direct les chiffres du jeu.
+
+Les formulaires sont générés à partir des réglages (musytaste.admin.champs) : un paramètre ajouté à
+config/reglages.json apparaît ici sans changer ce fichier. Les changements restent dans un brouillon
+(st.session_state) jusqu'à « Enregistrer » ; rien n'est écrit si une valeur est refusée.
+"""
+
+import json
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+import streamlit as st
+
+from musytaste import admin
+from musytaste.admin import DEFAUT, AccesRefuse, Champ, ReglagesRefuses
+from musytaste.reglages import appliquer
+
+BROUILLON = "admin_brouillon"
+VERSION = "admin_version"  # change pour recréer les champs (annuler, valeur par défaut, emplacement ajouté)
+HISTORIQUE_AFFICHE = 20    # dernières modifications montrées (affichage, pas une règle de jeu)
+
+
+def texte_valeur(valeur) -> str:
+    """Valeur lisible dans une légende ou l'historique."""
+    if valeur is None:
+        return "—"
+    if isinstance(valeur, bool):
+        return "oui" if valeur else "non"
+    if isinstance(valeur, (int, float)):
+        return f"{valeur:g}"
+    if isinstance(valeur, list) and valeur and all(isinstance(v, dict) for v in valeur):
+        standard = sum(1 for v in valeur if v.get("taux") == "standard")
+        return f"{len(valeur)} emplacements ({standard} au taux standard)"
+    if isinstance(valeur, list):
+        return " / ".join(texte_valeur(v) for v in valeur)
+    if isinstance(valeur, str):
+        return valeur
+    return json.dumps(valeur, ensure_ascii=False)
+
+
+def _propre(valeur):
+    """5.0 → 5 : garde les entiers entiers dans la base et l'historique."""
+    if isinstance(valeur, float) and valeur.is_integer():
+        return int(valeur)
+    if isinstance(valeur, list):
+        return [_propre(v) for v in valeur]
+    if isinstance(valeur, dict):
+        return {k: _propre(v) for k, v in valeur.items()}
+    return valeur
+
+
+def _cle(champ: Champ, suffixe: str = "") -> str:
+    return f"admin:{champ.chemin}:{suffixe}:{st.session_state[VERSION]}"
+
+
+def _nombre(champ: Champ, libelle: str, valeur, cle: str, desactive: bool = False):
+    if champ.decimal:
+        return st.number_input(
+            libelle, value=float(valeur), step=0.1, format="%g", key=cle, disabled=desactive,
+            min_value=None if champ.min is None else float(champ.min),
+            max_value=None if champ.max is None else float(champ.max),
+        )
+    return st.number_input(
+        libelle, value=int(valeur), step=1, key=cle, disabled=desactive,
+        min_value=None if champ.min is None else int(champ.min),
+        max_value=None if champ.max is None else int(champ.max),
+    )
+
+
+def _emplacements(champ: Champ, valeur: list, reglages: dict) -> list:
+    """Un bloc par emplacement : taux standard, ou taux propres par rareté (total 100 %)."""
+    ordre = reglages["raretes"]["ordre"]
+    presentation = admin.charger_presentation()
+    nouveaux = []
+    for i, emplacement in enumerate(valeur):
+        with st.container(border=True):
+            standard = st.toggle(
+                f"Emplacement {i + 1} : taux standard", value=emplacement.get("taux") == "standard",
+                key=_cle(champ, f"{i}:standard"),
+            )
+            if standard:
+                nouveaux.append({"taux": "standard"})
+                continue
+            depart = reglages["raretes"]["taux_standard"] if emplacement.get("taux") == "standard" else emplacement["taux"]
+            taux = {}
+            for rarete in ordre:
+                t = st.number_input(
+                    f"{presentation['noms'].get(rarete, rarete)} (%)", value=float(depart.get(rarete, 0)),
+                    min_value=0.0, max_value=100.0, step=0.5, format="%g", key=_cle(champ, f"{i}:{rarete}"),
+                )
+                if t:
+                    taux[rarete] = _propre(t)
+            total = sum(taux.values())
+            (st.caption if abs(total - 100) < 1e-6 else st.error)(f"Total : {total:g} %")
+            nouveaux.append({"taux": taux})
+    with st.container(horizontal=True):
+        if st.button("＋ Emplacement", key=_cle(champ, "ajouter"), disabled=champ.max is not None and len(valeur) >= champ.max):
+            st.session_state[BROUILLON][champ.chemin] = nouveaux + [{"taux": "standard"}]
+            st.session_state[VERSION] += 1
+            st.rerun()
+        if st.button("− Dernier emplacement", key=_cle(champ, "retirer"),
+                     disabled=len(valeur) <= (champ.min or 1)):
+            st.session_state[BROUILLON][champ.chemin] = nouveaux[:-1]
+            st.session_state[VERSION] += 1
+            st.rerun()
+    return nouveaux
+
+
+def _saisie(champ: Champ, valeur, reglages: dict):
+    """Le champ de saisie adapté au genre du réglage ; rend la valeur saisie."""
+    if champ.genre == "nombre":
+        return _nombre(champ, champ.libelle, valeur, _cle(champ), champ.lecture_seule)
+    if champ.genre == "booleen":
+        return st.toggle(champ.libelle, value=valeur, key=_cle(champ))
+    if champ.genre == "texte":
+        return st.text_input(champ.libelle, value=valeur, key=_cle(champ))
+    if champ.genre == "choix":
+        noms = admin.charger_presentation()["noms"]
+        options = list(champ.choix)
+        return st.selectbox(champ.libelle, options, index=options.index(valeur) if valeur in options else 0,
+                            format_func=lambda o: noms.get(o, o), key=_cle(champ))
+    if champ.genre == "liste":
+        st.markdown(f"**{champ.libelle}**")
+        return [_nombre(champ, element, v, _cle(champ, str(i))) for i, (element, v) in enumerate(zip(champ.elements, valeur))]
+    st.markdown(f"**{champ.libelle}**")
+    return _emplacements(champ, valeur, reglages)
+
+
+def _champ(champ: Champ, actuelle, brouillon: dict, reglages: dict) -> None:
+    """Saisie, valeur par défaut et état (modifié, non enregistré) d'un réglage."""
+    en_cours = brouillon.get(champ.chemin, actuelle)
+    affichee = champ.defaut if en_cours == DEFAUT else en_cours
+    saisie = _propre(_saisie(champ, affichee, reglages))
+    if not champ.lecture_seule:
+        if saisie != actuelle:
+            brouillon[champ.chemin] = saisie
+        else:
+            brouillon.pop(champ.chemin, None)
+    if champ.chemin in brouillon:
+        etat = "🟡 Non enregistré"
+    elif actuelle != champ.defaut:
+        etat = "🟠 Modifié"
+    else:
+        etat = "Valeur par défaut"
+    defaut = "" if etat == "Valeur par défaut" else f" · défaut : {texte_valeur(champ.defaut)}"
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(f"{etat}{defaut}" + (f" · {champ.aide}" if champ.aide else ""))
+        if not champ.lecture_seule and brouillon.get(champ.chemin, actuelle) != champ.defaut:
+            if st.button("↺", key=_cle(champ, "defaut"), help="Revenir à la valeur par défaut", type="tertiary"):
+                brouillon[champ.chemin] = DEFAUT
+                st.session_state[VERSION] += 1
+                st.rerun()
+
+
+def _suivre_les_emplacements(liste: list[Champ], actuelles: dict, brouillon: dict) -> None:
+    """« Cartes par booster » suit le nombre d'emplacements du brouillon."""
+    par_chemin = {c.chemin: c for c in liste}
+    for champ in liste:
+        if champ.genre != "emplacements" or champ.chemin not in brouillon:
+            continue
+        cartes = champ.chemin.rsplit(".", 1)[0] + ".cartes"
+        if cartes not in par_chemin:
+            continue
+        valeur = brouillon[champ.chemin]
+        n = len(champ.defaut if valeur == DEFAUT else valeur)
+        if n == actuelles.get(cartes, par_chemin[cartes].defaut):
+            brouillon.pop(cartes, None)
+        else:
+            brouillon[cartes] = n
+
+
+def _historique(depot, liste: list[Champ], fuseau: str) -> None:
+    st.subheader("Dernières modifications")
+    try:
+        historique = depot.historique_reglages(HISTORIQUE_AFFICHE)
+    except Exception:  # noqa: BLE001 — base injoignable : déjà signalé plus haut
+        st.caption("Historique illisible pour l'instant.")
+        return
+    if not historique:
+        st.caption("Aucune modification pour l'instant.")
+        return
+    libelles = {c.chemin: f"{c.groupe} › {c.libelle}" if c.groupe else c.libelle for c in liste}
+    pseudos: dict = {}
+    for m in historique:
+        if m.auteur not in pseudos:
+            try:
+                pseudos[m.auteur] = depot.pseudo_joueur(m.auteur) if m.auteur else None
+            except Exception:  # noqa: BLE001
+                pseudos[m.auteur] = None
+        quand = f"{m.moment.astimezone(ZoneInfo(fuseau)):%d/%m %H:%M}" if m.moment else ""
+        retour = " (valeur par défaut)" if m.retour_au_defaut else ""
+        st.caption(
+            f"{quand} · {pseudos[m.auteur] or 'inconnu'} · **{libelles.get(m.chemin, m.chemin)}** : "
+            f"{texte_valeur(m.ancienne)} → {texte_valeur(m.nouvelle)}{retour}"
+        )
+
+
+def afficher(
+    depot, joueur_id: str, admin_id: str, defauts: dict, alerte: str | None, apres_enregistrement, memoire: bool = False
+) -> None:
+    """L'écran entier. `apres_enregistrement` : vide le cache des réglages de l'app ;
+    `memoire` : base non configurée, les valeurs modifiées seront perdues au redémarrage."""
+    st.session_state.setdefault(BROUILLON, {})
+    st.session_state.setdefault(VERSION, 0)
+    brouillon: dict = st.session_state[BROUILLON]
+    st.title("Réglages du jeu")
+    if not admin.est_admin(joueur_id, admin_id):  # deuxième vérification : l'écran ne suffit pas à y entrer
+        st.error("Réservé à l'administrateur.")
+        return
+    if message := st.session_state.pop("admin_message", None):
+        st.success(message)
+    if memoire:
+        st.warning("Base non configurée : les réglages modifiés seront perdus au redémarrage de l'app.")
+    if alerte:
+        st.warning(alerte)
+    try:
+        actuelles = depot.reglages_modifies()
+    except Exception as erreur:  # noqa: BLE001 — sans la base, on ne peut rien modifier
+        st.error(f"Base injoignable ({type(erreur).__name__}) : le jeu utilise reglages.json, rien n'est modifiable.")
+        return
+
+    liste = admin.champs(defauts)
+    reglages, _ = appliquer(defauts, {c: v for c, v in actuelles.items() if c in {x.chemin for x in liste}})
+    st.info(
+        f"{len(actuelles)} valeur(s) modifiée(s) par rapport à reglages.json. Les simulations (pytest) ne sont pas "
+        "relancées à l'enregistrement : seules les règles de cohérence sont vérifiées."
+    )
+    if inconnues := sorted(set(actuelles) - {c.chemin for c in liste}):
+        st.warning(f"Valeurs ignorées, leur réglage n'existe plus : {', '.join(inconnues)}. "
+                   "« Tout remettre par défaut » les efface.")
+
+    titres = admin.sections(liste)
+    # Libellés fixes : un compteur dans le menu changerait ses options à chaque saisie.
+    section = st.selectbox("Section", [t for t, _ in titres], key="admin_section")
+    if aide := dict(titres)[section]:
+        st.caption(aide)
+    modifiees = {t: sum(1 for c in liste if c.section == t and (c.chemin in actuelles or c.chemin in brouillon))
+                 for t, _ in titres}
+    if resume := " · ".join(f"{t} ({n})" for t, n in modifiees.items() if n):
+        st.caption(f"Sections modifiées : {resume}")
+    du_groupe = None
+    for champ in (c for c in liste if c.section == section):
+        if champ.groupe and champ.groupe != du_groupe:
+            st.markdown(f"##### {champ.groupe}")
+        du_groupe = champ.groupe
+        _champ(champ, actuelles.get(champ.chemin, champ.defaut), brouillon, reglages)
+    _suivre_les_emplacements(liste, actuelles, brouillon)
+
+    if st.button("↺ Remettre la section par défaut", key="admin_defaut_section", width="stretch"):
+        for c in liste:
+            if c.section == section and (c.chemin in actuelles or c.chemin in brouillon):
+                brouillon[c.chemin] = DEFAUT
+        st.session_state[VERSION] += 1
+        st.rerun()
+
+    st.divider()
+    en_attente = admin.modifications(defauts, actuelles, brouillon)
+    if st.button(f"Enregistrer ({len(en_attente)})", type="primary", key="admin_enregistrer",
+                 disabled=not en_attente, width="stretch"):
+        try:
+            faites = admin.enregistrer(depot, joueur_id, admin_id, brouillon, defauts, datetime.now(timezone.utc))
+        except ReglagesRefuses as refus:
+            st.error("Rien n'a été enregistré :\n" + "\n".join(f"- {r}" for r in refus.raisons))
+        except AccesRefuse as refus:
+            st.error(str(refus))
+        except Exception as erreur:  # noqa: BLE001 — base injoignable au moment d'écrire
+            st.error(f"Rien n'a été enregistré : base injoignable ({type(erreur).__name__}).")
+        else:
+            brouillon.clear()
+            st.session_state[VERSION] += 1
+            st.session_state["admin_message"] = f"{len(faites)} réglage(s) enregistré(s), appliqué(s) tout de suite."
+            apres_enregistrement()
+            st.rerun()
+    if st.button("Annuler les modifications en cours", key="admin_annuler", disabled=not brouillon, width="stretch"):
+        brouillon.clear()
+        st.session_state[VERSION] += 1
+        st.rerun()
+    if st.button("Tout remettre par défaut", key="admin_defaut_tout", disabled=not actuelles, width="stretch"):
+        brouillon.clear()
+        brouillon.update({chemin: DEFAUT for chemin in actuelles})
+        st.session_state[VERSION] += 1
+        st.rerun()
+    st.caption("Les retours aux valeurs par défaut s'appliquent eux aussi en appuyant sur « Enregistrer ».")
+
+    st.divider()
+    _historique(depot, liste, reglages["temps"]["fuseau_horaire"])

@@ -67,12 +67,13 @@ Limites actuelles :
 
 ## 7. Base de données Supabase
 - [ ] Créer un compte sur https://supabase.com (connexion avec GitHub possible), puis **New project** : région Europe (Paris ou Francfort), mot de passe de base généré et rangé dans un gestionnaire de mots de passe.
-- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `sessions`, `artistes`, `albums`, `morceaux`, `album_artistes`, `morceau_artistes`, `ecoutes`, `jetons_spotify`, `gains_xp`, `mouvements_vinyles`.
+- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `sessions`, `artistes`, `albums`, `morceaux`, `album_artistes`, `morceau_artistes`, `ecoutes`, `jetons_spotify`, `gains_xp`, `mouvements_vinyles`, `administrateur`, `reglages_modifies`, `historique_reglages`.
 - Base déjà créée avant le catalogue dynamique : appliquer une fois `supabase/migrations/20261208120000_catalogue_dynamique.sql` (⚠️ efface joueurs, collections et boosters). Les migrations ne sont jamais lancées automatiquement.
 - Base déjà créée avant la maîtrise : appliquer une fois `supabase/migrations/20261208180000_historique_maitrise.sql` (n'efface rien ; ajoute l'historique d'écoute et l'accès Spotify gardé). À faire avant de déployer le code qui l'utilise.
 - Base déjà créée avant le compteur de tirages : appliquer une fois `supabase/migrations/20261209100000_rarete_tirages.sql` (⚠️ efface les collections et les boosters de tous les joueurs ; garde joueurs, sessions, accès Spotify et historique d'écoute ; tire une nouvelle rareté pour chaque carte et ajoute le compteur de tirages). À faire avant de déployer le code qui l'utilise.
 - Base déjà créée avant les niveaux : appliquer une fois `supabase/migrations/20261210090000_niveaux_joueurs.sql` (n'efface rien ; ajoute le pseudo et l'XP des joueurs et le journal `gains_xp`). À faire avant de déployer le code qui l'utilise.
 - Base déjà créée avant les Vinyles : appliquer une fois `supabase/migrations/20261211090000_vinyles.sql` (n'efface rien ; ajoute le solde de Vinyles des joueurs, le journal `mouvements_vinyles`, la clé des boosters et la fonction `ouvrir_booster`). À faire avant de déployer le code qui l'utilise : sans elle, l'ouverture d'un booster échoue.
+- Base déjà créée avant l'écran « Réglages du jeu » : appliquer une fois `supabase/migrations/20261212090000_reglages_admin.sql` (n'efface rien ; ajoute les tables `administrateur`, `reglages_modifies`, `historique_reglages` et la fonction `modifier_reglages`). Sans elle, le jeu garde simplement les valeurs de `config/reglages.json` et l'écran ne peut rien enregistrer. Puis désigner l'administrateur (section 8).
 - [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
   - la **Project URL** (`https://xxxx.supabase.co`) ;
   - la clé **secret** (`sb_secret_…`) ou, sur un ancien projet, la clé **service_role**.
@@ -88,3 +89,25 @@ Sécurité :
 - La clé secrète donne tous les droits sur la base : uniquement dans les secrets, jamais dans le code, une capture d'écran ou un message.
 - Les tables ont la sécurité par ligne (RLS) activée sans règle : la clé publique (anon / publishable) ne peut rien lire. Ne pas ajouter de règle sans en parler.
 - Le projet gratuit se met en pause après une semaine sans activité : le relancer d'un clic depuis le tableau de bord Supabase.
+
+## 8. Administrateur des réglages du jeu
+L'écran « ⚙️ Réglages du jeu » (dans l'écran Compte) modifie en direct les chiffres de `config/reglages.json`, sans redéployer. Il est réservé à un seul joueur, désigné à deux endroits qui doivent correspondre :
+- [ ] Se connecter à l'app avec son compte Spotify, ouvrir l'écran Compte (toucher son pseudo) et copier l'**Identifiant joueur** affiché sous le pseudo (identifiant de la table `joueurs`, pas un secret).
+- [ ] Dans les secrets de l'app Streamlit (et `.streamlit/secrets.toml` en local), ajouter en haut, hors de toute section :
+  ```toml
+  ADMIN_JOUEUR_ID = "identifiant copié"
+  ```
+  Le bouton « ⚙️ Réglages du jeu » n'apparaît que pour ce joueur.
+- [ ] Dans Supabase, **SQL Editor → New query** (après la migration `20261212090000_reglages_admin.sql`) :
+  ```sql
+  insert into administrateur (joueur_id) values ('identifiant copié')
+  on conflict (seul) do update set joueur_id = excluded.joueur_id;
+  ```
+  La base refuse toute modification venant d'un autre joueur, même si le code se trompait.
+
+Fonctionnement :
+- `config/reglages.json` reste la référence par défaut. Les valeurs modifiées sont gardées dans `reglages_modifies` et appliquées par-dessus ; chaque modification (ancienne et nouvelle valeur, auteur, date) est ajoutée à `historique_reglages`.
+- Une modification s'applique à tous les joueurs au clic suivant (au plus 30 s sur une autre instance). Si Supabase est injoignable, ou si une valeur gardée n'est plus cohérente avec `reglages.json` après un déploiement, l'app retombe sur `reglages.json` et le signale dans l'écran.
+- Avant d'enregistrer : types, bornes et règles de cohérence (`musytaste/coherence.py`, les mêmes que les tests). Les simulations ne sont pas relancées.
+- Libellés, aides, bornes et sections de l'écran : `config/reglages_admin.json`. Un paramètre ajouté à `reglages.json` apparaît tout seul (section « Autres » tant qu'il n'a pas de section).
+- Les tests et simulations (`pytest`) lisent toujours `reglages.json` seul.

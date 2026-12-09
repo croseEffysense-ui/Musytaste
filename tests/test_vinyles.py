@@ -408,12 +408,7 @@ def test_simulation_petit_catalogue_plus_rapide(simulations):
 
 
 def test_reglages_de_vinyles_coherents():
-    ordre = RARETES["ordre"]
-    assert list(RARETES["vinyles_doublon"]) == ordre == list(RARETES["cout_fabrication"])
-    for rarete in ordre:
-        assert 0 < RARETES["vinyles_doublon"][rarete] < RARETES["cout_fabrication"][rarete]
-    for type_booster in REGLAGES["boosters"]:
-        conf = BONUS[type_booster]  # chaque type de booster a son bonus
-        assert 0 <= conf["probabilite_pct"] <= 100
-        assert conf["montants"] and all(int(m) > 0 and p > 0 for m, p in conf["montants"].items())
+    from musytaste.coherence import vinyles as regle_vinyles  # règle partagée avec l'écran d'administration
+
+    assert regle_vinyles(REGLAGES) == []
     assert set(vinyles.SOURCES_DEPENSE) <= set(vinyles.SOURCES)

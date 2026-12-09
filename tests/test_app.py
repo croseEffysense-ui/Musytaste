@@ -21,8 +21,9 @@ BOUTON_OUVRIR = "Ouvrir sans glisser"  # même effet que glisser sur le paquet, 
 
 @pytest.fixture(autouse=True)
 def base_neuve():
-    """Chaque test part d'un dépôt en mémoire neuf, donc d'un catalogue vide."""
+    """Chaque test part d'un dépôt en mémoire neuf, donc d'un catalogue vide (et sans réglage modifié)."""
     st.cache_resource.clear()
+    st.cache_data.clear()
 
 
 def remplir_catalogue() -> AppTest:
@@ -592,3 +593,103 @@ def test_outils_de_vinyles_crediter_et_fixer_le_solde():
     next(n for n in app.number_input if n.label == "Solde de Vinyles").set_value(0).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le solde").click().run()
     assert solde_affiche(app) == 0
+
+
+# --- Réglages du jeu (administrateur) ---
+
+ADMIN = "joueur-admin"
+TITRE_ADMIN = "⚙️ Réglages du jeu"
+
+
+def compte_de(joueur: str | None, admin: str | None) -> AppTest:
+    app = AppTest.from_file("../app.py")
+    if admin is not None:
+        app.secrets["ADMIN_JOUEUR_ID"] = admin
+    if joueur:
+        app.session_state["joueur_id"] = joueur
+    return aller(app.run(), "compte")
+
+
+def ecran_admin() -> AppTest:
+    app = compte_de(ADMIN, ADMIN)
+    app.button(key="aller_admin").click().run()
+    assert not app.exception
+    return app
+
+
+def section(app: AppTest, titre: str) -> AppTest:
+    app.selectbox(key="admin_section").set_value(titre).run()
+    assert not app.exception
+    return app
+
+
+def test_bouton_admin_absent_sans_secret_et_pour_les_autres_joueurs():
+    assert not any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, None).button)
+    assert not any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, "").button)
+    assert not any(b.label == TITRE_ADMIN for b in compte_de("autre-joueur", ADMIN).button)
+    assert not any(b.label == TITRE_ADMIN for b in compte_de(None, ADMIN).button)
+    assert any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, ADMIN).button)
+
+
+def test_compte_affiche_l_identifiant_du_joueur():
+    assert any(ADMIN in c.value for c in compte_de(ADMIN, None).caption)
+
+
+def test_ecran_admin_inaccessible_en_forcant_la_navigation():
+    app = AppTest.from_file("../app.py")
+    app.secrets["ADMIN_JOUEUR_ID"] = ADMIN
+    app.session_state["joueur_id"] = "autre-joueur"
+    app.session_state["ecran"] = "admin"
+    app.run()
+    assert not any(t.value == "Réglages du jeu" for t in app.title)
+    assert not any(s.key == "admin_section" for s in app.selectbox)
+
+
+def test_ecran_admin_toutes_les_sections_sans_erreur():
+    app = ecran_admin()
+    assert any(t.value == "Réglages du jeu" for t in app.title)
+    for titre in app.selectbox(key="admin_section").options:
+        section(app, titre)
+        assert app.number_input or app.toggle or app.selectbox, titre
+
+
+def test_valeur_refusee_affiche_la_raison_et_n_enregistre_rien():
+    app = section(ecran_admin(), "Taux de rareté et garanties")
+    app.number_input(key="admin:raretes.taux_standard.commune::0").set_value(60).run()
+    assert any("Non enregistré" in c.value for c in app.caption)
+    app.button(key="admin_enregistrer").click().run()
+    assert any("Rien n'a été enregistré" in e.value and "98 %" in e.value for e in app.error)
+    assert any("Aucune modification" in c.value for c in app.caption)
+
+
+def test_modification_enregistree_appliquee_tout_de_suite_et_historisee():
+    remplir_catalogue()
+    app = section(ecran_admin(), "Taux de rareté et garanties")
+    app.button(key="admin:boosters.quotidien.emplacements:ajouter:0").click().run()
+    assert app.session_state["admin_brouillon"]["boosters.quotidien.cartes"] == 7  # suit les emplacements
+    assert app.button(key="admin_enregistrer").label == "Enregistrer (2)"
+    app.button(key="admin_enregistrer").click().run()
+    assert not app.exception
+    assert any("réglage(s) enregistré(s)" in s.value for s in app.success)
+    assert any("Emplacements" in c.value and "6 emplacements" in c.value and "→ 7 emplacements" in c.value
+               for c in app.caption)
+    assert any("Modifié" in c.value and "défaut : 6" in c.value for c in app.caption)
+    # Un autre joueur voit tout de suite le booster à 7 cartes, sans redémarrer l'app.
+    visiteur = AppTest.from_file("../app.py").run()
+    assert booster(visiteur)["nombre"] == 7
+    assert len(booster(ouvrir(visiteur))["cartes"]) == 7
+
+
+def test_annuler_puis_tout_remettre_par_defaut():
+    app = section(ecran_admin(), "Compteur de tirages et pitié")
+    app.number_input(key="admin:tirage.pitie.max_pct::0").set_value(3.0).run()
+    app.button(key="admin_annuler").click().run()
+    assert app.number_input(key="admin:tirage.pitie.max_pct::1").value == 2
+    assert app.button(key="admin_enregistrer").disabled
+    app.number_input(key="admin:tirage.pitie.max_pct::1").set_value(3.0).run()
+    app.button(key="admin_enregistrer").click().run()
+    assert any("Modifié" in c.value for c in app.caption)
+    app.button(key="admin_defaut_tout").click().run()
+    app.button(key="admin_enregistrer").click().run()
+    assert not any("Modifié" in c.value for c in app.caption)
+    assert any("(valeur par défaut)" in c.value for c in app.caption)  # retour au défaut historisé

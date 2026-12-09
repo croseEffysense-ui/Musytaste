@@ -11,6 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import Carte, Entite
+from musytaste.collection import CarteInconnue
 from musytaste.maitrise import Maitrise
 from musytaste.progression import etat_niveau, seuils_des_niveaux
 from musytaste.vinyles import MouvementVinyles
@@ -85,6 +86,11 @@ STYLE = """<style>
 /* Une carte seule, centrée (fenêtre de détail). */
 .mt-seule { grid-template-columns: minmax(0, 170px); justify-content: center; }
 .mt-absente { filter: grayscale(1); opacity: 0.45; }
+/* Carte inconnue : noms en « ??? » estompés ; la rareté garde sa couleur (contour, icône, jauge). */
+.mt-inconnue .mt-nom, .mt-inconnue .mt-lien { opacity: 0.55; letter-spacing: 0.1em; }
+.mt-inconnue .mt-icone { opacity: 0.8; }
+.mt-jauge { width: 80%; height: 4px; margin-top: 4px; border-radius: 2px; background: #8884; overflow: hidden; }
+.mt-jauge i { display: block; height: 100%; }
 .mt-icone { width: 30px; height: 30px; fill: currentColor; flex-shrink: 0; }
 /* Nom : 2 lignes au plus, puis « … » ; un mot sans espace est coupé plutôt que de déborder. */
 .mt-nom { font-weight: 600; font-size: 0.8rem; margin-top: 4px; max-width: 100%; overflow-wrap: anywhere;
@@ -106,6 +112,7 @@ STYLE = """<style>
 /* Pastilles dans les coins : palier de maîtrise à gauche, exemplaires à droite. */
 .mt-collection .mt-maitrise { position: absolute; top: 2px; left: 4px; }
 .mt-collection .mt-exemplaires { position: absolute; top: 2px; right: 4px; }
+.mt-collection .mt-cadenas { position: absolute; top: 2px; right: 4px; }
 /* Carte étroite : on garde icône, nom et artiste ; album, rareté écrite et nom du palier passent
    dans la fiche au toucher. */
 @container (max-width: 719px) {
@@ -114,6 +121,7 @@ STYLE = """<style>
   .mt-collection .mt-lien { font-size: 0.6rem; }
   .mt-collection .mt-lien-album, .mt-collection .mt-rarete, .mt-collection .mt-palier-nom { display: none; }
   .mt-collection .mt-badge { font-size: 0.6rem; }
+  .mt-collection .mt-jauge { margin-top: auto; }  /* rareté écrite masquée : la jauge reste en bas */
 }
 @container (min-width: 720px) {
   .mt-grille.mt-collection { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
@@ -218,6 +226,29 @@ def carte_html(
         f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
         f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{badges}</div>'
+    )
+
+
+def carte_inconnue_html(inconnue: CarteInconnue) -> str:
+    """Carte inconnue, déjà masquée par `musytaste.collection` : contour et icône à la couleur de sa
+    rareté, fond rayé, cadenas, et jauge de pré-maîtrise sans chiffre. Pas d'info-bulle."""
+    carte = inconnue.carte
+    couleur = COULEURS[carte.rarete]
+    lignes = "".join(
+        f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in liens(carte)
+    )
+    jauge = ""
+    if inconnue.progression > 0:
+        # Par dixièmes, et jamais vide : le joueur voit qu'il avance, pas un nombre exact de points.
+        dixiemes = max(1, round(inconnue.progression * 10))
+        jauge = f'<div class="mt-jauge"><i style="width:{dixiemes * 10}%;background:{couleur}"></i></div>'
+    rayures = f"repeating-linear-gradient(135deg,{couleur}2e 0 6px,{couleur}0d 6px 12px)"
+    return (
+        f'<div class="mt-carte mt-inconnue" style="border-color:{couleur};background:{rayures}">'
+        f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
+        f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
+        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{jauge}'
+        '<div class="mt-badge mt-cadenas">🔒</div></div>'
     )
 
 

@@ -19,6 +19,7 @@ from interface import (
     PLURIELS,
     STYLE,
     carte_html,
+    carte_inconnue_html,
     carte_vinyles_html,
     comment_gagner,
     donnees_bandeau,
@@ -28,7 +29,7 @@ from interface import (
     nombre,
     provenance,
 )
-from musytaste import admin, jeu, progression, sessions, spotify
+from musytaste import admin, collection, jeu, progression, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -225,19 +226,25 @@ def maitrises_du_joueur(joueur_id: str | None) -> dict:
     return LECTURES["maitrises"]
 
 
-def afficher_cartes(cartes, exemplaires: dict, cle: str, classe: str = "mt-grille") -> str | None:
+def afficher_cartes(
+    cartes, exemplaires: dict, cle: str, classe: str = "mt-grille", inconnues: list = ()
+) -> str | None:
     """Grille de cartes en HTML (st.columns les empilerait sur téléphone) ; les cartes pas encore
-    obtenues sont grisées. Un toucher sur une carte rend son identifiant, pour en montrer le détail."""
+    obtenues sont grisées. Un toucher sur une carte rend son identifiant, pour en montrer le détail.
+
+    `inconnues` (déjà masquées, `musytaste.collection`) suivent sous leur clé opaque : un toucher rend
+    leur vrai identifiant, qui n'est jamais envoyé au navigateur."""
     maitrises = maitrises_du_joueur(st.session_state.get("joueur_id"))
-    return composant_grille.grille_cliquable(
+    touchee = composant_grille.grille_cliquable(
         [
             (c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1),
                               maitrise=maitrises.get(c.id)))
             for c in cartes
-        ],
+        ] + [(i.carte.id, carte_inconnue_html(i)) for i in inconnues],
         cle,
         classe,
     )
+    return {i.carte.id: i.carte_id for i in inconnues}.get(touchee, touchee)
 
 
 def section_maitrise(carte, maitrise) -> None:
@@ -261,6 +268,16 @@ def section_maitrise(carte, maitrise) -> None:
     else:
         st.markdown("Pas encore de points.")
     st.caption(comment_gagner(carte.categorie, REGLAGES))
+
+
+def fiche_inconnue(carte, maitrise) -> None:
+    """Fiche d'une carte que le joueur n'a pas : rareté, type et pré-maîtrise, mais ni nom, ni liens,
+    ni provenance."""
+    inconnue = collection.masquer_cartes([carte], {carte.id: maitrise} if maitrise else {}, REGLAGES, "fiche-")[0]
+    st.markdown(f'<div class="mt-grille mt-seule">{carte_inconnue_html(inconnue)}</div>', unsafe_allow_html=True)
+    st.caption(f"{carte.categorie_label} · {LIBELLES[carte.rarete]}")
+    st.markdown("Pas encore dans votre collection : obtenez-la dans un booster pour la découvrir.")
+    section_maitrise(carte, maitrise)
 
 
 def nom_du_joueur(joueur_id: str) -> str | None:
@@ -288,12 +305,18 @@ def detail_carte(exemplaires: dict) -> None:
     if carte is None:
         st.info("Cette carte n'est plus dans le catalogue.")
         return
+    joueur_id = st.session_state.get("joueur_id")
     if len(pile) > 1:
         precedente = par_id[pile[-2]].nom if pile[-2] in par_id else "Retour"
+        if joueur_id and pile[-2] not in exemplaires:
+            precedente = collection.MASQUE
         if st.button(f"← {precedente}", type="tertiary"):
             pile.pop()
             st.rerun(scope="fragment")
-    maitrises = maitrises_du_joueur(st.session_state.get("joueur_id"))
+    maitrises = maitrises_du_joueur(joueur_id)
+    if joueur_id and carte.id not in exemplaires:
+        fiche_inconnue(carte, maitrises.get(carte.id))
+        return
     st.markdown(
         grille_html([carte], exemplaires, griser_absentes=True, maitrises=maitrises).replace("mt-grille", "mt-grille mt-seule"),
         unsafe_allow_html=True,
@@ -307,7 +330,6 @@ def detail_carte(exemplaires: dict) -> None:
     if entite and entite.artistes:
         libelle = "Artiste" if len(entite.artistes) == 1 else "Artistes"
         st.markdown(f"**{libelle}** : " + ", ".join(echapper_markdown(noms.get(a, "?")) for a in entite.artistes))
-    joueur_id = st.session_state.get("joueur_id")
     if joueur_id:
         n = exemplaires.get(carte.id, 0)
         st.markdown(f"**Dans votre collection** : × {n}" if n else "Pas encore dans votre collection.")
@@ -323,7 +345,10 @@ def detail_carte(exemplaires: dict) -> None:
     liees = [par_id[c] for c in cartes_liees(carte.id, list(entites.values())) if c in par_id]
     if liees:
         st.markdown("**Cartes liées**")
-        if touchee := afficher_cartes(liees, exemplaires, "grille_liees", "mt-grille mt-liees"):
+        masquees = []
+        if joueur_id:  # cartes liées que le joueur n'a pas : masquées, pour ne pas dévoiler leur nom
+            liees, masquees = collection.liees_pour_joueur(liees, exemplaires, maitrises, REGLAGES, "liee-")
+        if touchee := afficher_cartes(liees, exemplaires, "grille_liees", "mt-grille mt-liees", masquees):
             pile.append(touchee)
             st.rerun(scope="fragment")
 
@@ -963,7 +988,8 @@ GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 s
 
 
 def onglet_collection() -> None:
-    """Tout le catalogue, par catégorie ; les cartes pas encore obtenues sont grisées."""
+    """Par catégorie : cartes possédées, puis cartes inconnues (pas encore obtenues mais déjà écoutées),
+    masquées. L'invité voit tout le catalogue, grisé ; l'onglet « Toutes » est réservé à l'administrateur."""
     joueur_id = st.session_state.get("joueur_id")
     possedees = collection_du_joueur(joueur_id)[0] if joueur_id else {}
     cartes_du_jeu = catalogue()
@@ -981,44 +1007,65 @@ def onglet_collection() -> None:
         st.write(f"**{obtenues}** cartes différentes sur {len(cartes_du_jeu)}.")
 
     ordre = REGLAGES["raretes"]["ordre"]
-    # Conteneur horizontal plutôt que st.columns : les deux filtres restent côte à côte sur téléphone.
-    with st.container(horizontal=True):
-        affichage = st.selectbox("Afficher", ["Toutes", "Possédées", "Manquantes"], width="stretch")
-        rarete = st.selectbox(
-            "Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch"
-        )
+    rarete = st.selectbox(
+        "Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch"
+    )
 
-    def filtrees(categorie: str) -> list:
-        choisies = [
-            c for c in cartes_du_jeu
-            if c.categorie == categorie
-            and rarete in ("toutes", c.rarete)
-            and (affichage == "Toutes" or (c.id in possedees) == (affichage == "Possédées"))
-        ]
-        return sorted(choisies, key=lambda c: (-ordre.index(c.rarete), c.nom))
+    def de_la_categorie(categorie: str) -> list:
+        return [c for c in cartes_du_jeu if c.categorie == categorie and rarete in ("toutes", c.rarete)]
+
+    def tout_le_catalogue(categorie: str) -> list:
+        return sorted(de_la_categorie(categorie), key=lambda c: (-ordre.index(c.rarete), c.nom))
 
     def compte(categorie: str) -> str:
         de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
         return f"{sum(c.id in possedees for c in de_la_categorie)}/{len(de_la_categorie)}"
 
+    def sections(categorie: str) -> str | None:
+        """« Possédées » ouverte, « Cartes inconnues » fermée ; rend la carte touchée."""
+        touchee = None
+        a_moi = collection.possedees(de_la_categorie(categorie), possedees, REGLAGES)
+        cachees = collection.inconnues(
+            de_la_categorie(categorie), possedees, maitrises_du_joueur(joueur_id), REGLAGES, f"inconnue-{categorie}-"
+        )
+        # Une clé fixe : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
+        with st.expander(f"Possédées ({len(a_moi)})", expanded=True, key=f"possedees_{categorie}"):
+            if a_moi:
+                touchee = afficher_cartes(a_moi, possedees, f"grille_{categorie}", GRILLE_COLLECTION)
+            else:
+                st.caption("Aucune carte possédée avec ces filtres.")
+        with st.expander(f"Cartes inconnues ({len(cachees)})", expanded=False, key=f"inconnues_{categorie}"):
+            if cachees:
+                st.caption("Pas encore obtenues, mais vos écoutes leur ont déjà donné des points.")
+                touchee = afficher_cartes(
+                    [], possedees, f"grille_inconnues_{categorie}", GRILLE_COLLECTION, cachees
+                ) or touchee
+            else:
+                st.caption("Écoutez de la musique : les cartes que vous faites progresser sans les avoir apparaîtront ici.")
+        return touchee
+
     st.html(legende_raretes(ordre))
     st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
-    # « Toutes » garde l'ancien affichage (une section par catégorie), utile pour le debug.
-    onglets = st.tabs([f"{PLURIELS[c]} · {compte(c)}" for c in CATEGORIES_DYNAMIQUES] + ["Toutes"])
+    # « Toutes » garde l'ancien affichage (tout le catalogue, avec les noms) : outil de debug de l'administrateur.
+    toutes = est_admin()
+    onglets = st.tabs([f"{PLURIELS[c]} · {compte(c)}" for c in CATEGORIES_DYNAMIQUES] + (["Toutes"] if toutes else []))
     touchee = None
     for onglet, categorie in zip(onglets, CATEGORIES_DYNAMIQUES):
         with onglet:
-            if choisies := filtrees(categorie):
+            if joueur_id:
+                touchee = sections(categorie) or touchee
+            elif choisies := tout_le_catalogue(categorie):
                 touchee = afficher_cartes(choisies, possedees, f"grille_{categorie}", GRILLE_COLLECTION) or touchee
             else:
                 st.caption("Aucune carte avec ces filtres.")
-    with onglets[-1]:
-        for categorie, info in REGLAGES["categories"].items():
-            if choisies := filtrees(categorie):
-                st.subheader(f"{info['label']} · {compte(categorie)}")
-                touchee = afficher_cartes(
-                    choisies, possedees, f"grille_toutes_{categorie}", GRILLE_COLLECTION
-                ) or touchee
+    if toutes:
+        with onglets[-1]:
+            for categorie, info in REGLAGES["categories"].items():
+                if choisies := tout_le_catalogue(categorie):
+                    st.subheader(f"{info['label']} · {compte(categorie)}")
+                    touchee = afficher_cartes(
+                        choisies, possedees, f"grille_toutes_{categorie}", GRILLE_COLLECTION
+                    ) or touchee
     if touchee:
         ouvrir_fiche(touchee, possedees)
 

@@ -288,32 +288,135 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
 # --- Collection complète ---
 
 
-def test_tout_le_catalogue_est_consultable():
+def test_tout_le_catalogue_est_consultable_par_l_invite():
     remplir_catalogue()
     app = aller(AppTest.from_file("../app.py").run(), "collection")
     annonce = next(i.value for i in app.info if "cartes du jeu" in i.value)
     nombre = int(re.search(r"(\d+) cartes du jeu", annonce).group(1))
     assert nombre > 0
-    artistes, albums, morceaux, toutes = app.tabs
-    assert len(cartes_affichees(toutes)) == nombre
-    par_type = [cartes_affichees(onglet) for onglet in (artistes, albums, morceaux)]
+    par_type = [cartes_affichees(onglet) for onglet in app.tabs]
     assert sum(len(cartes) for cartes in par_type) == nombre
-    assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux", "Toutes"]
+    assert all("mt-absente" in c for cartes in par_type for c in cartes)
+    # Pas de sections pour l'invité, et pas d'onglet « Toutes » : il est réservé à l'administrateur.
+    assert not app.expander
+    assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux"]
 
 
-def test_filtre_cartes_possedees():
+def test_onglet_toutes_reserve_a_l_administrateur():
     remplir_catalogue()
-    app = AppTest.from_file("../app.py")
-    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
-    app.run()
+    for joueur, visible in (("joueur-admin", True), ("autre-joueur", False)):
+        app = AppTest.from_file("../app.py")
+        app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+        app.session_state["joueur_id"] = joueur
+        aller(app.run(), "collection")
+        assert ("Toutes" in [onglet.label for onglet in app.tabs]) == visible
+
+
+# --- Cartes possédées et cartes inconnues ---
+
+
+def textes_de_la_page(app: AppTest) -> str:
+    """Tout ce qui est envoyé au navigateur (textes, HTML, données des composants), en clair."""
+    from google.protobuf.text_format import MessageToString
+
+    def parcourir(noeud):
+        if getattr(noeud, "proto", None) is not None:
+            yield MessageToString(noeud.proto, as_utf8=True)
+        for enfant in getattr(noeud, "children", {}).values():
+            yield from parcourir(enfant)
+
+    return "\n".join(parcourir(app._tree))
+
+
+@pytest.fixture
+def noms_du_catalogue(monkeypatch) -> set:
+    """Noms des artistes, albums et morceaux entrés dans le catalogue pendant le test."""
+    from musytaste.depot import DepotMemoire
+
+    noms, vrai = set(), DepotMemoire.enregistrer_lot
+
+    def enregistrer_lot(self, entites, joueur_id, moment):
+        noms.update(e.nom for e in entites)
+        noms.update(e.id for e in entites)
+        return vrai(self, entites, joueur_id, moment)
+
+    monkeypatch.setattr(DepotMemoire, "enregistrer_lot", enregistrer_lot)
+    return noms
+
+
+def joueur_qui_a_ecoute() -> AppTest:
+    """Un joueur connecté avec des écoutes simulées, sans aucune carte : tout est en pré-maîtrise."""
+    app = remplir_catalogue()  # l'outil d'aperçu connecte un joueur fictif
+    return aller(app, "collection")
+
+
+def sections(app: AppTest) -> list[tuple[int, int]]:
+    """(possédées, inconnues) annoncées dans les titres des sections, onglet par onglet."""
+    resultat = []
+    for onglet in app.tabs:
+        titres = [e.label for e in onglet.expander]
+        assert titres[0].startswith("Possédées (") and titres[1].startswith("Cartes inconnues (")
+        resultat.append(tuple(int(re.search(r"\((\d+)\)", t).group(1)) for t in titres))
+    return resultat
+
+
+def test_deux_sections_par_onglet_possedees_ouverte_inconnues_fermee():
+    app = joueur_qui_a_ecoute()
+    assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux"]
+    for onglet in app.tabs:
+        possedees, inconnues = onglet.expander
+        assert possedees.proto.expanded and not inconnues.proto.expanded
+        assert len(cartes_affichees(inconnues)) == int(re.search(r"\((\d+)\)", inconnues.label).group(1))
+    assert all(p == 0 for p, _ in sections(app))
+    assert sum(i for _, i in sections(app)) > 0
+    assert any(i.value.startswith("<div class=\"mt-legende\"") for i in app.get("html"))
+
+
+def test_aucun_nom_de_carte_inconnue_envoye_au_navigateur(noms_du_catalogue):
+    app = joueur_qui_a_ecoute()
+    inconnues = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[1])]
+    assert inconnues and all("mt-inconnue" in c and "???" in c for c in inconnues)
+    page = textes_de_la_page(app)
+    assert noms_du_catalogue
+    fuites = [nom for nom in noms_du_catalogue if nom in page]
+    assert not fuites
+
+
+def test_carte_inconnue_passe_dans_possedees_a_l_obtention():
+    app = joueur_qui_a_ecoute()
+    avant = sections(app)
+    aller(app, "booster")
     ouvrir(app)
-    aller(app, "collection")
-    app.selectbox[0].select("Possédées").run()
-    affichees = cartes_affichees(app.tabs[-1])
-    assert 1 <= len(affichees) <= 6
-    assert not any("mt-absente" in c for c in affichees)
-    app.selectbox[0].select("Manquantes").run()
-    assert all("mt-absente" in c for c in cartes_affichees(app.tabs[-1]))
+    apres = sections(aller(app, "collection"))
+    assert sum(p for p, _ in apres) >= 1
+    possedees = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[0])]
+    assert possedees and not any("mt-inconnue" in c or "???" in c for c in possedees)
+    for (p_avant, i_avant), (p_apres, i_apres) in zip(avant, apres):
+        # Chaque carte obtenue quitte les inconnues si elle y était ; aucune carte n'apparaît de nulle part.
+        assert i_apres <= i_avant and i_apres + p_apres >= i_avant
+
+
+def test_fiche_d_une_carte_inconnue_sans_nom(monkeypatch, noms_du_catalogue):
+    import composant_grille
+
+    vrai = composant_grille.grille_cliquable
+
+    def grille_cliquable(cartes_html, cle, classe="mt-grille"):
+        vrai(cartes_html, cle, classe)
+        if cle == "grille_inconnues_artiste" and st.session_state.pop("_test_toucher", False):
+            return cartes_html[0][0]  # clé opaque de la première carte inconnue
+        return None
+
+    monkeypatch.setattr(composant_grille, "grille_cliquable", grille_cliquable)
+    app = joueur_qui_a_ecoute()
+    cle = composants(app, "musytaste_grille")
+    assert all(not c["id"].startswith("artiste:") for g in cle for c in g["cartes"] if "mt-inconnue" in c["html"])
+    app.session_state["_test_toucher"] = True
+    app.run()
+    assert not app.exception
+    assert any("Pas encore dans votre collection" in m.value for m in app.markdown)
+    assert not any(m.value.startswith("**Entrée dans le catalogue**") for m in app.markdown)
+    assert not [nom for nom in noms_du_catalogue if nom in textes_de_la_page(app)]
 
 
 # --- Bouton de debug ---
@@ -392,7 +495,7 @@ def test_outils_de_test_toujours_dans_l_ecran_booster():
 def test_cartes_avec_icone_et_liens():
     remplir_catalogue()
     app = aller(AppTest.from_file("../app.py").run(), "collection")
-    artistes, albums, morceaux, _ = app.tabs
+    artistes, albums, morceaux = app.tabs  # invité : pas d'onglet « Toutes »
     # Morceau : nom, album lié, artiste lié ; album : artiste lié ; artiste : aucun lien.
     assert cartes_affichees(morceaux) and cartes_affichees(albums) and cartes_affichees(artistes)
     assert all(c.count('class="mt-lien ') == 2 for c in cartes_affichees(morceaux))
@@ -427,7 +530,9 @@ def test_collection_en_grille_4_8_avec_legende_des_raretes():
 def test_cartes_ecoutees_montrent_leur_pre_maitrise_puis_leur_palier():
     app = remplir_catalogue()  # le joueur fictif a un historique d'écoute, mais aucune carte
     aller(app, "collection")
-    assert any("⏳" in c and "mt-absente" in c for c in cartes_affichees(app.tabs[-1]))
+    # Pré-maîtrise : cartes masquées avec une jauge, dans « Cartes inconnues ».
+    inconnues = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[1])]
+    assert any('class="mt-jauge"' in c and "mt-inconnue" in c for c in inconnues)
     aller(app, "booster")
     ouvrir(app)
     tirees = [c for c in booster(app)["cartes"] if "mt-carte-vinyles" not in c]  # sans la carte des Vinyles

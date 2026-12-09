@@ -1,4 +1,4 @@
-"""Écran Collection : cartes possédées et cartes inconnues (section 2.3 du document de conception).
+"""Écran Collection : cartes possédées, cartes inconnues et filtres (section 2.3 du document de conception).
 
 Une carte inconnue est une carte que le joueur n'a pas encore, mais sur laquelle son écoute lui a déjà
 donné des points de pré-maîtrise. Elle est montrée masquée : sa catégorie et sa rareté restent visibles,
@@ -9,10 +9,18 @@ quitte jamais Python.
 
 from dataclasses import dataclass, replace
 
-from musytaste.catalogue import Carte
+from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte
 from musytaste.maitrise import Maitrise, plafond_pre_maitrise
 
 MASQUE = "???"
+TOUS = "tous"      # filtre Type sans restriction
+TOUTES = "toutes"  # filtre Rareté sans restriction
+
+
+@dataclass(frozen=True)
+class Compteurs:
+    possedees: int  # cartes du joueur qui passent les filtres
+    total: int      # cartes du catalogue qui passent les filtres
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,34 @@ def progression_pre_maitrise(carte: Carte, maitrise: Maitrise | None, reglages: 
         return 0.0
     plafond = plafond_pre_maitrise(carte.categorie, carte.rarete, reglages)
     return min(1.0, maitrise.points / plafond) if plafond else 1.0
+
+
+def options_type() -> list[str]:
+    """Valeurs du filtre Type : « tous », puis chaque catégorie du catalogue dynamique."""
+    return [TOUS, *CATEGORIES_DYNAMIQUES]
+
+
+def options_rarete(reglages: dict) -> list[str]:
+    """Valeurs du filtre Rareté : « toutes », puis chaque rareté, de la plus commune à la plus rare."""
+    return [TOUTES, *reglages["raretes"]["ordre"]]
+
+
+def filtrer(cartes: list[Carte], type_carte: str, rarete: str, reglages: dict) -> list[Carte]:
+    """Cartes qui passent les deux filtres à la fois, dans l'ordre reçu."""
+    if type_carte not in options_type():
+        raise ValueError(f"Type inconnu : {type_carte}")
+    if rarete not in options_rarete(reglages):
+        raise ValueError(f"Rareté inconnue : {rarete}")
+    return [
+        c for c in cartes
+        if type_carte in (TOUS, c.categorie) and rarete in (TOUTES, c.rarete)
+    ]
+
+
+def compter(cartes: list[Carte], exemplaires: dict, type_carte: str, rarete: str, reglages: dict) -> Compteurs:
+    """« Possédées : X / Y » : cartes du joueur et cartes du catalogue qui passent les filtres."""
+    choisies = filtrer(cartes, type_carte, rarete, reglages)
+    return Compteurs(sum(c.id in exemplaires for c in choisies), len(choisies))
 
 
 def possedees(cartes: list[Carte], exemplaires: dict, reglages: dict) -> list[Carte]:

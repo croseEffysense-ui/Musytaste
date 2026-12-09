@@ -4,9 +4,24 @@ import random
 from dataclasses import fields
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from interface import carte_inconnue_html
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
-from musytaste.collection import MASQUE, inconnues, liees_pour_joueur, masquer, possedees
+from musytaste.collection import (
+    MASQUE,
+    TOUS,
+    TOUTES,
+    Compteurs,
+    compter,
+    filtrer,
+    inconnues,
+    liees_pour_joueur,
+    masquer,
+    options_rarete,
+    options_type,
+    possedees,
+)
 from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, EcouteHistorique, MorceauSource
 from musytaste.maitrise import Maitrise, calculer, plafond_pre_maitrise
 from musytaste.reglages import charger
@@ -171,3 +186,77 @@ def test_meme_jauge_pour_une_carte_possedee_et_une_carte_a_obtenir():
     assert jauge and jauge in possedee
     assert 'class="mt-jauge"' in a_obtenir
     assert "pts" not in possedee  # une progression, jamais un nombre de points
+
+
+# --- Filtres Type et Rareté (écran Collection) ---
+
+
+def cartes_variees() -> list[Carte]:
+    """Une carte de chaque type pour chaque rareté, plus un deuxième album épique."""
+    cartes_du_jeu = [
+        Carte(f"{categorie}:{rarete}", f"{categorie} {rarete}", categorie, categorie.title(), rarete, "", "")
+        for categorie in ("artiste", "album", "morceau")
+        for rarete in REGLAGES["raretes"]["ordre"]
+    ]
+    return cartes_du_jeu + [Carte("album:epique-2", "album 2", "album", "Album", "epique", "", "")]
+
+
+def test_filtres_tous_et_toutes_gardent_tout_le_catalogue():
+    du_jeu = cartes_variees()
+    assert filtrer(du_jeu, TOUS, TOUTES, REGLAGES) == du_jeu
+
+
+@pytest.mark.parametrize("type_carte", ["artiste", "album", "morceau"])
+def test_filtre_type_seul(type_carte):
+    choisies = filtrer(cartes_variees(), type_carte, TOUTES, REGLAGES)
+    assert choisies and all(c.categorie == type_carte for c in choisies)
+    assert len(choisies) == sum(c.categorie == type_carte for c in cartes_variees())
+
+
+def test_filtre_rarete_seul():
+    choisies = filtrer(cartes_variees(), TOUS, "epique", REGLAGES)
+    assert {c.categorie for c in choisies} == {"artiste", "album", "morceau"}
+    assert all(c.rarete == "epique" for c in choisies)
+
+
+def test_filtres_type_et_rarete_se_combinent():
+    choisies = filtrer(cartes_variees(), "album", "epique", REGLAGES)
+    assert [c.id for c in choisies] == ["album:epique", "album:epique-2"]
+
+
+def test_filtres_sans_resultat():
+    assert filtrer([carte("morceau:a", "commune")], "artiste", "commune", REGLAGES) == []
+    assert filtrer([carte("morceau:a", "commune")], "morceau", "legendaire", REGLAGES) == []
+
+
+def test_filtre_inconnu_refuse():
+    with pytest.raises(ValueError):
+        filtrer(cartes_variees(), "label", TOUTES, REGLAGES)
+    with pytest.raises(ValueError):
+        filtrer(cartes_variees(), TOUS, "mythique", REGLAGES)
+
+
+def test_options_des_filtres():
+    assert options_type() == [TOUS, "artiste", "album", "morceau"]
+    assert options_rarete(REGLAGES) == [TOUTES, *REGLAGES["raretes"]["ordre"]]
+
+
+def test_compteurs_suivent_les_filtres():
+    du_jeu = cartes_variees()
+    a_moi = {"album:epique": 1, "album:commune": 3, "morceau:epique": 1, "carte:hors-catalogue": 1}
+    assert compter(du_jeu, a_moi, TOUS, TOUTES, REGLAGES) == Compteurs(3, len(du_jeu))
+    assert compter(du_jeu, a_moi, "album", TOUTES, REGLAGES) == Compteurs(2, len(REGLAGES["raretes"]["ordre"]) + 1)
+    assert compter(du_jeu, a_moi, "album", "epique", REGLAGES) == Compteurs(1, 2)
+    assert compter(du_jeu, a_moi, TOUS, "epique", REGLAGES) == Compteurs(2, 4)
+    assert compter(du_jeu, a_moi, "artiste", "epique", REGLAGES) == Compteurs(0, 1)
+
+
+def test_compteurs_par_type_et_par_rarete_font_le_total():
+    du_jeu = cartes_variees()
+    a_moi = {c.id: 1 for c in du_jeu[::2]}
+    tout = compter(du_jeu, a_moi, TOUS, TOUTES, REGLAGES)
+    for options, filtre in ((options_type()[1:], lambda o: (o, TOUTES)), (options_rarete(REGLAGES)[1:], lambda o: (TOUS, o))):
+        parts = [compter(du_jeu, a_moi, *filtre(o), REGLAGES) for o in options]
+        assert sum(p.possedees for p in parts) == tout.possedees
+        assert sum(p.total for p in parts) == tout.total
+        assert all(p.possedees <= p.total for p in parts)

@@ -72,7 +72,7 @@ def composants(app: AppTest, nom: str) -> list[dict]:
 
 
 def booster(app: AppTest) -> dict:
-    """Ce que l'écran Booster passe au composant du paquet : état, et cartes une fois ouvert."""
+    """Ce que la section Boosters passe au composant du paquet : état, et cartes une fois ouvert."""
     return composants(app, "musytaste_booster")[0]
 
 
@@ -83,11 +83,35 @@ def ouvrir(app: AppTest) -> AppTest:
 
 
 def aller(app: AppTest, ecran: str) -> AppTest:
-    """Appuie sur un onglet (booster, collection) ; l'écran Compte s'ouvre en touchant son pseudo dans le bandeau."""
+    """Appuie sur l'onglet Collection ; l'écran Compte s'ouvre en touchant son pseudo dans le bandeau."""
     if ecran == "compte":
         toucher_pseudo(app)
     else:
         app.segmented_control(key="onglet").set_value(ecran).run()
+    assert not app.exception
+    return app
+
+
+def expander(app: AppTest, debut: str):
+    """La section repliable dont le titre commence par `debut`."""
+    return next(e for e in app.expander if e.label.startswith(debut))
+
+
+def nombre_du_titre(section) -> int:
+    """Le nombre entre parenthèses à la fin du titre d'une section : « Ma collection (3) »."""
+    return int(re.search(r"\((\d+)\)$", section.label).group(1))
+
+
+def possedees_annoncees(app: AppTest) -> tuple[int, int]:
+    """« Possédées : X / Y », sous les filtres de « Ma collection »."""
+    ligne = next(c.value for c in expander(app, "Ma collection").caption if c.value.startswith("Possédées"))
+    x, y = re.search(r"Possédées : (\d+) / (\d+)", ligne).groups()
+    return int(x), int(y)
+
+
+def filtrer(app: AppTest, type_carte: str = "tous", rarete: str = "toutes") -> AppTest:
+    app.selectbox(key="filtre_type").set_value(type_carte)
+    app.selectbox(key="filtre_rarete").set_value(rarete).run()
     assert not app.exception
     return app
 
@@ -154,9 +178,9 @@ def test_joueur_connecte_un_seul_booster_par_jour():
     ouvrir(app)
     assert booster(app)["etat"] == "ouvert"
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
-    aller(app, "collection")
+    assert app.session_state["ecran"] == "collection"  # ouvert depuis la collection, sans changer d'écran
     # Les cartes du booster sont arrivées dans « Ma collection ».
-    assert sum(p for p, _ in sections(app)) > 0
+    assert sections(app)[0] > 0
 
     # Nouvelle visite le même jour : paquet vide et compte à rebours jusqu'à minuit (heure de Paris).
     retour = AppTest.from_file("../app.py")
@@ -289,28 +313,35 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
 # --- Collection complète ---
 
 
-def test_tout_le_catalogue_est_consultable_par_l_invite():
+def test_l_invite_n_a_que_le_booster_et_s_enregistrer():
     remplir_catalogue()
-    app = aller(AppTest.from_file("../app.py").run(), "collection")
-    annonce = next(i.value for i in app.info if "cartes du jeu" in i.value)
-    nombre = int(re.search(r"(\d+) cartes du jeu", annonce).group(1))
-    assert nombre > 0
-    par_type = [cartes_affichees(onglet) for onglet in app.tabs]
-    assert sum(len(cartes) for cartes in par_type) == nombre
-    assert all("mt-absente" in c for cartes in par_type for c in cartes)
-    # Pas de sections pour l'invité, et pas d'onglet « Toutes » : il est réservé à l'administrateur.
-    assert not app.expander
-    assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux"]
+    app = AppTest.from_file("../app.py").run()
+    assert [e.label for e in app.expander] == ["Booster démo"]
+    assert booster(app)["etat"] == "ferme"
+    # Ni collection, ni filtres, ni légende : rien du catalogue n'est montré à l'invité.
+    assert not cartes_affichees(app) and not app.selectbox
+    assert not any(h.proto.body.startswith('<div class="mt-legende"') for h in app.get("html"))
+    next(b for b in app.button if b.label == "S'enregistrer").click().run()
+    assert app.session_state["ecran"] == "compte"
+    assert [t.value for t in app.title] == ["Compte"]
 
 
-def test_onglet_toutes_reserve_a_l_administrateur():
+def test_toutes_les_cartes_reservees_a_l_administrateur():
     remplir_catalogue()
     for joueur, visible in (("joueur-admin", True), ("autre-joueur", False)):
         app = AppTest.from_file("../app.py")
         app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
         app.session_state["joueur_id"] = joueur
-        aller(app.run(), "collection")
-        assert ("Toutes" in [onglet.label for onglet in app.tabs]) == visible
+        app.run()
+        titres = [e.label for e in app.expander]
+        assert ("Toutes les cartes (administrateur)" in titres) == visible
+        if visible:
+            section = expander(app, "Toutes les cartes")
+            assert not section.proto.expanded
+            toutes = cartes_affichees(section)
+            assert toutes and not any("mt-inconnue" in c for c in toutes)  # avec les noms
+            # Elle suit les filtres de « Ma collection ».
+            assert all("mt-lien" not in c for c in cartes_affichees(expander(filtrer(app, "artiste"), "Toutes les cartes")))
 
 
 # --- Cartes possédées et cartes inconnues ---
@@ -351,25 +382,21 @@ def joueur_qui_a_ecoute() -> AppTest:
     return aller(app, "collection")
 
 
-def sections(app: AppTest) -> list[tuple[int, int]]:
-    """(possédées, inconnues) annoncées dans les titres des sections, onglet par onglet."""
-    resultat = []
-    for onglet in app.tabs:
-        titres = [e.label for e in onglet.expander]
-        assert titres[0].startswith("Ma collection (") and titres[1].startswith("À obtenir (")
-        resultat.append(tuple(int(re.search(r"\((\d+)\)", t).group(1)) for t in titres))
-    return resultat
+def sections(app: AppTest) -> tuple[int, int]:
+    """(possédées, inconnues) annoncées dans les titres de « Ma collection » et « À obtenir »."""
+    return nombre_du_titre(expander(app, "Ma collection (")), nombre_du_titre(expander(app, "À obtenir"))
 
 
-def test_deux_sections_par_onglet_ma_collection_ouverte_a_obtenir_fermee():
+def test_boosters_puis_ma_collection_ouverte_et_a_obtenir_fermee():
     app = joueur_qui_a_ecoute()
-    assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux"]
-    for onglet in app.tabs:
-        possedees, inconnues = onglet.expander
-        assert possedees.proto.expanded and not inconnues.proto.expanded
-        assert len(cartes_affichees(inconnues)) == int(re.search(r"\((\d+)\)", inconnues.label).group(1))
-    assert all(p == 0 for p, _ in sections(app))
-    assert sum(i for _, i in sections(app)) > 0
+    assert not app.tabs  # plus de sous-onglets par type : le filtre Type les remplace
+    titres = [e.label for e in app.expander if not e.label.startswith("🛠️")]
+    assert titres[0].startswith("Boosters (") and titres[1].startswith("Ma collection (")
+    assert titres[2].startswith("À obtenir (")
+    possedees, inconnues = expander(app, "Ma collection"), expander(app, "À obtenir")
+    assert possedees.proto.expanded and not inconnues.proto.expanded
+    assert len(cartes_affichees(inconnues)) == nombre_du_titre(inconnues)
+    assert sections(app)[0] == 0 and sections(app)[1] > 0
     assert any(i.value.startswith("<div class=\"mt-legende\"") for i in app.get("html"))
     # Plus de comptage en haut : « À découvrir » le remplace, sous la dernière section.
     assert not any("cartes différentes sur" in m.value for m in app.markdown)
@@ -377,18 +404,15 @@ def test_deux_sections_par_onglet_ma_collection_ouverte_a_obtenir_fermee():
 
 def test_a_decouvrir_compte_tout_le_catalogue():
     app = joueur_qui_a_ecoute()
-    # Les titres d'onglets donnent « possédées/total » par catégorie : leur somme est tout le catalogue.
-    total = sum(int(onglet.label.split("/")[1]) for onglet in app.tabs)
+    # Sans filtre, « Possédées : X / Y » compte tout le catalogue.
+    total = possedees_annoncees(app)[1]
     assert total > 0
     assert app.caption[-1].value == f"À découvrir : {nombre(total)}"
 
 
 def test_cartes_de_ma_collection_ont_la_meme_jauge_que_les_cartes_a_obtenir():
-    app = joueur_qui_a_ecoute()
-    aller(app, "booster")
-    ouvrir(app)
-    aller(app, "collection")
-    miennes = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[0])]
+    app = ouvrir(joueur_qui_a_ecoute())
+    miennes = cartes_affichees(expander(app, "Ma collection"))
     assert miennes
     assert any('class="mt-jauge"' in c for c in miennes)
     assert all("pts" not in c for c in miennes)  # une progression, jamais un nombre de points
@@ -396,24 +420,24 @@ def test_cartes_de_ma_collection_ont_la_meme_jauge_que_les_cartes_a_obtenir():
 
 def test_aucun_nom_de_carte_inconnue_envoye_au_navigateur(noms_du_catalogue):
     app = joueur_qui_a_ecoute()
-    inconnues = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[1])]
+    inconnues = cartes_affichees(expander(app, "À obtenir"))
     assert inconnues and all("mt-inconnue" in c and "???" in c for c in inconnues)
-    page = textes_de_la_page(app)
     assert noms_du_catalogue
-    fuites = [nom for nom in noms_du_catalogue if nom in page]
-    assert not fuites
+    for type_carte in ("tous", "artiste", "album", "morceau"):  # filtres actifs compris
+        page = textes_de_la_page(filtrer(app, type_carte))
+        fuites = [nom for nom in noms_du_catalogue if nom in page]
+        assert not fuites
 
 
 def test_carte_inconnue_passe_dans_possedees_a_l_obtention():
     app = joueur_qui_a_ecoute()
-    avant = sections(app)
-    aller(app, "booster")
-    ouvrir(app)
-    apres = sections(aller(app, "collection"))
-    assert sum(p for p, _ in apres) >= 1
-    possedees = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[0])]
+    avant = {t: sections(filtrer(app, t)) for t in ("artiste", "album", "morceau")}
+    ouvrir(filtrer(app))
+    apres = {t: sections(filtrer(app, t)) for t in ("artiste", "album", "morceau")}
+    assert sum(p for p, _ in apres.values()) >= 1
+    possedees = cartes_affichees(expander(filtrer(app), "Ma collection"))
     assert possedees and not any("mt-inconnue" in c or "???" in c for c in possedees)
-    for (p_avant, i_avant), (p_apres, i_apres) in zip(avant, apres):
+    for (p_avant, i_avant), (p_apres, i_apres) in zip(avant.values(), apres.values()):
         # Chaque carte obtenue quitte les inconnues si elle y était ; aucune carte n'apparaît de nulle part.
         assert i_apres <= i_avant and i_apres + p_apres >= i_avant
 
@@ -425,14 +449,14 @@ def test_fiche_d_une_carte_inconnue_sans_nom(monkeypatch, noms_du_catalogue):
 
     def grille_cliquable(cartes_html, cle, classe="mt-grille"):
         vrai(cartes_html, cle, classe)
-        if cle == "grille_inconnues_artiste" and st.session_state.pop("_test_toucher", False):
+        if cle == "grille_inconnues" and st.session_state.pop("_test_toucher", False):
             return cartes_html[0][0]  # clé opaque de la première carte inconnue
         return None
 
     monkeypatch.setattr(composant_grille, "grille_cliquable", grille_cliquable)
     app = joueur_qui_a_ecoute()
     cle = composants(app, "musytaste_grille")
-    assert all(not c["id"].startswith("artiste:") for g in cle for c in g["cartes"] if "mt-inconnue" in c["html"])
+    assert all(":" not in c["id"] for g in cle for c in g["cartes"] if "mt-inconnue" in c["html"])
     app.session_state["_test_toucher"] = True
     app.run()
     assert not app.exception
@@ -488,41 +512,65 @@ def test_bouton_debug_ouvre_un_autre_booster():
 
 def test_navigation_un_seul_ecran_a_la_fois():
     app = AppTest.from_file("../app.py").run()
-    assert app.segmented_control(key="onglet").value == "booster"
-    assert [t.value for t in app.title] == ["Booster quotidien"]
+    assert app.segmented_control(key="onglet").value == "collection"  # l'écran d'accueil
+    assert not app.title  # la collection n'a pas de titre
     aller(app, "compte")
     assert [t.value for t in app.title] == ["Compte"]
     aller(app, "collection")
     assert app.session_state["ecran"] == "collection"
-    assert not app.title  # la collection n'a pas de titre
+    assert not app.title
 
 
-def test_pas_d_onglet_compte():
-    """L'écran Compte s'ouvre par le pseudo du bandeau : la navigation n'a que Booster et Collection."""
+def test_pas_d_onglet_compte_ni_booster():
+    """Le booster est dans la collection, et l'écran Compte s'ouvre par le pseudo du bandeau :
+    la navigation n'a plus que Collection."""
     app = AppTest.from_file("../app.py").run()
-    assert [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] == ["Booster", "Collection"]
+    assert [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] == ["Collection"]
     aller(app, "compte")
     assert app.segmented_control(key="onglet").value is None  # aucun onglet sélectionné sur le Compte
-    aller(app, "booster")
-    assert [t.value for t in app.title] == ["Booster quotidien"]
+    aller(app, "collection")
+    assert app.segmented_control(key="onglet").value == "collection"
 
 
-def test_outils_de_test_toujours_dans_l_ecran_booster():
+def test_ancien_ecran_booster_mene_a_la_collection():
+    app = AppTest.from_file("../app.py")
+    app.session_state["ecran"] = "booster"
+    app.run()
+    assert not app.exception
+    assert app.session_state["ecran"] == "collection"
+    assert app.segmented_control(key="onglet").value == "collection"
+
+
+def test_outils_de_test_dans_la_collection():
     app = AppTest.from_file("../app.py")
     app.secrets["MODE_APERCU"] = "true"
     app.run()
     assert any(b.label == BOUTON_SIMULER for b in app.button)
 
 
-def test_cartes_avec_icone_et_liens():
+def cartes_de_type(app: AppTest, type_carte: str) -> list[str]:
+    """Cartes de ce type, avec leurs noms : section « Toutes les cartes » de l'administrateur."""
+    return cartes_affichees(expander(filtrer(app, type_carte), "Toutes les cartes"))
+
+
+def administrateur(mode_apercu: bool = False) -> AppTest:
     remplir_catalogue()
-    app = aller(AppTest.from_file("../app.py").run(), "collection")
-    artistes, albums, morceaux = app.tabs  # invité : pas d'onglet « Toutes »
+    app = AppTest.from_file("../app.py")
+    app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    app.session_state["joueur_id"] = "joueur-admin"
+    if mode_apercu:
+        app.secrets["MODE_APERCU"] = "true"
+    return app.run()
+
+
+def test_cartes_avec_icone_et_liens():
+    app = administrateur()
+    artistes, albums, morceaux = (cartes_de_type(app, t) for t in ("artiste", "album", "morceau"))
     # Morceau : nom, album lié, artiste lié ; album : artiste lié ; artiste : aucun lien.
-    assert cartes_affichees(morceaux) and cartes_affichees(albums) and cartes_affichees(artistes)
-    assert all(c.count('class="mt-lien ') == 2 for c in cartes_affichees(morceaux))
-    assert all(c.count('class="mt-lien ') == 1 for c in cartes_affichees(albums))
-    assert all(c.count('class="mt-lien ') == 0 for c in cartes_affichees(artistes))
+    assert morceaux and albums and artistes
+    assert all(c.count('class="mt-lien ') == 2 for c in morceaux)
+    assert all(c.count('class="mt-lien ') == 1 for c in albums)
+    assert all(c.count('class="mt-lien ') == 0 for c in artistes)
     assert all('<svg class="mt-icone"' in c for c in cartes_affichees(app))
 
 
@@ -530,16 +578,14 @@ def test_cartes_avec_icone_et_liens():
 
 
 def test_grille_de_collection_cliquable():
-    remplir_catalogue()
-    app = aller(AppTest.from_file("../app.py").run(), "collection")
+    app = joueur_qui_a_ecoute()
     grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
     assert grilles and all(carte["id"] for g in grilles for carte in g["cartes"])
     assert any("Touchez une carte" in c.value for c in app.caption)
 
 
 def test_collection_en_grille_4_8_avec_legende_des_raretes():
-    remplir_catalogue()
-    app = aller(AppTest.from_file("../app.py").run(), "collection")
+    app = joueur_qui_a_ecoute()
     grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
     assert grilles and all("mt-collection" in g["classe"] for g in grilles)
     legende = [h.proto.body for h in app.get("html") if "mt-legende" in h.proto.body]
@@ -553,9 +599,8 @@ def test_cartes_ecoutees_montrent_leur_pre_maitrise_puis_leur_palier():
     app = remplir_catalogue()  # le joueur fictif a un historique d'écoute, mais aucune carte
     aller(app, "collection")
     # Pré-maîtrise : cartes masquées avec une jauge, dans « Cartes inconnues ».
-    inconnues = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[1])]
+    inconnues = cartes_affichees(expander(app, "À obtenir"))
     assert any('class="mt-jauge"' in c and "mt-inconnue" in c for c in inconnues)
-    aller(app, "booster")
     ouvrir(app)
     tirees = [c for c in booster(app)["cartes"] if "mt-carte-vinyles" not in c]  # sans la carte des Vinyles
     assert all('class="mt-badge mt-maitrise"' in c for c in tirees)  # palier des cartes obtenues
@@ -634,7 +679,7 @@ def joueur_connecte(mode_apercu: bool = False) -> AppTest:
 
 def test_bandeau_sur_tous_les_ecrans():
     app = joueur_connecte()
-    for ecran in ("booster", "collection", "compte"):
+    for ecran in ("collection", "compte"):
         aller(app, ecran)
         assert bandeau(app)["niveau"] == 1 and bandeau(app)["seuils"][1] == REGLAGES["progression"]["coefficient"]
         assert pseudo_affiche(app) == REGLAGES["joueurs"]["pseudo"]["par_defaut"]  # sans nom Spotify
@@ -778,11 +823,11 @@ def test_xp_restante_creditee_au_rechargement(retournees):
     assert bandeau(encore)["xp"] == total and bandeau(encore)["gain"] is None  # rien de plus
 
 
-def test_changer_d_onglet_garde_les_cartes_a_retourner(retournees):
+def test_changer_d_ecran_garde_les_cartes_a_retourner(retournees):
     app = ouvrir_booster_du_jour(mode_apercu=False)
     xp = bandeau(app)["xp"]
+    aller(app, "compte")
     aller(app, "collection")
-    aller(app, "booster")
     assert bandeau(app)["xp"] == xp  # rien n'est crédité tant que le booster reste affiché
     assert booster_contenu(app)["etat"] == "ouvert"
 
@@ -937,3 +982,120 @@ def test_annuler_puis_tout_remettre_par_defaut():
     app.button(key="admin_enregistrer").click().run()
     assert not any("Modifié" in c.value for c in app.caption)
     assert any("(valeur par défaut)" in c.value for c in app.caption)  # retour au défaut historisé
+
+
+# --- Section Boosters, en haut de la collection ---
+
+
+def test_section_boosters_ouverte_avec_un_booster_puis_fermee_en_attente():
+    app = joueur_connecte()
+    premiere = next(e for e in app.expander if not e.label.startswith("🛠️"))
+    assert premiere.label == "Boosters (1)" and premiere.proto.expanded
+    assert booster(app)["etat"] == "ferme"
+    ouvrir(app)
+    # Cartes à retourner : la section reste ouverte, il n'y a plus de booster à ouvrir.
+    assert expander(app, "Boosters").label == "Boosters (0)" and expander(app, "Boosters").proto.expanded
+    assert booster(app)["etat"] == "ouvert"
+
+    retour = AppTest.from_file("../app.py")  # même jour, nouvelle visite : en attente du prochain booster
+    retour.session_state["joueur_id"] = app.session_state["joueur_id"]
+    retour.run()
+    section = expander(retour, "Boosters")
+    assert section.label == "Boosters (0)" and not section.proto.expanded
+    assert booster(retour)["etat"] == "vide"  # le compte à rebours reste dans la section
+
+
+def test_ouverture_complete_depuis_la_collection(retournees):
+    app = joueur_connecte()
+    cartes_avant = bandeau(app)["cartes"]
+    ouvrir(app)
+    assert app.session_state["ecran"] == "collection"
+    boost = app.session_state["booster"]
+    contenu = booster_contenu(app)
+    assert len(contenu["cartes"]) == len(boost) + 1 and "mt-carte-vinyles" in contenu["cartes"][-1]
+    xp = bandeau(app)["xp"]
+    retournees.extend(range(len(contenu["cartes"])))  # avance rapide, carte des Vinyles comprise
+    app.run()  # le fragment des cartes crédite après le bandeau : il est à jour à l'affichage suivant
+    app.run()
+    assert not app.exception
+    assert bandeau(app)["xp"] == xp + sum(boost.xp_par_carte)
+    assert bandeau(app)["cartes"] == cartes_avant + len({boost[p].id for p in boost.positions_nouvelles})
+    assert len(cartes_affichees(expander(app, "Ma collection"))) == sections(app)[0] > 0
+
+
+def test_debug_et_demo_depuis_la_collection():
+    app = ouvrir_booster_du_jour(mode_apercu=True)
+    assert any("Debug" in b.label for b in expander(app, "Boosters").button)
+    demo = ouvrir(AppTest.from_file("../app.py").run())
+    assert any(b.label == "Nouveau booster (démo)" for b in expander(demo, "Booster démo").button)
+
+
+# --- Filtres Type et Rareté ---
+
+
+def collection_garnie() -> AppTest:
+    """Un joueur qui a écouté et ouvert le booster du jour : des cartes dans les deux sections."""
+    return ouvrir(joueur_qui_a_ecoute())
+
+
+def test_filtres_dans_ma_collection_sur_une_seule_ligne():
+    app = collection_garnie()
+    section = expander(app, "Ma collection")
+    assert [s.key for s in section.selectbox] == ["filtre_type", "filtre_rarete"]
+    assert [s.label for s in section.selectbox] == ["Type", "Rareté"]
+    assert app.selectbox(key="filtre_type").value == "tous"
+    assert app.selectbox(key="filtre_type").options == ["Tous", "Artistes", "Albums", "Morceaux"]
+    assert app.selectbox(key="filtre_rarete").value == "toutes"
+    ligne = next(b for b in section.children.values() if getattr(b, "type", None) == "flex_container")
+    assert ligne.proto.flex_container.direction == ligne.proto.flex_container.HORIZONTAL
+    assert not ligne.proto.flex_container.wrap  # côte à côte, même sur téléphone
+
+
+def ids_de_ma_collection(app: AppTest) -> list[str]:
+    grilles = [json.loads(c.proto.json) for c in expander(app, "Ma collection").get("bidi_component")]
+    return [carte["id"] for g in grilles for carte in g["cartes"]]
+
+
+@pytest.mark.parametrize("type_carte", ["artiste", "album", "morceau"])
+def test_filtre_type_dans_ma_collection(type_carte):
+    app = filtrer(collection_garnie(), type_carte)
+    assert all(i.startswith(f"{type_carte}:") for i in ids_de_ma_collection(app))
+    assert len(ids_de_ma_collection(app)) == sections(app)[0] == possedees_annoncees(app)[0]
+
+
+def test_filtres_type_et_rarete_combines():
+    app = collection_garnie()
+    for type_carte in ("artiste", "album", "morceau"):
+        for rarete in REGLAGES["raretes"]["ordre"]:
+            filtrer(app, type_carte, rarete)
+            cartes = cartes_affichees(expander(app, "Ma collection"))
+            assert all(i.startswith(f"{type_carte}:") for i in ids_de_ma_collection(app))
+            assert all(f">{LIBELLES[rarete]}</div>" in c for c in cartes)
+            assert len(cartes) == sections(app)[0] == possedees_annoncees(app)[0]
+            assert expander(app, "À obtenir").label.startswith(
+                f"À obtenir · {dict(artiste='Artistes', album='Albums', morceau='Morceaux')[type_carte]}, {LIBELLES[rarete]} ("
+            )
+
+
+def test_compteurs_suivent_les_filtres():
+    app = collection_garnie()
+    tout = possedees_annoncees(app)
+    a_obtenir = sections(app)[1]
+    assert expander(app, "À obtenir").label == f"À obtenir ({a_obtenir})"  # sans filtre, pas de rappel
+    par_type = [(possedees_annoncees(filtrer(app, t)), sections(app)[1]) for t in ("artiste", "album", "morceau")]
+    assert sum(p[0] for p, _ in par_type) == tout[0] and sum(p[1] for p, _ in par_type) == tout[1]
+    assert sum(i for _, i in par_type) == a_obtenir  # « À obtenir » suit aussi les filtres
+    par_rarete = [possedees_annoncees(filtrer(app, rarete=r)) for r in REGLAGES["raretes"]["ordre"]]
+    assert sum(p[0] for p in par_rarete) == tout[0] and sum(p[1] for p in par_rarete) == tout[1]
+    assert all(x <= y for x, y in par_rarete)
+
+
+def test_filtres_gardes_entre_les_relances_et_les_ecrans(retournees):
+    app = filtrer(collection_garnie(), "album", "commune")
+    retournees.append(0)  # un retournement de carte relance l'app
+    app.run()
+    assert (app.selectbox(key="filtre_type").value, app.selectbox(key="filtre_rarete").value) == ("album", "commune")
+    aller(app, "compte")
+    aller(app, "collection")
+    assert (app.selectbox(key="filtre_type").value, app.selectbox(key="filtre_rarete").value) == ("album", "commune")
+    assert all(i.startswith("album:") for i in ids_de_ma_collection(app))

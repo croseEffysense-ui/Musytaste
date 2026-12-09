@@ -62,7 +62,6 @@ MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écou
 # Onglets de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
 # L'écran « compte » n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau.
 ONGLETS = {
-    "booster": ":material/style: Booster",
     "collection": ":material/collections_bookmark: Collection",
 }
 URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
@@ -929,30 +928,32 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.info(MESSAGE_CATALOGUE_VIDE)
 
 
-def onglet_booster() -> None:
-    st.title("Booster quotidien")
-    if outils_de_test():
-        outils_apercu()
-    if message := st.session_state.pop("import_message", None):
-        st.success(message)
-    if erreur := st.session_state.pop("import_erreur", None):
-        st.warning(erreur)
-
-    joueur_id = st.session_state.get("joueur_id")
-    cartes_du_jeu = catalogue()
-    maintenant = datetime.now(timezone.utc)
-    booster = st.session_state.get("booster")
-    if not cartes_du_jeu:
-        st.info(MESSAGE_CATALOGUE_VIDE)
-    if joueur_id is None:
-        st.caption("Mode démo : touchez « Invité » en haut pour relier votre compte et garder vos cartes.")
-
+def booster_disponible(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> bool:
     if joueur_id is None:
         # En démo, on peut toujours ouvrir un nouveau paquet ; le dernier booster reste affiché jusque-là.
-        disponible = bool(cartes_du_jeu) and not booster
-    else:
-        disponible = bool(cartes_du_jeu) and booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
+        return bool(cartes_du_jeu) and not st.session_state.get("booster")
+    return bool(cartes_du_jeu) and booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
 
+
+LARGEUR_BOOSTER = 704  # px : le booster garde sa taille de page étroite dans la collection, affichée en large
+
+
+def section_boosters(joueur_id: str | None, cartes_du_jeu: list) -> None:
+    """En haut de la collection : ouverte s'il y a un booster à ouvrir ou des cartes à retourner, fermée
+    pendant l'attente du suivant. Sa clé suit cet état : le choix du joueur (replier, déplier) est gardé
+    tant que l'état ne change pas, puis la section reprend son état par défaut."""
+    maintenant = datetime.now(timezone.utc)
+    disponible = booster_disponible(joueur_id, cartes_du_jeu, maintenant)
+    etat = "a_ouvrir" if disponible else "ouvert" if st.session_state.get("booster") else "attente"
+    titre = f"Boosters ({int(disponible)})" if joueur_id else "Booster démo"
+    with st.expander(titre, expanded=etat != "attente", key=f"boosters_{etat}"):
+        with st.container(width=LARGEUR_BOOSTER):
+            contenu_boosters(joueur_id, cartes_du_jeu, maintenant, disponible)
+
+
+def contenu_boosters(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime, disponible: bool) -> None:
+    """Paquet à ouvrir, cartes à retourner ou compte à rebours, et l'outil de debug de l'aperçu."""
+    booster = st.session_state.get("booster")
     if disponible:
         nombre = len(REGLAGES["boosters"]["quotidien"]["emplacements"])
         titre = "Booster du jour" if joueur_id else "Booster démo"
@@ -986,86 +987,112 @@ def onglet_booster() -> None:
 
 
 GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 sur ordinateur
+FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES}  # clé de session → défaut
+
+
+def garder_les_filtres() -> None:
+    """Recopiés à chaque affichage : sans cela, Streamlit oublie la valeur d'une liste déroulante dès
+    qu'un écran (Compte) ne l'affiche pas. Une valeur devenue invalide (rareté retirée) revient au défaut."""
+    valides = {"filtre_type": collection.options_type(), "filtre_rarete": collection.options_rarete(REGLAGES)}
+    for cle, defaut in FILTRES.items():
+        valeur = st.session_state.get(cle, defaut)
+        st.session_state[cle] = valeur if valeur in valides[cle] else defaut
+
+
+def filtres_collection() -> None:
+    """Type et Rareté, côte à côte même sur téléphone (st.columns les empilerait)."""
+    with st.container(horizontal=True, wrap=False):
+        st.selectbox(
+            "Type", collection.options_type(), key="filtre_type",
+            format_func=lambda t: PLURIELS.get(t, "Tous"), width="stretch",
+        )
+        st.selectbox(
+            "Rareté", collection.options_rarete(REGLAGES), key="filtre_rarete",
+            format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch",
+        )
+
+
+def filtres_actifs(type_carte: str, rarete: str) -> str:
+    """« Albums, Épique » : rappelé dans le titre de « À obtenir », dont les filtres sont dans « Ma collection »."""
+    actifs = [PLURIELS[type_carte]] if type_carte != collection.TOUS else []
+    actifs += [LIBELLES[rarete]] if rarete != collection.TOUTES else []
+    return ", ".join(actifs)
 
 
 def onglet_collection() -> None:
-    """Par catégorie : « Ma collection », puis « À obtenir » (pas encore obtenues mais déjà écoutées),
-    masquées. L'invité voit tout le catalogue, grisé ; l'onglet « Toutes » est réservé à l'administrateur."""
+    """Boosters en haut, puis « Ma collection » (avec les filtres Type et Rareté) et « À obtenir » (pas
+    encore obtenues mais déjà écoutées), masquées. L'invité n'a que les boosters démo et de quoi s'enregistrer ;
+    la section « Toutes les cartes » est réservée à l'administrateur."""
+    if outils_de_test():
+        outils_apercu()
+    if message := st.session_state.pop("import_message", None):
+        st.success(message)
+    if erreur := st.session_state.pop("import_erreur", None):
+        st.warning(erreur)
+
     joueur_id = st.session_state.get("joueur_id")
-    possedees = collection_du_joueur(joueur_id)[0] if joueur_id else {}
     cartes_du_jeu = catalogue()
     if not cartes_du_jeu:
         st.info(MESSAGE_CATALOGUE_VIDE)
-        return
+    else:
+        section_boosters(joueur_id, cartes_du_jeu)
     if joueur_id is None:
-        st.info(
-            "Touchez « Invité » en haut pour relier votre compte et garder vos cartes. "
-            f"Voici les {len(cartes_du_jeu)} cartes du jeu."
-        )
+        st.button("S'enregistrer", type="primary", width="stretch", on_click=aller_au_compte)
+        return
+    if not cartes_du_jeu:
+        return
 
-    ordre = REGLAGES["raretes"]["ordre"]
-    rarete = st.selectbox(
-        "Rareté", ["toutes", *ordre], format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch"
-    )
+    possedees = collection_du_joueur(joueur_id)[0]
+    type_carte, rarete = st.session_state["filtre_type"], st.session_state["filtre_rarete"]
+    choisies = collection.filtrer(cartes_du_jeu, type_carte, rarete, REGLAGES)
+    compteurs = collection.compter(cartes_du_jeu, possedees, type_carte, rarete, REGLAGES)
+    a_moi = collection.possedees(choisies, possedees, REGLAGES)
+    cachees = collection.inconnues(choisies, possedees, maitrises_du_joueur(joueur_id), REGLAGES, "inconnue-")
 
-    def de_la_categorie(categorie: str) -> list:
-        return [c for c in cartes_du_jeu if c.categorie == categorie and rarete in ("toutes", c.rarete)]
-
-    def tout_le_catalogue(categorie: str) -> list:
-        return sorted(de_la_categorie(categorie), key=lambda c: (-ordre.index(c.rarete), c.nom))
-
-    def compte(categorie: str) -> str:
-        de_la_categorie = [c for c in cartes_du_jeu if c.categorie == categorie]
-        return f"{sum(c.id in possedees for c in de_la_categorie)}/{len(de_la_categorie)}"
-
-    def sections(categorie: str) -> str | None:
-        """« Ma collection » ouverte, « À obtenir » fermée ; rend la carte touchée."""
-        touchee = None
-        a_moi = collection.possedees(de_la_categorie(categorie), possedees, REGLAGES)
-        cachees = collection.inconnues(
-            de_la_categorie(categorie), possedees, maitrises_du_joueur(joueur_id), REGLAGES, f"inconnue-{categorie}-"
-        )
-        # Une clé fixe : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
-        with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key=f"possedees_{categorie}"):
-            if a_moi:
-                touchee = afficher_cartes(a_moi, possedees, f"grille_{categorie}", GRILLE_COLLECTION)
-            else:
-                st.caption("Aucune carte possédée avec ces filtres.")
-        with st.expander(f"À obtenir ({len(cachees)})", expanded=False, key=f"inconnues_{categorie}"):
-            if cachees:
-                st.caption("Pas encore obtenues, mais vos écoutes leur ont déjà donné des points.")
-                touchee = afficher_cartes(
-                    [], possedees, f"grille_inconnues_{categorie}", GRILLE_COLLECTION, cachees
-                ) or touchee
-            else:
-                st.caption("Écoutez de la musique : les cartes que vous faites progresser sans les avoir apparaîtront ici.")
-        return touchee
-
-    st.html(legende_raretes(ordre))
+    st.html(legende_raretes(REGLAGES["raretes"]["ordre"]))
     st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
-    # « Toutes » garde l'ancien affichage (tout le catalogue, avec les noms) : outil de debug de l'administrateur.
-    toutes = est_admin()
-    onglets = st.tabs([f"{PLURIELS[c]} · {compte(c)}" for c in CATEGORIES_DYNAMIQUES] + (["Toutes"] if toutes else []))
     touchee = None
-    for onglet, categorie in zip(onglets, CATEGORIES_DYNAMIQUES):
-        with onglet:
-            if joueur_id:
-                touchee = sections(categorie) or touchee
-            elif choisies := tout_le_catalogue(categorie):
-                touchee = afficher_cartes(choisies, possedees, f"grille_{categorie}", GRILLE_COLLECTION) or touchee
-            else:
-                st.caption("Aucune carte avec ces filtres.")
-    if toutes:
-        with onglets[-1]:
-            for categorie, info in REGLAGES["categories"].items():
-                if choisies := tout_le_catalogue(categorie):
-                    st.subheader(f"{info['label']} · {compte(categorie)}")
-                    touchee = afficher_cartes(
-                        choisies, possedees, f"grille_toutes_{categorie}", GRILLE_COLLECTION
-                    ) or touchee
+    # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
+    with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
+        filtres_collection()
+        st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}")
+        if a_moi:
+            touchee = afficher_cartes(a_moi, possedees, "grille_possedees", GRILLE_COLLECTION)
+        else:
+            st.caption("Aucune carte possédée avec ces filtres.")
+    rappel = filtres_actifs(type_carte, rarete)
+    with st.expander(f"À obtenir{f' · {rappel}' if rappel else ''} ({len(cachees)})", expanded=False, key="inconnues"):
+        if cachees:
+            st.caption("Pas encore obtenues, mais vos écoutes leur ont déjà donné des points.")
+            touchee = afficher_cartes([], possedees, "grille_inconnues", GRILLE_COLLECTION, cachees) or touchee
+        else:
+            st.caption("Écoutez de la musique : les cartes que vous faites progresser sans les avoir apparaîtront ici.")
+    if est_admin():
+        touchee = toutes_les_cartes(cartes_du_jeu, possedees, type_carte, rarete) or touchee
     st.caption(f"À découvrir : {nombre(len(cartes_du_jeu))}")
     if touchee:
         ouvrir_fiche(touchee, possedees)
+
+
+def toutes_les_cartes(cartes_du_jeu: list, possedees: dict, type_carte: str, rarete: str) -> str | None:
+    """Outil de debug de l'administrateur : tout le catalogue, avec les noms, selon les filtres actifs."""
+    ordre = REGLAGES["raretes"]["ordre"]
+    touchee = None
+    with st.expander("Toutes les cartes (administrateur)", expanded=False, key="toutes_admin"):
+        for categorie in CATEGORIES_DYNAMIQUES:
+            if type_carte not in (collection.TOUS, categorie):
+                continue
+            choisies = sorted(
+                collection.filtrer(cartes_du_jeu, categorie, rarete, REGLAGES),
+                key=lambda c: (-ordre.index(c.rarete), c.nom),
+            )
+            if choisies:
+                compteurs = collection.compter(cartes_du_jeu, possedees, categorie, rarete, REGLAGES)
+                st.subheader(f"{REGLAGES['categories'][categorie]['label']} · {compteurs.possedees}/{compteurs.total}")
+                touchee = afficher_cartes(
+                    choisies, possedees, f"grille_toutes_{categorie}", GRILLE_COLLECTION
+                ) or touchee
+    return touchee
 
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
@@ -1075,7 +1102,10 @@ synchro_xp()  # avant le bandeau : il montre l'XP à jour
 bandeau_joueur()
 # `ecran` est l'écran affiché ; l'onglet sélectionné le suit (aucun sur l'écran Compte).
 # Le retour de Spotify et le bandeau changent `ecran` ; un appui sur un onglet aussi.
-st.session_state.setdefault("ecran", "booster")
+# Un écran disparu (l'ancien écran Booster est dans Collection) mène à Collection.
+if st.session_state.get("ecran") not in (*ONGLETS, "compte", "admin"):
+    st.session_state["ecran"] = "collection"
+garder_les_filtres()
 
 
 def changer_d_onglet() -> None:
@@ -1097,9 +1127,7 @@ ecran = st.session_state["ecran"]
 if ecran != "compte":
     bandeau_erreur_base()
 
-if ecran == "booster":
-    onglet_booster()
-elif ecran == "collection":
+if ecran == "collection":
     # Page large pour la collection seulement : 8 cartes par ligne sur ordinateur.
     st.set_page_config(layout="wide")
     onglet_collection()

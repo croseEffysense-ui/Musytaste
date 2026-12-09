@@ -302,15 +302,17 @@ alter table mouvements_vinyles enable row level security;
 grant select, insert, update, delete on mouvements_vinyles to service_role;
 
 -- Ouvre un booster en une seule transaction : enregistre le booster, ajoute ses cartes à la collection
--- (+1 exemplaire, plafonné à p_max) et crédite ses Vinyles.
+-- (+1 exemplaire, plafonné à p_max), crédite ses Vinyles, augmente le compteur de tirages de chaque carte,
+-- note le premier joueur à tirer chaque carte et enregistre les gains d'XP p_gains_xp (gagner_xp).
+-- Une coupure ne peut donc plus laisser un booster enregistré sans ses tirages, son premier tirage ou son XP.
 -- Un seul booster à la fois par joueur : la ligne du joueur est verrouillée sans attente ; si une autre
 -- ouverture la tient déjà, la fonction échoue tout de suite (erreur 55P03) et rien n'est enregistré.
 -- Doublon : carte déjà possédée au moment de son ajout ; elle rapporte p_valeurs->carte (lu dans
 -- config/reglages.json par l'app). p_bonus : bonus tiré par l'app, 0 s'il n'y en a pas.
--- Rend {booster_id, mouvements}, ou null si ce booster (p_cle) est déjà enregistré.
+-- Rend {booster_id, mouvements, premiers_tirages, xp}, ou null si ce booster (p_cle) est déjà enregistré.
 create or replace function ouvrir_booster(
     p_joueur uuid, p_type text, p_cle text, p_cartes text[], p_max int,
-    p_valeurs jsonb, p_bonus int, p_moment timestamptz
+    p_valeurs jsonb, p_bonus int, p_moment timestamptz, p_gains_xp jsonb
 )
 returns jsonb
 language plpgsql
@@ -325,6 +327,8 @@ declare
     v_total bigint := 0;
     v_mouvements jsonb := '[]'::jsonb;
     v_mouvement jsonb;
+    v_premiers jsonb;
+    v_xp bigint;
 begin
     perform 1 from joueurs where id = p_joueur for update nowait;
 
@@ -365,13 +369,20 @@ begin
     select coalesce(sum((m->>'montant')::int), 0) into v_total from jsonb_array_elements(v_mouvements) as m;
     update joueurs set vinyles = vinyles + v_total where id = p_joueur;
 
-    return jsonb_build_object('booster_id', v_booster, 'mouvements', v_mouvements);
+    perform compter_tirages(p_cartes);
+    select coalesce(jsonb_agg(t.carte_id), '[]'::jsonb) into v_premiers
+    from marquer_premier_tirage(p_cartes, p_joueur, p_moment) as t;
+    v_xp := gagner_xp(p_joueur, coalesce(p_gains_xp, '[]'::jsonb), p_moment);
+
+    return jsonb_build_object(
+        'booster_id', v_booster, 'mouvements', v_mouvements, 'premiers_tirages', v_premiers, 'xp', v_xp
+    );
 end;
 $$;
 
-revoke execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz)
+revoke execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb)
     from public, anon, authenticated;
-grant execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz) to service_role;
+grant execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb) to service_role;
 
 -- Enregistre des mouvements (tableau JSON de {source, cle, montant, booster_id, carte_id}) et les ajoute
 -- au solde, seulement ceux dont la clé est nouvelle. Si le solde devenait négatif, la contrainte
@@ -430,7 +441,6 @@ create table if not exists historique_reglages (
     auteur uuid references joueurs(id) on delete set null,
     modifie_le timestamptz not null default now()
 );
-create index if not exists historique_reglages_date on historique_reglages (id desc);
 
 alter table administrateur enable row level security;
 alter table reglages_modifies enable row level security;
@@ -480,3 +490,46 @@ grant usage on schema public to service_role;
 grant select, insert, update, delete on joueurs, collection, boosters, sessions to service_role;
 grant usage, select on all sequences in schema public to service_role;
 grant execute on function ajouter_carte(uuid, text, int, timestamptz) to service_role;
+
+-- Intégrité et index (analyse de la base, décembre 2026).
+-- Ancienne fonction remplacée par la version qui reçoit la date d'obtention : plus appelée.
+drop function if exists ajouter_carte(uuid, text, int);
+
+-- Doublon de la clé primaire de historique_reglages (un index se parcourt dans les deux sens).
+drop index if exists historique_reglages_date;
+
+-- Index des clés étrangères : sans eux, supprimer un joueur (ou un booster) parcourt toute la table liée.
+-- Partiels quand la colonne est souvent vide. Les autres clés étrangères sont déjà en tête d'un index.
+create index if not exists artistes_cree_par on artistes (cree_par) where cree_par is not null;
+create index if not exists artistes_premier_tirage_par on artistes (premier_tirage_par) where premier_tirage_par is not null;
+create index if not exists albums_cree_par on albums (cree_par) where cree_par is not null;
+create index if not exists albums_premier_tirage_par on albums (premier_tirage_par) where premier_tirage_par is not null;
+create index if not exists morceaux_cree_par on morceaux (cree_par) where cree_par is not null;
+create index if not exists morceaux_premier_tirage_par on morceaux (premier_tirage_par) where premier_tirage_par is not null;
+create index if not exists ecoutes_morceau on ecoutes (morceau_id);
+create index if not exists mouvements_vinyles_booster on mouvements_vinyles (booster_id) where booster_id is not null;
+create index if not exists sessions_joueur on sessions (joueur_id);
+
+-- Format des identifiants de carte : catégorie du catalogue, deux-points, identifiant de l'élément.
+-- « not valid » : contrôle les nouvelles lignes tout de suite ; les lignes déjà là sont vérifiées
+-- ensuite, seulement si aucune n'est invalide (sinon un avertissement, et la migration continue).
+alter table collection drop constraint if exists collection_carte_id_format;
+alter table collection add constraint collection_carte_id_format
+    check (carte_id ~ '^(artiste|album|morceau):.+') not valid;
+alter table mouvements_vinyles drop constraint if exists mouvements_vinyles_carte_id_format;
+alter table mouvements_vinyles add constraint mouvements_vinyles_carte_id_format
+    check (carte_id is null or carte_id ~ '^(artiste|album|morceau):.+') not valid;
+do $$
+begin
+    if exists (select 1 from collection where carte_id !~ '^(artiste|album|morceau):.+') then
+        raise notice 'Musytaste : identifiants de carte invalides dans collection, anciennes lignes non vérifiées.';
+    else
+        alter table collection validate constraint collection_carte_id_format;
+    end if;
+    if exists (select 1 from mouvements_vinyles where carte_id !~ '^(artiste|album|morceau):.+') then
+        raise notice 'Musytaste : identifiants de carte invalides dans mouvements_vinyles, anciennes lignes non vérifiées.';
+    else
+        alter table mouvements_vinyles validate constraint mouvements_vinyles_carte_id_format;
+    end if;
+end $$;
+-- Fin du bloc d'intégrité.

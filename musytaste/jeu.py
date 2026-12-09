@@ -68,9 +68,13 @@ def import_spotify_du(dernier_import: datetime | None, maintenant: datetime, reg
     return dernier_import is None or maintenant - dernier_import >= intervalle
 
 
-def maitrises(depot, joueur_id: str, entites: list, reglages: dict) -> dict[str, maitrise.Maitrise]:
+def maitrises(
+    depot, joueur_id: str, entites: list, reglages: dict, obtentions: dict[str, datetime] | None = None,
+) -> dict[str, maitrise.Maitrise]:
     """Maîtrise des cartes du joueur et pré-maîtrise des cartes écoutées qu'il n'a pas encore."""
-    return maitrise.calculer(depot.historique(joueur_id), entites, depot.obtentions(joueur_id), reglages)
+    if obtentions is None:  # l'appelant peut les passer s'il a déjà lu la collection
+        obtentions = depot.obtentions(joueur_id)
+    return maitrise.calculer(depot.historique(joueur_id), entites, obtentions, reglages)
 
 
 def catalogue_du_jeu(depot, reglages: dict) -> list[Carte]:
@@ -127,8 +131,9 @@ def ouvrir_booster_quotidien(
 
     Applique la pitié du joueur, augmente le compteur de tirages de chaque carte et marque le
     « premier tirage » des cartes que personne n'avait encore tirées.
-    Vinyles : les doublons et l'éventuel bonus sont crédités dans la même opération que l'ajout
-    des cartes (`depot.ouvrir_booster`) ; un booster relancé ne rapporte rien de plus.
+    Tout est enregistré en une seule opération (`depot.ouvrir_booster`) : cartes, Vinyles (doublons
+    et éventuel bonus), compteurs de tirages, premier tirage et XP. Une coupure ne peut donc pas en
+    laisser une partie de côté, et un booster relancé ne rapporte rien de plus.
     Un seul booster à la fois par joueur : lève BoosterEnCours si une ouverture est déjà en cours.
     XP : celle du booster du jour (une fois par jour) et celle des cartes nouvelles. Les paliers de
     maîtrise atteints à l'obtention sont donnés par `synchroniser_xp`.
@@ -143,18 +148,16 @@ def ouvrir_booster_quotidien(
     tirees = tirer_booster("quotidien", catalogue, reglages, rng, pitie)
     # Clé du booster : un seul booster du jour par jour de jeu ; chaque booster de test est distinct.
     cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else f"quotidien:{jour_de_jeu(maintenant, reglages).isoformat()}"
-    ouverture = depot.ouvrir_booster(
-        joueur_id, "quotidien", cle, [c.id for c in tirees], exemplaires_max(reglages),
-        vinyles.valeurs_doublon(tirees, reglages), vinyles.tirer_bonus("quotidien", reglages, rng), maintenant,
-    )
-    if ouverture is None:
-        raise BoosterDejaOuvert("Booster quotidien déjà ouvert aujourd'hui.")
-    depot.compter_tirages([c.id for c in tirees])
-    depot.marquer_premier_tirage([c.id for c in tirees], joueur_id, maintenant)
     gains = progression.gains_nouvelles_cartes({c.id: c.rarete for c in tirees}, reglages)
     if not ignorer_limite:
         gains.append(progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages))
-    depot.gagner_xp(joueur_id, gains, maintenant)
+    ouverture = depot.ouvrir_booster(
+        joueur_id, "quotidien", cle, [c.id for c in tirees], exemplaires_max(reglages),
+        vinyles.valeurs_doublon(tirees, reglages), vinyles.tirer_bonus("quotidien", reglages, rng), maintenant,
+        gains,
+    )
+    if ouverture is None:
+        raise BoosterDejaOuvert("Booster quotidien déjà ouvert aujourd'hui.")
     return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements)
 
 

@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timezone
 
 from musytaste.admin import AccesRefuse, Modification
 from musytaste.catalogue import Entite, decouper_id_carte
@@ -89,7 +89,11 @@ class DepotMemoire:
     def nom_joueur(self, joueur_id: str) -> str | None:
         return next((j["nom"] for j in self._joueurs.values() if j["id"] == joueur_id), None)
 
-    def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime) -> None:
+    def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime, maintenant: datetime) -> None:
+        """Crée la session et efface au passage les sessions expirées du joueur."""
+        for cle, (joueur, fin) in list(self._sessions.items()):
+            if joueur == joueur_id and fin < maintenant:
+                del self._sessions[cle]
         self._sessions[empreinte] = (joueur_id, expire_le)
 
     def joueur_de_session(self, empreinte: str, maintenant: datetime) -> str | None:
@@ -113,10 +117,12 @@ class DepotMemoire:
 
     def ouvrir_booster(
         self, joueur_id: str, type_booster: str, cle: str, carte_ids: list[str], max_exemplaires: int,
-        valeurs_doublon: dict[str, int], bonus: int, moment: datetime,
+        valeurs_doublon: dict[str, int], bonus: int, moment: datetime, gains_xp: list[GainXP] = (),
     ) -> Ouverture | None:
         """Enregistre le booster, ajoute ses cartes et crédite ses Vinyles, en une seule opération.
 
+        Dans la même opération : +1 au compteur de tirages de chaque carte, « premier tirage » des
+        cartes que personne n'avait tirées, et gains d'XP `gains_xp` (une clé déjà donnée est ignorée).
         Doublon : carte déjà possédée au moment de son ajout (une carte sortie deux fois dans le
         même booster compte donc une fois en double). Rend None si ce booster (`cle`) est déjà
         enregistré : rien ne change. Lève BoosterEnCours si le joueur ouvre déjà un booster.
@@ -140,6 +146,9 @@ class DepotMemoire:
             if bonus > 0:
                 mouvements.append(MouvementVinyles("bonus_booster", cle_bonus(booster_id), bonus, booster_id, None, moment))
             self.mouvementer_vinyles(joueur_id, mouvements, moment)
+            self.compter_tirages(carte_ids)
+            self.marquer_premier_tirage(carte_ids, joueur_id, moment)
+            self.gagner_xp(joueur_id, list(gains_xp), moment)
             return Ouverture(booster_id, mouvements)
         finally:
             with self._verrou:
@@ -164,6 +173,10 @@ class DepotMemoire:
         """Date de première obtention de chaque carte du joueur."""
         return {carte: moment for (joueur, carte), moment in self._obtenu_le.items() if joueur == joueur_id}
 
+    def collection_et_obtentions(self, joueur_id: str) -> tuple[dict[str, int], dict[str, datetime]]:
+        """`collection` et `obtentions` en une seule lecture."""
+        return self.collection(joueur_id), self.obtentions(joueur_id)
+
     def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique]) -> int:
         """Ajoute les écoutes absentes de l'historique du joueur. Rend le nombre d'écoutes ajoutées."""
         ajoutees = 0
@@ -178,7 +191,8 @@ class DepotMemoire:
         return sorted((e for (joueur, _, _), e in self._ecoutes.items() if joueur == joueur_id), key=lambda e: e.debut)
 
     def enregistrer_jeton_spotify(self, joueur_id: str, jeton: str) -> None:
-        self._jetons_spotify.setdefault(joueur_id, {"dernier_import_le": None})["jeton"] = jeton
+        ligne = self._jetons_spotify.setdefault(joueur_id, {"dernier_import_le": None})
+        ligne["jeton"], ligne["maj_le"] = jeton, datetime.now(timezone.utc)
 
     def jeton_spotify(self, joueur_id: str) -> tuple[str, datetime | None] | None:
         """(jeton de renouvellement, date du dernier import), ou None si aucun compte Spotify n'est gardé."""
@@ -206,6 +220,10 @@ class DepotMemoire:
 
     def xp_joueur(self, joueur_id: str) -> int:
         return self._xp.get(joueur_id, 0)
+
+    def fiche_joueur(self, joueur_id: str) -> tuple[str | None, int, int]:
+        """(pseudo, XP totale, solde de Vinyles) en une seule lecture."""
+        return self.pseudo_joueur(joueur_id), self.xp_joueur(joueur_id), self.vinyles_joueur(joueur_id)
 
     def gagner_xp(self, joueur_id: str, gains: list[GainXP], moment: datetime) -> int:
         """Enregistre les gains dont la clé est nouvelle pour ce joueur, en une fois. Rend l'XP totale."""
@@ -339,7 +357,9 @@ class DepotSupabase:
         reponse = self.db.table("joueurs").select("nom").eq("id", joueur_id).limit(1).execute()
         return reponse.data[0]["nom"] if reponse.data else None
 
-    def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime) -> None:
+    def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime, maintenant: datetime) -> None:
+        """Crée la session et efface au passage les sessions expirées du joueur (index sessions_joueur)."""
+        self.db.table("sessions").delete().eq("joueur_id", joueur_id).lt("expire_le", maintenant.isoformat()).execute()
         self.db.table("sessions").insert(
             {"empreinte": empreinte, "joueur_id": joueur_id, "expire_le": expire_le.isoformat()}
         ).execute()
@@ -374,15 +394,17 @@ class DepotSupabase:
 
     def ouvrir_booster(
         self, joueur_id: str, type_booster: str, cle: str, carte_ids: list[str], max_exemplaires: int,
-        valeurs_doublon: dict[str, int], bonus: int, moment: datetime,
+        valeurs_doublon: dict[str, int], bonus: int, moment: datetime, gains_xp: list[GainXP] = (),
     ) -> Ouverture | None:
-        """Fonction SQL `ouvrir_booster` : booster, cartes et Vinyles en une seule transaction, la ligne
-        du joueur verrouillée sans attente. Rend None si ce booster (`cle`) est déjà enregistré ;
-        lève BoosterEnCours si le joueur ouvre déjà un booster (erreur 55P03 de la base)."""
+        """Fonction SQL `ouvrir_booster` : booster, cartes, Vinyles, compteurs de tirages, premier tirage
+        et XP en une seule transaction, la ligne du joueur verrouillée sans attente. Rend None si ce
+        booster (`cle`) est déjà enregistré ; lève BoosterEnCours si le joueur ouvre déjà un booster
+        (erreur 55P03 de la base)."""
         try:
             reponse = self.db.rpc("ouvrir_booster", {
                 "p_joueur": joueur_id, "p_type": type_booster, "p_cle": cle, "p_cartes": carte_ids,
                 "p_max": max_exemplaires, "p_valeurs": valeurs_doublon, "p_bonus": bonus, "p_moment": moment.isoformat(),
+                "p_gains_xp": [{"source": g.source, "cle": g.cle, "montant": g.montant} for g in gains_xp if g.montant],
             }).execute()
         except Exception as erreur:  # noqa: BLE001 — seul le verrou déjà pris est traduit
             if "55P03" in str(erreur) or "could not obtain lock" in str(erreur):
@@ -418,6 +440,16 @@ class DepotSupabase:
         lignes = self._tout_lire("collection", "carte_id, premiere_obtention", ("carte_id",), joueur_id=joueur_id)
         return {ligne["carte_id"]: datetime.fromisoformat(ligne["premiere_obtention"]) for ligne in lignes}
 
+    def collection_et_obtentions(self, joueur_id: str) -> tuple[dict[str, int], dict[str, datetime]]:
+        """`collection` et `obtentions` en une seule lecture de la table."""
+        lignes = self._tout_lire(
+            "collection", "carte_id, exemplaires, premiere_obtention", ("carte_id",), joueur_id=joueur_id
+        )
+        return (
+            {ligne["carte_id"]: ligne["exemplaires"] for ligne in lignes},
+            {ligne["carte_id"]: datetime.fromisoformat(ligne["premiere_obtention"]) for ligne in lignes},
+        )
+
     def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique]) -> int:
         """Ajoute les écoutes absentes de l'historique (clé : joueur, morceau, fin). Rend le nombre ajouté."""
         if not ecoutes:
@@ -450,7 +482,8 @@ class DepotSupabase:
 
     def enregistrer_jeton_spotify(self, joueur_id: str, jeton: str) -> None:
         self.db.table("jetons_spotify").upsert(
-            {"joueur_id": joueur_id, "jeton_renouvellement": jeton}, on_conflict="joueur_id"
+            {"joueur_id": joueur_id, "jeton_renouvellement": jeton, "maj_le": datetime.now(timezone.utc).isoformat()},
+            on_conflict="joueur_id",
         ).execute()
 
     def jeton_spotify(self, joueur_id: str) -> tuple[str, datetime | None] | None:
@@ -492,6 +525,14 @@ class DepotSupabase:
     def xp_joueur(self, joueur_id: str) -> int:
         reponse = self.db.table("joueurs").select("xp").eq("id", joueur_id).limit(1).execute()
         return reponse.data[0]["xp"] if reponse.data else 0
+
+    def fiche_joueur(self, joueur_id: str) -> tuple[str | None, int, int]:
+        """(pseudo, XP totale, solde de Vinyles) en une seule requête sur la ligne du joueur."""
+        reponse = self.db.table("joueurs").select("pseudo, xp, vinyles").eq("id", joueur_id).limit(1).execute()
+        if not reponse.data:
+            return None, 0, 0
+        ligne = reponse.data[0]
+        return ligne["pseudo"], ligne["xp"], ligne["vinyles"]
 
     def gagner_xp(self, joueur_id: str, gains: list[GainXP], moment: datetime) -> int:
         """Fonction SQL `gagner_xp` : journal et XP totale changent ensemble, en une transaction ;

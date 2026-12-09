@@ -160,15 +160,19 @@ def test_vinyles_dans_le_schema_et_la_migration():
         # Un seul booster à la fois : verrou sans attente ; un booster relancé n'est pas enregistré deux fois.
         assert "for update nowait" in texte
         assert "on conflict (joueur_id, cle) do nothing" in texte
-        for fonction in ("ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz)",
-                         "mouvementer_vinyles(uuid, jsonb, timestamptz)"):
-            assert f"revoke execute on function {fonction}" in texte
-            assert f"grant execute on function {fonction} to service_role" in texte
-    # Le bloc des Vinyles est le même dans le schéma et la migration.
-    debut = "-- Vinyles, la monnaie du jeu"
-    fin = "grant execute on function mouvementer_vinyles(uuid, jsonb, timestamptz) to service_role;"
-    extrait = lambda t: t[t.index(debut):t.index(fin)]  # noqa: E731
-    assert extrait(SCHEMA) == extrait(MIGRATION_VINYLES)
+        fonction = "mouvementer_vinyles(uuid, jsonb, timestamptz)"
+        assert f"revoke execute on function {fonction}" in texte
+        assert f"grant execute on function {fonction} to service_role" in texte
+    # Version de la migration des Vinyles ; le schéma a la version à 9 paramètres (migration 20261213090000).
+    ancienne = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz)"
+    assert f"grant execute on function {ancienne} to service_role" in MIGRATION_VINYLES
+    # Le bloc des Vinyles est le même dans le schéma et la migration, sauf la fonction ouvrir_booster.
+    for debut, fin in (
+        ("-- Vinyles, la monnaie du jeu", "-- Ouvre un booster en une seule transaction"),
+        ("-- Enregistre des mouvements", "grant execute on function mouvementer_vinyles(uuid, jsonb, timestamptz) to service_role;"),
+    ):
+        extrait = lambda t: t[t.index(debut):t.index(fin)]  # noqa: E731
+        assert extrait(SCHEMA) == extrait(MIGRATION_VINYLES)
 
 
 MIGRATION_REGLAGES = (RACINE / "supabase" / "migrations" / "20261212090000_reglages_admin.sql").read_text(encoding="utf-8")
@@ -212,4 +216,7 @@ def test_bloc_des_reglages_identique_dans_le_schema_et_la_migration():
     debut = "-- Réglages modifiés par l'administrateur"
     fin = f"grant execute on function {FONCTION_REGLAGES} to service_role;"
     extrait = lambda t: t[t.index(debut):t.index(fin)]  # noqa: E731
-    assert extrait(SCHEMA) == extrait(MIGRATION_REGLAGES)
+    # Seule différence : l'index historique_reglages_date, supprimé par la migration 20261213090000.
+    index = "create index if not exists historique_reglages_date on historique_reglages (id desc);\n"
+    assert index in MIGRATION_REGLAGES
+    assert extrait(SCHEMA) == extrait(MIGRATION_REGLAGES).replace(index, "")

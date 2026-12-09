@@ -195,13 +195,22 @@ def premiers_tirages(joueur_id: str | None) -> set[str]:
     return {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id}
 
 
+def collection_du_joueur(joueur_id: str) -> tuple[dict, dict]:
+    """(exemplaires, date de première obtention) de chaque carte du joueur, lus une seule fois par affichage."""
+    if "collection" not in LECTURES:
+        LECTURES["collection"] = depot().collection_et_obtentions(joueur_id)
+    return LECTURES["collection"]
+
+
 def maitrises_du_joueur(joueur_id: str | None) -> dict:
     """Maîtrise (et pré-maîtrise) des cartes du joueur, calculée une seule fois par affichage de page."""
     if joueur_id is None:
         return {}
     if "maitrises" not in LECTURES:
         try:
-            LECTURES["maitrises"] = jeu.maitrises(depot(), joueur_id, entites_du_catalogue(), REGLAGES)
+            LECTURES["maitrises"] = jeu.maitrises(
+                depot(), joueur_id, entites_du_catalogue(), REGLAGES, collection_du_joueur(joueur_id)[1]
+            )
         except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
             LECTURES["maitrises"] = {}
     return LECTURES["maitrises"]
@@ -490,9 +499,7 @@ def fiche_joueur(joueur_id: str) -> tuple[str | None, int, int] | None:
     """(pseudo, XP totale, solde de Vinyles), lus une fois par affichage ; None si la base est injoignable."""
     if "fiche" not in LECTURES:
         try:
-            LECTURES["fiche"] = (
-                depot().pseudo_joueur(joueur_id), depot().xp_joueur(joueur_id), depot().vinyles_joueur(joueur_id)
-            )
+            LECTURES["fiche"] = depot().fiche_joueur(joueur_id)
         except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
             LECTURES["fiche"] = None
     return LECTURES["fiche"]
@@ -873,7 +880,7 @@ GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 s
 def onglet_collection() -> None:
     """Tout le catalogue, par catégorie ; les cartes pas encore obtenues sont grisées."""
     joueur_id = st.session_state.get("joueur_id")
-    possedees = depot().collection(joueur_id) if joueur_id else {}
+    possedees = collection_du_joueur(joueur_id)[0] if joueur_id else {}
     cartes_du_jeu = catalogue()
     if not cartes_du_jeu:
         st.info(MESSAGE_CATALOGUE_VIDE)

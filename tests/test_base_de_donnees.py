@@ -318,3 +318,81 @@ def test_jeton_spotify_date_de_mise_a_jour():
     depot = DepotMemoire()
     depot.enregistrer_jeton_spotify("j", "jeton")
     assert depot._jetons_spotify["j"]["maj_le"] >= avant
+
+
+# --- P2 et P3 : catalogue et historique d'écoute gardés en mémoire ---
+
+
+class Horloge:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def depot_avec_horloge(donnees=None):
+    from musytaste.depot import DUREE_CACHE_S
+
+    client, horloge = Enregistreur(donnees or []), Horloge()
+    return DepotSupabase(client, horloge), client, horloge, DUREE_CACHE_S
+
+
+def test_catalogue_lu_une_fois_puis_garde_en_memoire():
+    depot, client, horloge, duree = depot_avec_horloge()
+    depot.entites_catalogue()
+    lectures = len(client.requetes)
+    depot.entites_catalogue()
+    assert len(client.requetes) == lectures  # deuxième clic : rien n'est relu
+    horloge.t += duree
+    depot.entites_catalogue()
+    assert len(client.requetes) == 2 * lectures  # passé la durée du cache : relu
+
+
+def test_ecritures_de_l_app_vident_le_cache_du_catalogue():
+    from musytaste.catalogue import Entite
+
+    ecritures = (  # (réponse de la base, écriture)
+        ([], lambda d: d.enregistrer_lot([Entite("artiste", "sim:a", "A", "commune")], "j", MAINTENANT)),
+        ({"booster_id": 1, "mouvements": []},
+         lambda d: d.ouvrir_booster("j", "quotidien", "c", ["artiste:sim:a"], 6, {}, 0, MAINTENANT)),
+        (None, lambda d: d.compter_tirages(["artiste:sim:a"])),
+        ([{"carte_id": "artiste:sim:a"}], lambda d: d.marquer_premier_tirage(["artiste:sim:a"], "j", MAINTENANT)),
+    )
+    for reponse, ecrire in ecritures:
+        depot, client, _, _ = depot_avec_horloge()
+        depot.entites_catalogue()
+        assert depot._cache_catalogue is not None
+        client.donnees = reponse
+        ecrire(depot)
+        assert depot._cache_catalogue is None
+
+
+def test_historique_garde_en_memoire_et_vide_a_l_import_du_joueur():
+    from musytaste.ecoutes import EcouteHistorique
+
+    depot, client, horloge, duree = depot_avec_horloge()
+    depot.historique("a")
+    depot.historique("b")
+    lectures = len(client.requetes)
+    depot.historique("a")
+    assert len(client.requetes) == lectures
+    depot.enregistrer_ecoutes("a", [EcouteHistorique("spotify:track:x", MAINTENANT, 60, "spotify", "haute")])
+    lectures = len(client.requetes)
+    depot.historique("b")
+    assert len(client.requetes) == lectures  # l'import de « a » ne touche pas le cache de « b »
+    depot.historique("a")
+    assert len(client.requetes) == lectures + 1  # « a » est relu
+    horloge.t += duree
+    depot.historique("a")
+    assert set(depot._cache_historique) == {"a"}  # l'entrée périmée de « b » est oubliée
+
+
+# --- P10 : comptage estimé pour l'indicateur de la base ---
+
+
+def test_indicateur_de_la_base_compte_par_estimation():
+    client = Enregistreur()
+    DepotSupabase(client).verifier()
+    _, appels = client.requetes[0]
+    assert appels[0] == ("select", ("*",), {"count": "estimated", "head": True})

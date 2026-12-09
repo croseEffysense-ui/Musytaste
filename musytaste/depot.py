@@ -23,6 +23,10 @@ TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums",
           "jetons_spotify", "gains_xp", "mouvements_vinyles", "reglages_modifies", "historique_reglages")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
+# Réglage technique, pas une règle de jeu : durée pendant laquelle le catalogue et l'historique d'écoute
+# lus dans Supabase sont gardés en mémoire. Ce que l'app écrit elle-même vide le cache tout de suite ;
+# seules les écritures d'une autre instance de l'app peuvent mettre jusqu'à cette durée à apparaître.
+DUREE_CACHE_S = 60
 
 
 class BoosterEnCours(Exception):
@@ -340,8 +344,21 @@ class DepotMemoire:
 
 
 class DepotSupabase:
-    def __init__(self, client):
+    def __init__(self, client, horloge=time.monotonic):
         self.db = client
+        # Caches de lecture (le dépôt est partagé par tous les visiteurs de l'app) : sans eux, chaque clic
+        # relirait tout le catalogue et tout l'historique d'écoute du joueur.
+        self._horloge = horloge
+        self._verrou_cache = threading.Lock()
+        self._cache_catalogue: tuple[float, list[Entite]] | None = None
+        self._cache_historique: dict[str, tuple[float, list[EcouteHistorique]]] = {}
+
+    def _frais(self, entree) -> bool:
+        return entree is not None and self._horloge() - entree[0] < DUREE_CACHE_S
+
+    def _oublier_catalogue(self) -> None:
+        with self._verrou_cache:
+            self._cache_catalogue = None
 
     @classmethod
     def depuis_config(cls, url: str, cle_secrete: str) -> "DepotSupabase":
@@ -412,6 +429,7 @@ class DepotSupabase:
             raise
         if not reponse.data:
             return None
+        self._oublier_catalogue()  # compteurs de tirages et premier tirage ont changé
         booster_id = reponse.data["booster_id"]
         return Ouverture(booster_id, [
             MouvementVinyles(m["source"], m["cle"], m["montant"], booster_id, m.get("carte_id"), moment)
@@ -465,9 +483,24 @@ class DepotSupabase:
         reponse = self.db.table("ecoutes").upsert(
             lignes, on_conflict="joueur_id,morceau_id,fin", ignore_duplicates=True
         ).execute()
+        with self._verrou_cache:
+            self._cache_historique.pop(joueur_id, None)
         return len(reponse.data or [])
 
     def historique(self, joueur_id: str) -> list[EcouteHistorique]:
+        """Historique d'écoute du joueur, gardé en mémoire DUREE_CACHE_S secondes (vidé à chaque import)."""
+        with self._verrou_cache:
+            entree = self._cache_historique.get(joueur_id)
+        if self._frais(entree):
+            return list(entree[1])
+        ecoutes = self._lire_historique(joueur_id)
+        with self._verrou_cache:
+            # Les entrées périmées des autres joueurs sont oubliées au passage.
+            self._cache_historique = {j: e for j, e in self._cache_historique.items() if self._frais(e)}
+            self._cache_historique[joueur_id] = (self._horloge(), ecoutes)
+        return list(ecoutes)
+
+    def _lire_historique(self, joueur_id: str) -> list[EcouteHistorique]:
         lignes = self._tout_lire(
             "ecoutes", "morceau_id, debut, duree_ecoutee_s, source, confiance, duree_estimee",
             ("debut", "morceau_id"), joueur_id=joueur_id,
@@ -623,6 +656,7 @@ class DepotSupabase:
         « on conflict do nothing » : si deux joueurs importent le même élément en même temps,
         le premier arrivé reste le créateur. Un import interrompu se complète au suivant.
         """
+        self._oublier_catalogue()
         trace = {"cree_par": joueur_id, "cree_le": moment.isoformat()}
         par_categorie = {c: [e for e in entites if e.categorie == c] for c in TABLE_DE}
 
@@ -670,6 +704,17 @@ class DepotSupabase:
             debut += TAILLE_PAGE
 
     def entites_catalogue(self) -> list[Entite]:
+        """Tout le catalogue, gardé en mémoire DUREE_CACHE_S secondes (vidé dès que l'app y écrit)."""
+        with self._verrou_cache:
+            entree = self._cache_catalogue
+        if self._frais(entree):
+            return list(entree[1])
+        entites = self._lire_catalogue()
+        with self._verrou_cache:
+            self._cache_catalogue = (self._horloge(), entites)
+        return list(entites)
+
+    def _lire_catalogue(self) -> list[Entite]:
         trace = "cree_par, cree_le, premier_tirage_par, premier_tirage_le, tirages"
         liens = {}
         for table, cle in (("album_artistes", "album_id"), ("morceau_artistes", "morceau_id")):
@@ -709,6 +754,7 @@ class DepotSupabase:
         reponse = self.db.rpc(
             "marquer_premier_tirage", {"p_cartes": cartes, "p_joueur": joueur_id, "p_moment": moment.isoformat()}
         ).execute()
+        self._oublier_catalogue()
         return [ligne["carte_id"] for ligne in reponse.data or []]
 
     def compter_tirages(self, carte_ids: list[str]) -> None:
@@ -717,14 +763,18 @@ class DepotSupabase:
         cartes = [c for c in carte_ids if decouper_id_carte(c)[0] in TABLE_DE]
         if cartes:
             self.db.rpc("compter_tirages", {"p_cartes": cartes}).execute()
+            self._oublier_catalogue()
 
     def verifier(self) -> EtatBase:
-        """Interroge chaque table (comptage seul, aucune donnée lue) et mesure le temps de réponse."""
+        """Interroge chaque table (comptage seul, aucune donnée lue) et mesure le temps de réponse.
+
+        Comptage estimé : exact sur les petites tables, tiré des statistiques de la base sur les grandes
+        (évite de parcourir toute la table chaque minute)."""
         debut = time.perf_counter()
         lignes = {}
         try:
             for table in TABLES:
-                lignes[table] = self.db.table(table).select("*", count="exact", head=True).execute().count
+                lignes[table] = self.db.table(table).select("*", count="estimated", head=True).execute().count
         except Exception as erreur:  # noqa: BLE001 — toute erreur est affichée telle quelle à l'équipe
             return EtatBase("erreur", "Connexion à la base impossible", expliquer_erreur(erreur), lignes=lignes)
         latence = round((time.perf_counter() - debut) * 1000 / len(TABLES))

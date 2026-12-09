@@ -10,9 +10,9 @@ from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from musytaste.catalogue import Carte, Entite
+from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, Entite
 from musytaste.collection import CarteInconnue, progression_maitrise
-from musytaste.maitrise import Maitrise
+from musytaste.maitrise import Maitrise, seuils
 from musytaste.progression import etat_niveau, seuils_des_niveaux
 from musytaste.vinyles import MouvementVinyles
 
@@ -166,6 +166,13 @@ def liens(carte: Carte) -> list[tuple[str, str]]:
 
 def comment_gagner(categorie: str, reglages: dict) -> str:
     """Comment une carte gagne des points de maîtrise, avec les chiffres des réglages."""
+    plafond = PALIERS[reglages["maitrise"]["pre_maitrise_plafond"]]
+    avant = f"Les points gagnés avant d'avoir la carte sont gardés ({plafond} au maximum)."
+    return f"{gain_de_points(categorie, reglages)} {avant}".strip()
+
+
+def gain_de_points(categorie: str, reglages: dict) -> str:
+    """Points de maîtrise gagnés par écoute pour cette catégorie de carte ; vide pour une autre catégorie."""
     conf = reglages["maitrise"]
     points = conf["points"]
     valide = reglages["anti_triche"]["ecoute_valide_secondes"]
@@ -180,9 +187,50 @@ def comment_gagner(categorie: str, reglages: dict) -> str:
         f"{conf['morceau_part_ecoutee_min_pct']} % du morceau.",
         "album": f"{pts(points['album_par_morceau_distinct'])} par morceau différent de l'album écouté.",
     }
-    plafond = PALIERS[conf["pre_maitrise_plafond"]]
-    avant = f"Les points gagnés avant d'avoir la carte sont gardés ({plafond} au maximum)."
-    return f"{textes.get(categorie, '')} {avant}".strip()
+    return textes.get(categorie, "")
+
+
+def aide_paliers(reglages: dict) -> str:
+    """Section « Aides » de la collection, en Markdown : paliers de maîtrise, points à atteindre par type
+    de carte, effet de la rareté, XP gagnée à chaque palier et façon de gagner des points. Tout est lu
+    dans les réglages. Le tableau n'a que quatre colonnes courtes : il tient sur un téléphone."""
+    conf = reglages["maitrise"]
+    ordre = reglages["raretes"]["ordre"]
+    base = ordre[0]  # seuils de la rareté la plus commune ; les autres sont multipliés
+    xp = reglages["progression"]["xp"]["palier_maitrise"]
+    paliers = " → ".join(PALIERS[p] for p in conf["paliers"])
+    lignes = [
+        "Chaque carte gagne des **points de maîtrise** quand vous écoutez sa musique, "
+        f"et monte de palier : {paliers}. La jauge sous la carte montre la progression vers le palier suivant.",
+        "",
+        "| Points | " + " | ".join(PLURIELS[c] for c in CATEGORIES_DYNAMIQUES) + " |",
+        "| --- |" + " --- |" * len(CATEGORIES_DYNAMIQUES),
+    ]
+    seuils_par_type = {c: seuils(c, base, reglages) for c in CATEGORIES_DYNAMIQUES}
+    for rang, palier in enumerate(conf["paliers"]):
+        cases = [str(seuils_par_type[c][rang]) for c in CATEGORIES_DYNAMIQUES]
+        lignes.append(f"| {PALIERS[palier]} | " + " | ".join(cases) + " |")
+
+    def facteur(m: float) -> str:
+        return f"{m:g}".replace(".", ",")
+
+    multiplicateurs = " · ".join(
+        f"{LIBELLES[r]} × {facteur(conf['multiplicateur_rarete'][r])}" for r in ordre if r != base
+    )
+    lignes += [
+        "",
+        f"Points d'une carte **{LIBELLES[base]}** (0 : dès l'obtention). Plus une carte est rare, "
+        f"plus il faut de points : {multiplicateurs}.",
+        "",
+        "Chaque palier atteint rapporte de l'XP : "
+        + " · ".join(f"{PALIERS[p]} +{xp[p]} XP" for p in conf["paliers"] if p in xp) + ".",
+        "",
+        "**Gagner des points**",
+        *(f"- {PLURIELS[c]} : {gain_de_points(c, reglages)}" for c in CATEGORIES_DYNAMIQUES),
+        f"- Les points gagnés avant d'avoir la carte sont gardés ({PALIERS[conf['pre_maitrise_plafond']]} "
+        "au maximum) : la carte démarre avec eux quand vous l'obtenez.",
+    ]
+    return "\n".join(lignes)
 
 
 def badge_maitrise(maitrise: Maitrise | None) -> str:

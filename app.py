@@ -18,6 +18,7 @@ from interface import (
     PALIERS,
     PLURIELS,
     STYLE,
+    aide_paliers,
     carte_html,
     carte_inconnue_html,
     carte_vinyles_html,
@@ -1049,8 +1050,6 @@ def onglet_collection() -> None:
     a_moi = collection.possedees(choisies, possedees, REGLAGES)
     cachees = collection.inconnues(choisies, possedees, maitrises_du_joueur(joueur_id), REGLAGES, "inconnue-")
 
-    st.html(legende_raretes(REGLAGES["raretes"]["ordre"]))
-    st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
     touchee = None
     # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
     with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
@@ -1070,8 +1069,19 @@ def onglet_collection() -> None:
     if est_admin():
         touchee = toutes_les_cartes(cartes_du_jeu, possedees, type_carte, rarete) or touchee
     st.caption(f"À découvrir : {nombre(len(cartes_du_jeu))}")
+    section_aides()
     if touchee:
         ouvrir_fiche(touchee, possedees)
+
+
+def section_aides() -> None:
+    """Tout en bas de la collection, fermée : légende des raretés, détail d'une carte et paliers de maîtrise."""
+    with st.expander("Aides", expanded=False, key="aides"):
+        st.markdown("**Raretés**")
+        st.html(legende_raretes(REGLAGES["raretes"]["ordre"]))
+        st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
+        st.markdown("**Paliers de maîtrise**")
+        st.markdown(aide_paliers(REGLAGES))
 
 
 def toutes_les_cartes(cartes_du_jeu: list, possedees: dict, type_carte: str, rarete: str) -> str | None:

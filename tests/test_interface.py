@@ -55,6 +55,28 @@ def test_comment_gagner_reprend_les_reglages():
     assert "Or" in comment_gagner("album", REGLAGES)
 
 
+def test_aide_des_paliers_reprend_les_reglages():
+    from interface import LIBELLES, PALIERS, PLURIELS, aide_paliers
+    from musytaste.catalogue import CATEGORIES_DYNAMIQUES
+    from musytaste.maitrise import seuils
+
+    conf = REGLAGES["maitrise"]
+    aide = aide_paliers(REGLAGES)
+    tableau = [ligne for ligne in aide.splitlines() if ligne.startswith("| ") and "---" not in ligne]
+    assert tableau[0] == "| Points | " + " | ".join(PLURIELS[c] for c in CATEGORIES_DYNAMIQUES) + " |"
+    assert [ligne.split(" | ")[0][2:] for ligne in tableau[1:]] == [PALIERS[p] for p in conf["paliers"]]
+    base = REGLAGES["raretes"]["ordre"][0]
+    for ligne, palier in zip(tableau[1:], conf["paliers"]):
+        cases = ligne.strip("| ").split(" | ")[1:]
+        assert cases == [str(seuils(c, base, REGLAGES)[conf["paliers"].index(palier)]) for c in CATEGORIES_DYNAMIQUES]
+    for palier, xp in REGLAGES["progression"]["xp"]["palier_maitrise"].items():
+        assert f"{PALIERS[palier]} +{xp} XP" in aide
+    for rarete in REGLAGES["raretes"]["ordre"][1:]:
+        assert f"{LIBELLES[rarete]} × {conf['multiplicateur_rarete'][rarete]:g}".replace(".", ",") in aide
+    assert f"{conf['morceau_part_ecoutee_min_pct']} %" in aide
+    assert PALIERS[conf["pre_maitrise_plafond"]] in aide
+
+
 def test_badge_de_maitrise():
     from interface import badge_maitrise
     from musytaste.maitrise import Maitrise

@@ -397,7 +397,6 @@ def test_boosters_puis_ma_collection_ouverte_et_a_obtenir_fermee():
     assert possedees.proto.expanded and not inconnues.proto.expanded
     assert len(cartes_affichees(inconnues)) == nombre_du_titre(inconnues)
     assert sections(app)[0] == 0 and sections(app)[1] > 0
-    assert any(i.value.startswith("<div class=\"mt-legende\"") for i in app.get("html"))
     # Plus de comptage en haut : « À découvrir » le remplace, sous la dernière section.
     assert not any("cartes différentes sur" in m.value for m in app.markdown)
 
@@ -407,7 +406,8 @@ def test_a_decouvrir_compte_tout_le_catalogue():
     # Sans filtre, « Possédées : X / Y » compte tout le catalogue.
     total = possedees_annoncees(app)[1]
     assert total > 0
-    assert app.caption[-1].value == f"À découvrir : {nombre(total)}"
+    hors_aides = [c.value for c in app.caption if c not in expander(app, "Aides").caption]
+    assert hors_aides[-1] == f"À découvrir : {nombre(total)}"
 
 
 def test_cartes_de_ma_collection_ont_la_meme_jauge_que_les_cartes_a_obtenir():
@@ -588,8 +588,22 @@ def test_collection_en_grille_4_8_avec_legende_des_raretes():
     app = joueur_qui_a_ecoute()
     grilles = [json.loads(c.proto.json) for c in app.get("bidi_component") if c.proto.component_name == "musytaste_grille"]
     assert grilles and all("mt-collection" in g["classe"] for g in grilles)
-    legende = [h.proto.body for h in app.get("html") if "mt-legende" in h.proto.body]
+    legende = [h.proto.body for h in expander(app, "Aides").get("html") if h.proto.body.startswith('<div class="mt-legende"')]
     assert legende and all(LIBELLES[r] in legende[0] for r in REGLAGES["raretes"]["ordre"])
+
+
+def test_aides_tout_en_bas_fermee():
+    app = joueur_qui_a_ecoute()
+    assert app.expander[-1].label == "Aides" and not app.expander[-1].proto.expanded
+    aides = expander(app, "Aides")
+    assert any(h.proto.body.startswith('<div class="mt-legende"') for h in aides.get("html"))
+    assert any("Touchez une carte" in c.value for c in aides.caption)
+    assert any("Paliers de maîtrise" in m.value for m in aides.markdown)
+    assert any("🌈 Holo" in m.value and "| Points |" in m.value for m in aides.markdown)
+    # Plus rien de tout cela au-dessus des sections : la légende n'est que dans « Aides ».
+    legendes = [h for h in app.get("html") if h.proto.body.startswith('<div class="mt-legende"')]
+    assert len(legendes) == 1
+    assert sum("Touchez une carte" in c.value for c in app.caption) == 1
 
 
 # --- Maîtrise et import automatique ---

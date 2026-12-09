@@ -17,9 +17,9 @@ def empreinte(jeton: str) -> str:
 
 
 def ouvrir_session(depot, joueur_id: str, maintenant: datetime) -> str:
-    """Crée une session et rend le jeton à confier au navigateur."""
+    """Crée une session et rend le jeton à confier au navigateur. Les sessions expirées du joueur sont effacées."""
     jeton = secrets.token_urlsafe(32)
-    depot.creer_session(empreinte(jeton), joueur_id, maintenant + timedelta(days=DUREE_SESSION_JOURS))
+    depot.creer_session(empreinte(jeton), joueur_id, maintenant + timedelta(days=DUREE_SESSION_JOURS), maintenant)
     return jeton
 
 

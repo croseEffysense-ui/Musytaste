@@ -174,7 +174,7 @@ def test_ouvrir_booster_passe_par_la_fonction_sql():
     assert parametres == {
         "p_joueur": "joueur-1", "p_type": "quotidien", "p_cle": "quotidien:2026-12-11",
         "p_cartes": ["artiste:y", "artiste:x"], "p_max": 6, "p_valeurs": {"artiste:x": 50}, "p_bonus": 10,
-        "p_moment": MAINTENANT.isoformat(),
+        "p_moment": MAINTENANT.isoformat(), "p_gains_xp": [],
     }
     assert ouverture.booster_id == 42 and ouverture.total == 60
     assert ouverture.mouvements[0].carte_id == "artiste:x" and ouverture.mouvements[1].carte_id is None

@@ -343,7 +343,7 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 
 - Format commun : morceau, artiste, album, début, durée écoutée, source, confiance.
 - **API Spotify et durée écoutée** : l'historique récent (`/me/player/recently-played`, 50 écoutes au plus) ne donne pas la durée écoutée, seulement l'heure (`played_at`) et la longueur du morceau. La durée est estimée : au plus l'écart avec l'écoute précédente, au plus la longueur du morceau. Hypothèse à confirmer sur un vrai compte : `played_at` marque la fin de l'écoute. L'écoute la plus ancienne de la liste a une durée inconnue et n'est pas retenue. Remplacement fiable plus tard : `progress_ms` du morceau en cours (interrogation régulière) ou la source A sur Android.
-- **Écoutes simulées** : données inventées au format commun (source `simulation`), visibles seulement dans l'aperçu (`MODE_APERCU`).
+- **Écoutes simulées** : données inventées au format commun (source `simulation`), visibles seulement dans l'aperçu (`MODE_APERCU`), et seulement pour l'administrateur s'il est désigné (`ADMIN_JOUEUR_ID`).
 - Une écoute vue par deux sources compte une fois ; des sources contradictoires signalent l'écoute.
 - Exclu : demander les identifiants Spotify, utiliser l'API interne ou extraire le lecteur web, multiplier les identifiants d'app.
 - RGPD : consentement explicite, politique de confidentialité, suppression du compte avec ses données.

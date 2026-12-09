@@ -314,6 +314,20 @@ def test_bouton_debug_cache_hors_apercu():
     assert not any("Debug" in b.label for b in app.button)
 
 
+def test_bouton_debug_reserve_a_l_administrateur():
+    remplir_catalogue()
+    for joueur, visible in (("joueur-admin", True), ("autre-joueur", False)):
+        app = AppTest.from_file("../app.py")
+        app.session_state["joueur_id"] = joueur
+        app.secrets["MODE_APERCU"] = "true"
+        app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+        app.run()
+        ouvrir(app)
+        assert not app.exception
+        assert any("Debug" in b.label for b in app.button) is visible
+        assert any(b.label == BOUTON_SIMULER for b in app.button) is visible  # tous les outils de test
+
+
 def test_bouton_debug_ouvre_un_autre_booster():
     app = ouvrir_booster_du_jour(mode_apercu=True)
     premier = app.session_state["booster"]

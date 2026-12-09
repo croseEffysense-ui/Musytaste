@@ -98,6 +98,11 @@ def est_admin() -> bool:
     return admin.est_admin(st.session_state.get("joueur_id"), admin_id())
 
 
+def outils_de_test() -> bool:
+    """Outils de test visibles : aperçu, et réservés à l'administrateur s'il est désigné."""
+    return admin.outils_de_test_visibles(mode_apercu(), st.session_state.get("joueur_id"), admin_id())
+
+
 def config_supabase() -> tuple[str, str]:
     conf = secrets_section("supabase")
     return str(conf.get("url", "")).strip(), str(conf.get("cle_secrete", "")).strip()
@@ -812,7 +817,7 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
 
 def onglet_booster() -> None:
     st.title("Booster quotidien")
-    if mode_apercu():
+    if outils_de_test():
         outils_apercu()
     if message := st.session_state.pop("import_message", None):
         st.success(message)
@@ -861,8 +866,8 @@ def onglet_booster() -> None:
         if composant_booster.paquet_vide(max(0, round(secondes))):
             st.rerun()
 
-    # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU).
-    if joueur_id and cartes_du_jeu and mode_apercu() and st.button("🛠️ Debug : ouvrir un autre booster"):
+    # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU), pour l'administrateur s'il est désigné.
+    if joueur_id and cartes_du_jeu and outils_de_test() and st.button("🛠️ Debug : ouvrir un autre booster"):
         try:
             garder_booster(ouvrir_booster_quotidien(
                 depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True

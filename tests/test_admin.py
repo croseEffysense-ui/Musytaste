@@ -357,3 +357,15 @@ def test_supabase_lit_les_valeurs_et_l_historique():
     assert DepotSupabase(FauxClient(historique)).historique_reglages(5) == [
         Modification("tirage.pitie.max_pct", 2, 3, False, ADMIN, MAINTENANT)
     ]
+
+
+def test_outils_de_test_reserves_a_l_administrateur_s_il_est_designe():
+    from musytaste.admin import outils_de_test_visibles
+
+    assert not outils_de_test_visibles(False, "admin", "admin")  # jamais hors de l'aperçu
+    assert outils_de_test_visibles(True, "admin", " admin ")
+    assert not outils_de_test_visibles(True, "autre-joueur", "admin")
+    assert not outils_de_test_visibles(True, None, "admin")  # visiteur non connecté
+    for personne in (None, ""):  # aucun administrateur désigné : tout visiteur de l'aperçu
+        assert outils_de_test_visibles(True, "autre-joueur", personne)
+        assert outils_de_test_visibles(True, None, personne)

@@ -27,7 +27,7 @@ Tout ce qui est poussé est visible par tous : jamais de secret, de vraie donné
 - [ ] Créer l'app **principale** : dépôt `Musytaste`, branche `main`, fichier `app.py`. Son adresse fixe sert aussi d'adresse de retour Spotify. Provisoirement, l'app suit `feature/demo-booster` tant que cette branche n'est pas fusionnée dans `main`.
 - [ ] Créer une app **de test** reliée à une branche `preview` : on y fusionne une branche à vérifier avant `main`.
 - [ ] Dans les réglages avancés de chaque app : choisir la version de Python la plus proche de celle du PC, et coller le contenu de `secrets.toml` dans **Secrets**.
-- [ ] Ajouter `MODE_APERCU = true` dans les secrets de l'app de test uniquement (outils de test visibles).
+- [ ] Ajouter `MODE_APERCU = true` dans les secrets de l'app de test uniquement (outils de test visibles). Si `ADMIN_JOUEUR_ID` est aussi renseigné (section 8), seul l'administrateur connecté voit les outils de test (booster supplémentaire, écoutes simulées, XP, Vinyles) ; sinon, tout visiteur de l'app les voit.
 - [ ] Optionnel : limiter l'accès à l'app aux e-mails de l'équipe (réglages de partage de l'app), surtout si des images prises sur le web sont affichées.
 - [ ] Vérifier que les deux liens s'ouvrent bien depuis un téléphone et une tablette.
 

@@ -87,6 +87,15 @@ def est_admin(joueur_id: str | None, admin_id: str | None) -> bool:
     return bool(admin_id) and bool(joueur_id) and str(joueur_id) == str(admin_id).strip()
 
 
+def outils_de_test_visibles(mode_apercu: bool, joueur_id: str | None, admin_id: str | None) -> bool:
+    """Outils de test (booster supplémentaire, écoutes simulées, XP, Vinyles) : seulement dans l'aperçu
+    (secret MODE_APERCU) et, si un administrateur est désigné (secret ADMIN_JOUEUR_ID), pour lui seul.
+    Sans administrateur désigné (app de test, poste local), tout visiteur de l'aperçu les voit."""
+    if not mode_apercu:
+        return False
+    return not str(admin_id or "").strip() or est_admin(joueur_id, admin_id)
+
+
 def _nom(cle: str, presentation: dict) -> str:
     return presentation["noms"].get(cle) or cle.replace("_", " ").capitalize()
 

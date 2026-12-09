@@ -255,8 +255,9 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 ### 6.4 Pseudo et affichage du niveau
 
 - **Pseudo** : choisi par le joueur, unique sans tenir compte des majuscules, de 3 à 20 caractères : lettres (accents compris), chiffres et `_ - .` (`joueurs.pseudo`). Les espaces au début et à la fin sont retirés.
-- **Joueurs sans pseudo** (nouveaux, ou inscrits avant les pseudos) : l'app leur propose d'en choisir un à la prochaine ouverture, avec une suggestion tirée de leur nom Spotify (rendue unique par un numéro), sans bloquer le jeu. Modifiable ensuite dans l'écran Compte.
-- **Bandeau** : en haut de tous les écrans, au-dessus de la navigation, sur une ligne : pseudo, niveau et barre vers le niveau suivant (XP du niveau / XP requise). Toucher le pseudo ouvre l'écran Compte. Une montée de niveau affiche un message bref et anime le niveau.
+- **Pseudo par défaut** : un joueur sans pseudo (nouveau, ou inscrit avant les pseudos) reçoit son nom sur la plateforme d'écoute liée (Spotify pour l'instant), sans les caractères refusés (une espace devient « _ ») et rendu unique par un numéro (« Camille2 »). Sans nom utilisable : « Joueur » (`joueurs.pseudo.par_defaut`). Rien à saisir avant de jouer ; modifiable ensuite dans l'écran Compte.
+- **Bandeau** : en haut de tous les écrans, au-dessus de la navigation, sur une ligne : pseudo, niveau et barre vers le niveau suivant (XP du niveau / XP requise). Une montée de niveau affiche un message bref et anime le niveau.
+- **Navigation** : deux onglets, Booster et Collection. L'écran Compte (paramètres) n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau (« Invité » pour un visiteur).
 - **Paliers de la section 6.3** : pas encore appliqués. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
 
 ### 6.3 Paliers

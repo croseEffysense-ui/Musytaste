@@ -34,11 +34,11 @@ from musytaste.jeu import (
     CatalogueVide,
     booster_quotidien_disponible,
     choisir_pseudo,
+    donner_pseudo_par_defaut,
     import_spotify_du,
     importer_ecoutes,
     ouvrir_booster_quotidien,
     prochain_booster_quotidien,
-    suggerer_pseudo,
     synchroniser_xp,
 )
 from musytaste.pseudo import PseudoInvalide, PseudoPris
@@ -49,11 +49,11 @@ st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout=
 REGLAGES = charger()
 MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écoutes des joueurs."
 
-# Écrans de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
-ECRANS = {
+# Onglets de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
+# L'écran « compte » n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau.
+ONGLETS = {
     "booster": ":material/style: Booster",
     "collection": ":material/collections_bookmark: Collection",
-    "compte": ":material/settings: Compte",
 }
 URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
 URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/overview/"  # on y lit l'e-mail du compte
@@ -116,7 +116,7 @@ def bandeau_erreur_base() -> None:
     """Hors de l'écran Compte : une base en erreur doit se voir sans aller la chercher."""
     etat = etat_base_actuel()
     if etat.niveau == "erreur":
-        st.error(f"🔴 {etat.titre}. Détails dans l'écran Compte.")
+        st.error(f"🔴 {etat.titre}. Détails dans l'écran Compte (touchez votre pseudo en haut).")
 
 
 def indicateur_base() -> None:
@@ -389,9 +389,7 @@ def outils_apercu() -> None:
             maintenant = datetime.now(timezone.utc)
             joueur_id = st.session_state.get("joueur_id")
             if joueur_id is None:
-                nom = "Joueur fictif"
-                joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", nom)
-                choisir_pseudo(depot(), joueur_id, suggerer_pseudo(depot(), joueur_id, nom, REGLAGES), REGLAGES)
+                joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
                 st.session_state["joueur_id"] = joueur_id
                 st.session_state.pop("deconnecte", None)
             ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
@@ -447,6 +445,18 @@ def fiche_joueur(joueur_id: str) -> tuple[str | None, int] | None:
 def etat_du_joueur(joueur_id: str) -> progression.EtatNiveau | None:
     fiche = fiche_joueur(joueur_id)
     return progression.etat_niveau(fiche[1], REGLAGES) if fiche else None
+
+
+def pseudo_par_defaut() -> None:
+    """Une fois par session : un joueur sans pseudo reçoit son nom sur la plateforme liée (modifiable ensuite)."""
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id is None or st.session_state.get("pseudo_verifie_pour") == joueur_id:
+        return
+    try:
+        donner_pseudo_par_defaut(depot(), joueur_id, nom_du_joueur(joueur_id), REGLAGES)
+        st.session_state["pseudo_verifie_pour"] = joueur_id
+    except Exception:  # noqa: BLE001 — base injoignable, ou pseudo pris à l'instant : on réessaiera
+        pass
 
 
 def demander_synchro_xp() -> None:
@@ -515,18 +525,6 @@ def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
         st.rerun()
 
 
-def demander_pseudo() -> None:
-    """Joueur connecté sans pseudo (nouveau, ou inscrit avant les pseudos) : on lui propose d'en choisir un."""
-    joueur_id = st.session_state.get("joueur_id")
-    fiche = fiche_joueur(joueur_id) if joueur_id else None
-    if fiche is None or fiche[0]:
-        return
-    with st.container(border=True):
-        st.markdown("**Choisissez votre pseudo** : il s'affiche en haut de l'app, et plus tard pour vos amis.")
-        suggestion = suggerer_pseudo(depot(), joueur_id, nom_du_joueur(joueur_id), REGLAGES)
-        champ_pseudo(joueur_id, suggestion, "pseudo_nouveau", "Valider")
-
-
 def section_profil(joueur_id: str) -> None:
     """Écran Compte : pseudo modifiable, niveau et journal des gains d'XP."""
     fiche = fiche_joueur(joueur_id)
@@ -535,8 +533,7 @@ def section_profil(joueur_id: str) -> None:
     st.subheader("Profil")
     if message := st.session_state.pop("pseudo_message", None):
         st.success(message)
-    if fiche[0]:
-        champ_pseudo(joueur_id, fiche[0], "pseudo_compte", "Enregistrer le pseudo")
+    champ_pseudo(joueur_id, fiche[0] or "", "pseudo_compte", "Enregistrer le pseudo")
     etat = progression.etat_niveau(fiche[1], REGLAGES)
     if etat.est_max:
         st.markdown(f"**Niveau {etat.niveau}** · niveau maximum · {nombre(etat.xp_totale)} XP")
@@ -740,7 +737,7 @@ def onglet_booster() -> None:
     if not cartes_du_jeu:
         st.info(MESSAGE_CATALOGUE_VIDE)
     if joueur_id is None:
-        st.caption("Mode démo : reliez votre compte dans l'écran Compte pour garder vos cartes.")
+        st.caption("Mode démo : touchez « Invité » en haut pour relier votre compte et garder vos cartes.")
 
     if joueur_id is None:
         # En démo, on peut toujours ouvrir un nouveau paquet ; le dernier booster reste affiché jusque-là.
@@ -793,7 +790,7 @@ def onglet_collection() -> None:
         return
     if joueur_id is None:
         st.info(
-            "Reliez votre compte dans l'écran Compte pour garder vos cartes. "
+            "Touchez « Invité » en haut pour relier votre compte et garder vos cartes. "
             f"Voici les {len(cartes_du_jeu)} cartes du jeu."
         )
     else:
@@ -845,19 +842,30 @@ def onglet_collection() -> None:
 
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
+pseudo_par_defaut()
 synchro_xp()  # avant le bandeau : il montre l'XP à jour
 bandeau_joueur()
-demander_pseudo()
-st.session_state.setdefault("ecran", "booster")  # pas de `default=` : le retour de Spotify fixe déjà l'écran
-ecran = st.segmented_control(
+# `ecran` est l'écran affiché ; l'onglet sélectionné le suit (aucun sur l'écran Compte).
+# Le retour de Spotify et le bandeau changent `ecran` ; un appui sur un onglet aussi.
+st.session_state.setdefault("ecran", "booster")
+
+
+def changer_d_onglet() -> None:
+    if choisi := st.session_state["onglet"]:  # None : second appui sur l'onglet actif, on ne change rien
+        st.session_state["ecran"] = choisi
+
+
+st.session_state["onglet"] = st.session_state["ecran"] if st.session_state["ecran"] in ONGLETS else None
+st.segmented_control(
     "Navigation",
-    list(ECRANS),
-    format_func=ECRANS.get,
-    key="ecran",
-    required=True,  # un second appui sur l'écran actif ne le désélectionne pas
+    list(ONGLETS),
+    format_func=ONGLETS.get,
+    key="onglet",
+    on_change=changer_d_onglet,
     label_visibility="collapsed",
     width="stretch",
 )
+ecran = st.session_state["ecran"]
 if ecran != "compte":
     bandeau_erreur_base()
 

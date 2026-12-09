@@ -4,7 +4,7 @@ import pytest
 
 from musytaste import pseudo
 from musytaste.depot import DepotMemoire
-from musytaste.jeu import choisir_pseudo, suggerer_pseudo
+from musytaste.jeu import choisir_pseudo, donner_pseudo_par_defaut, suggerer_pseudo
 from musytaste.pseudo import PseudoInvalide, PseudoPris
 from musytaste.reglages import charger
 
@@ -87,3 +87,12 @@ def test_suggestion_toujours_libre_et_valide():
     choisir_pseudo(depot, j1, plein, REGLAGES)
     deuxieme = suggerer_pseudo(depot, j2, plein, REGLAGES)
     assert deuxieme.endswith("2") and len(deuxieme) == CONF["longueur_max"]
+
+
+def test_pseudo_par_defaut_le_nom_de_la_plateforme_liee():
+    depot = DepotMemoire()
+    a, b = depot.joueur_par_spotify("a", "Camille"), depot.joueur_par_spotify("b", "Camille")
+    assert donner_pseudo_par_defaut(depot, a, "Camille", REGLAGES) == "Camille"
+    assert donner_pseudo_par_defaut(depot, b, "Camille", REGLAGES) == "Camille2"  # déjà pris : numéro
+    assert donner_pseudo_par_defaut(depot, a, "Autre nom", REGLAGES) is None  # un pseudo existant ne change pas
+    assert depot.pseudo_joueur(a) == "Camille"

@@ -130,9 +130,9 @@ STYLE = """<style>
 /* Composants invisibles qui lisent et écrivent le cookie de session : aucune place à l'écran. */
 .st-key-cookie_lecture, .st-key-cookie_ecriture { display: none; }
 /* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
-   `.st-key-ecran` est la classe que Streamlit donne au widget de clé « ecran ». */
+   `.st-key-onglet` est la classe que Streamlit donne au widget de clé « onglet ». */
 @media (max-width: 359px) {
-  .st-key-ecran button { padding-left: 0.4rem; padding-right: 0.4rem; gap: 0.2rem; }
+  .st-key-onglet button { padding-left: 0.4rem; padding-right: 0.4rem; gap: 0.2rem; }
 }
 /* Écran plus large (ordinateur, tablette) : même grille, textes un peu plus grands. */
 @media (min-width: 640px) {

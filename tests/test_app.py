@@ -61,8 +61,11 @@ def ouvrir(app: AppTest) -> AppTest:
 
 
 def aller(app: AppTest, ecran: str) -> AppTest:
-    """Appuie sur un bouton de la navigation (booster, collection, compte)."""
-    app.segmented_control(key="ecran").set_value(ecran).run()
+    """Appuie sur un onglet (booster, collection) ; l'écran Compte s'ouvre en touchant son pseudo dans le bandeau."""
+    if ecran == "compte":
+        app.button(key="bandeau_pseudo").click().run()
+    else:
+        app.segmented_control(key="onglet").set_value(ecran).run()
     assert not app.exception
     return app
 
@@ -174,7 +177,8 @@ def test_retour_spotify_avec_demande_inconnue():
     app.query_params["state"] = "inconnu"
     app.run()
     assert not app.exception
-    assert app.segmented_control(key="ecran").value == "compte"  # le retour de Spotify ouvre l'écran Compte
+    assert app.session_state["ecran"] == "compte"  # le retour de Spotify ouvre l'écran Compte
+    assert app.segmented_control(key="onglet").value is None
     assert any("expirée" in e.value for e in app.error)
 
 
@@ -323,10 +327,23 @@ def test_bouton_debug_ouvre_un_autre_booster():
 
 def test_navigation_un_seul_ecran_a_la_fois():
     app = AppTest.from_file("../app.py").run()
-    assert app.segmented_control(key="ecran").value == "booster"
+    assert app.segmented_control(key="onglet").value == "booster"
     assert [t.value for t in app.title] == ["Booster quotidien"]
     aller(app, "compte")
     assert [t.value for t in app.title] == ["Compte"]
+    aller(app, "collection")
+    assert app.session_state["ecran"] == "collection"
+    assert not app.title  # la collection n'a pas de titre
+
+
+def test_pas_d_onglet_compte():
+    """L'écran Compte s'ouvre par le pseudo du bandeau : la navigation n'a que Booster et Collection."""
+    app = AppTest.from_file("../app.py").run()
+    assert [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] == ["Booster", "Collection"]
+    aller(app, "compte")
+    assert app.segmented_control(key="onglet").value is None  # aucun onglet sélectionné sur le Compte
+    aller(app, "booster")
+    assert [t.value for t in app.title] == ["Booster quotidien"]
 
 
 def test_outils_de_test_toujours_dans_l_ecran_booster():
@@ -456,7 +473,7 @@ def test_bandeau_sur_tous_les_ecrans():
     for ecran in ("booster", "collection", "compte"):
         aller(app, ecran)
         assert "Niv. 1" in bandeau(app) and 'role="progressbar"' in bandeau(app)
-        assert bouton_pseudo(app).label == "Mon compte"  # pas encore de pseudo
+        assert bouton_pseudo(app).label == REGLAGES["joueurs"]["pseudo"]["par_defaut"]  # sans nom Spotify
 
 
 def test_bandeau_du_visiteur():
@@ -468,7 +485,7 @@ def test_bandeau_du_visiteur():
 def test_toucher_le_pseudo_ouvre_le_compte():
     app = joueur_connecte()
     bouton_pseudo(app).click().run()
-    assert app.segmented_control(key="ecran").value == "compte"
+    assert app.session_state["ecran"] == "compte"
     assert [t.value for t in app.title] == ["Compte"]
 
 
@@ -483,24 +500,22 @@ def test_xp_du_booster_visible_tout_de_suite():
     assert any("Niveau" in t.value and "atteint" in t.value for t in app.toast)
 
 
-def test_pseudo_demande_puis_affiche():
-    app = joueur_connecte()
-    assert app.text_input(key="pseudo_nouveau").value == REGLAGES["joueurs"]["pseudo"]["par_defaut"]
-    app.text_input(key="pseudo_nouveau").input("ab").run()
-    app.button(key="pseudo_nouveau_valider").click().run()
-    assert any("entre" in e.value for e in app.error)  # trop court : refusé, le champ reste
-    app.text_input(key="pseudo_nouveau").input("Camille").run()
-    app.button(key="pseudo_nouveau_valider").click().run()
-    assert not app.exception
-    assert bouton_pseudo(app).label == "Camille"
-    assert not [t for t in app.text_input if t.key == "pseudo_nouveau"]  # plus demandé
+def test_pseudo_par_defaut_le_nom_spotify(monkeypatch):
+    from musytaste.depot import DepotMemoire
+
+    monkeypatch.setattr(DepotMemoire, "nom_joueur", lambda self, joueur: "Camille Dupont")
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.run()
+    assert bouton_pseudo(app).label == "Camille_Dupont"  # espace remplacé : caractère non autorisé
+    assert not app.text_input  # rien à saisir avant de jouer
 
 
 def test_pseudo_modifiable_dans_le_compte():
-    app = joueur_connecte()
-    app.text_input(key="pseudo_nouveau").input("Camille").run()
-    app.button(key="pseudo_nouveau_valider").click().run()
-    aller(app, "compte")
+    app = aller(joueur_connecte(), "compte")
+    app.text_input(key="pseudo_compte").input("ab").run()
+    app.button(key="pseudo_compte_valider").click().run()
+    assert any("entre" in e.value for e in app.error)  # trop court : refusé
     app.text_input(key="pseudo_compte").input("Camille_B").run()
     app.button(key="pseudo_compte_valider").click().run()
     assert bouton_pseudo(app).label == "Camille_B"
@@ -511,7 +526,6 @@ def test_pseudo_modifiable_dans_le_compte():
 def test_joueur_fictif_de_l_apercu_a_deja_un_pseudo():
     app = remplir_catalogue()
     assert bouton_pseudo(app).label.startswith("Joueur_fictif")
-    assert not [t for t in app.text_input if t.key == "pseudo_nouveau"]
 
 
 def test_outils_d_xp_caches_hors_apercu():

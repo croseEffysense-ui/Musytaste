@@ -169,3 +169,14 @@ def choisir_pseudo(depot, joueur_id: str, texte: str, reglages: dict) -> str:
 
 def suggerer_pseudo(depot, joueur_id: str, nom: str | None, reglages: dict) -> str:
     return pseudos.suggerer(nom, lambda p: depot.pseudo_pris(p, sauf=joueur_id), reglages)
+
+
+def donner_pseudo_par_defaut(depot, joueur_id: str, nom: str | None, reglages: dict) -> str | None:
+    """Joueur sans pseudo (nouveau, ou inscrit avant les pseudos) : il reçoit son nom sur la plateforme
+    d'écoute liée, sans les caractères refusés et rendu unique par un numéro. Rend ce pseudo, ou None
+    si le joueur en avait déjà un."""
+    if depot.pseudo_joueur(joueur_id):
+        return None
+    pseudo = suggerer_pseudo(depot, joueur_id, nom, reglages)
+    depot.definir_pseudo(joueur_id, pseudo)
+    return pseudo

@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from musytaste.depot import TABLES
+from musytaste.progression import SOURCES
 from musytaste.reglages import charger
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -106,3 +107,30 @@ def test_poids_de_la_migration_identiques_aux_reglages():
         bornes.append(f"t.r < {cumul / 100:.2f}")
     for borne in bornes:
         assert MIGRATION_RARETE.count(borne) == 3, borne
+
+
+MIGRATION_NIVEAUX = (RACINE / "supabase" / "migrations" / "20261210090000_niveaux_joueurs.sql").read_text(encoding="utf-8")
+
+
+def test_migration_niveaux_sans_perte_de_donnees():
+    code = re.sub(r"--.*", "", MIGRATION_NIVEAUX)
+    assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
+    assert "raise exception" in code
+    for interdit in ("truncate", "drop ", "delete from"):
+        assert interdit not in code.lower(), interdit
+
+
+def test_niveaux_et_pseudo_dans_le_schema_et_la_migration():
+    sources = "', '".join(SOURCES)
+    for texte in (SCHEMA, MIGRATION_NIVEAUX):
+        assert "create table if not exists gains_xp (" in texte
+        assert "alter table gains_xp enable row level security" in texte
+        assert "unique (joueur_id, cle)" in texte  # la même XP n'est jamais donnée deux fois
+        assert f"check (source in ('{sources}'))" in texte
+        assert "add column if not exists xp bigint not null default 0 check (xp >= 0)" in texte
+        assert "pseudo_cle text generated always as (lower(pseudo)) stored" in texte
+        assert "create unique index if not exists joueurs_pseudo_unique on joueurs (pseudo_cle)" in texte
+        assert "function gagner_xp(p_joueur uuid, p_gains jsonb, p_moment timestamptz)" in texte
+        assert "on conflict (joueur_id, cle) do nothing" in texte
+        assert "revoke execute on function gagner_xp(uuid, jsonb, timestamptz) from public, anon, authenticated" in texte
+        assert "grant execute on function gagner_xp(uuid, jsonb, timestamptz) to service_role" in texte

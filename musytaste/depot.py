@@ -12,9 +12,11 @@ from datetime import datetime
 
 from musytaste.catalogue import Entite, decouper_id_carte
 from musytaste.ecoutes import EcouteHistorique
+from musytaste.progression import GainXP
+from musytaste.pseudo import PseudoPris, cle as cle_pseudo
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
-          "jetons_spotify")
+          "jetons_spotify", "gains_xp")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 
@@ -59,6 +61,9 @@ class DepotMemoire:
         self._obtenu_le: dict[tuple, datetime] = {}  # (joueur_id, carte_id) -> première obtention
         self._ecoutes: dict[tuple, EcouteHistorique] = {}  # (joueur_id, morceau_id, fin) -> écoute
         self._jetons_spotify: dict[str, dict] = {}  # joueur_id -> jeton de renouvellement, dernier import
+        self._pseudos: dict[str, str] = {}         # joueur_id -> pseudo
+        self._xp: dict[str, int] = {}              # joueur_id -> XP totale
+        self._gains_xp: list[dict] = []            # journal : joueur, source, clé, montant, date
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
@@ -132,6 +137,37 @@ class DepotMemoire:
     def supprimer_jeton_spotify(self, joueur_id: str) -> None:
         self._jetons_spotify.pop(joueur_id, None)
 
+    def pseudo_joueur(self, joueur_id: str) -> str | None:
+        return self._pseudos.get(joueur_id)
+
+    def pseudo_pris(self, pseudo: str, sauf: str | None = None) -> bool:
+        """Vrai si un autre joueur que `sauf` a déjà ce pseudo (majuscules ignorées)."""
+        return any(cle_pseudo(p) == cle_pseudo(pseudo) and j != sauf for j, p in self._pseudos.items())
+
+    def definir_pseudo(self, joueur_id: str, pseudo: str) -> None:
+        if self.pseudo_pris(pseudo, sauf=joueur_id):
+            raise PseudoPris(f"« {pseudo} » est déjà pris.")
+        self._pseudos[joueur_id] = pseudo
+
+    def xp_joueur(self, joueur_id: str) -> int:
+        return self._xp.get(joueur_id, 0)
+
+    def gagner_xp(self, joueur_id: str, gains: list[GainXP], moment: datetime) -> int:
+        """Enregistre les gains dont la clé est nouvelle pour ce joueur, en une fois. Rend l'XP totale."""
+        deja = {g["gain"].cle for g in self._gains_xp if g["joueur_id"] == joueur_id}
+        ajout = 0
+        for gain in gains:
+            if gain.cle not in deja and gain.montant:
+                deja.add(gain.cle)
+                self._gains_xp.append({"joueur_id": joueur_id, "gain": gain, "gagne_le": moment})
+                ajout += gain.montant
+        self._xp[joueur_id] = max(0, self.xp_joueur(joueur_id) + ajout)
+        return self._xp[joueur_id]
+
+    def journal_xp(self, joueur_id: str) -> list[tuple[GainXP, datetime]]:
+        """Gains d'XP du joueur, du plus ancien au plus récent."""
+        return [(g["gain"], g["gagne_le"]) for g in self._gains_xp if g["joueur_id"] == joueur_id]
+
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé."""
         crees = 0
@@ -177,6 +213,7 @@ class DepotMemoire:
                 **par_categorie,
                 "ecoutes": len(self._ecoutes),
                 "jetons_spotify": len(self._jetons_spotify),
+                "gains_xp": len(self._gains_xp),
             },
         )
 
@@ -301,6 +338,44 @@ class DepotSupabase:
 
     def supprimer_jeton_spotify(self, joueur_id: str) -> None:
         self.db.table("jetons_spotify").delete().eq("joueur_id", joueur_id).execute()
+
+    def pseudo_joueur(self, joueur_id: str) -> str | None:
+        reponse = self.db.table("joueurs").select("pseudo").eq("id", joueur_id).limit(1).execute()
+        return reponse.data[0]["pseudo"] if reponse.data else None
+
+    def pseudo_pris(self, pseudo: str, sauf: str | None = None) -> bool:
+        """Vrai si un autre joueur que `sauf` a déjà ce pseudo (colonne `pseudo_cle` : en minuscules)."""
+        requete = self.db.table("joueurs").select("id").eq("pseudo_cle", cle_pseudo(pseudo))
+        if sauf:
+            requete = requete.neq("id", sauf)
+        return bool(requete.limit(1).execute().data)
+
+    def definir_pseudo(self, joueur_id: str, pseudo: str) -> None:
+        try:
+            self.db.table("joueurs").update({"pseudo": pseudo}).eq("id", joueur_id).execute()
+        except Exception as erreur:  # noqa: BLE001 — seule la violation d'unicité est traduite
+            if "23505" in str(erreur) or "duplicate key" in str(erreur):
+                raise PseudoPris(f"« {pseudo} » est déjà pris.") from erreur
+            raise
+
+    def xp_joueur(self, joueur_id: str) -> int:
+        reponse = self.db.table("joueurs").select("xp").eq("id", joueur_id).limit(1).execute()
+        return reponse.data[0]["xp"] if reponse.data else 0
+
+    def gagner_xp(self, joueur_id: str, gains: list[GainXP], moment: datetime) -> int:
+        """Fonction SQL `gagner_xp` : journal et XP totale changent ensemble, en une transaction ;
+        une clé déjà présente est ignorée. Rend l'XP totale."""
+        lignes = [{"source": g.source, "cle": g.cle, "montant": g.montant} for g in gains if g.montant]
+        if not lignes:
+            return self.xp_joueur(joueur_id)
+        reponse = self.db.rpc(
+            "gagner_xp", {"p_joueur": joueur_id, "p_gains": lignes, "p_moment": moment.isoformat()}
+        ).execute()
+        return int(reponse.data or 0)
+
+    def journal_xp(self, joueur_id: str) -> list[tuple[GainXP, datetime]]:
+        lignes = self._tout_lire("gains_xp", "source, cle, montant, gagne_le", ("id",), joueur_id=joueur_id)
+        return [(GainXP(l["source"], l["cle"], l["montant"]), datetime.fromisoformat(l["gagne_le"])) for l in lignes]
 
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé.

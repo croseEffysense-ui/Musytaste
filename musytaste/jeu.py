@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import maitrise
+from musytaste import maitrise, progression
+from musytaste import pseudo as pseudos
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
@@ -110,6 +111,8 @@ def ouvrir_booster_quotidien(
 
     Applique la pitié du joueur, augmente le compteur de tirages de chaque carte et marque le
     « premier tirage » des cartes que personne n'avait encore tirées.
+    XP : celle du booster du jour (une fois par jour) et celle des cartes nouvelles. Les paliers de
+    maîtrise atteints à l'obtention sont donnés par `synchroniser_xp`.
     Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
     `ignorer_limite` sert uniquement aux outils de test de l'aperçu.
     """
@@ -124,4 +127,45 @@ def ouvrir_booster_quotidien(
         depot.ajouter_carte(joueur_id, carte.id, exemplaires_max(reglages), maintenant)
     depot.compter_tirages([c.id for c in tirees])
     depot.marquer_premier_tirage([c.id for c in tirees], joueur_id, maintenant)
+    gains = progression.gains_nouvelles_cartes({c.id: c.rarete for c in tirees}, reglages)
+    if not ignorer_limite:
+        gains.append(progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages))
+    depot.gagner_xp(joueur_id, gains, maintenant)
     return tirees
+
+
+def synchroniser_xp(
+    depot, joueur_id: str, entites: list, reglages: dict, maintenant: datetime,
+    maitrises_joueur: dict[str, maitrise.Maitrise] | None = None,
+) -> int:
+    """Donne l'XP des cartes possédées et des paliers de maîtrise atteints qui n'a pas encore été donnée.
+
+    À appeler quand la collection ou la maîtrise a pu changer (connexion, import d'écoutes, booster).
+    Rattrape aussi les joueurs qui avaient des cartes avant l'arrivée de l'XP.
+    `maitrises_joueur` évite de recalculer la maîtrise si l'appelant l'a déjà. Rend l'XP totale.
+    """
+    raretes = {e.carte_id: e.rarete for e in entites}
+    if maitrises_joueur is None:
+        maitrises_joueur = maitrises(depot, joueur_id, entites, reglages)
+    possedees = {c: raretes[c] for c in depot.collection(joueur_id) if c in raretes}
+    deja = {gain.cle for gain, _ in depot.journal_xp(joueur_id)}
+    gains = progression.gains_nouvelles_cartes(possedees, reglages) + progression.gains_paliers(maitrises_joueur, reglages)
+    manquants = [g for g in gains if g.cle not in deja]
+    if not manquants:
+        return depot.xp_joueur(joueur_id)
+    return depot.gagner_xp(joueur_id, manquants, maintenant)
+
+
+def choisir_pseudo(depot, joueur_id: str, texte: str, reglages: dict) -> str:
+    """Enregistre le pseudo du joueur. Lève PseudoInvalide (message à afficher) ou PseudoPris."""
+    pseudo = pseudos.nettoyer(texte)
+    if raison := pseudos.erreur(pseudo, reglages):
+        raise pseudos.PseudoInvalide(raison)
+    if depot.pseudo_pris(pseudo, sauf=joueur_id):
+        raise pseudos.PseudoPris(f"« {pseudo} » est déjà pris.")
+    depot.definir_pseudo(joueur_id, pseudo)  # lève aussi PseudoPris si un autre joueur vient de le prendre
+    return pseudo
+
+
+def suggerer_pseudo(depot, joueur_id: str, nom: str | None, reglages: dict) -> str:
+    return pseudos.suggerer(nom, lambda p: depot.pseudo_pris(p, sauf=joueur_id), reglages)

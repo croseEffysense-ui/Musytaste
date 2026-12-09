@@ -128,6 +128,7 @@
     "xp": {
       "booster_quotidien": 50,
       "booster_ecoute": 20,
+      "booster_ecoute_max_par_jour": 4,
       "nouvelle_carte": { "commune": 5, "peu_commune": 10, "rare": 25, "epique": 60, "legendaire": 150 },
       "palier_maitrise": { "argent": 20, "or": 50, "platine": 100, "holo": 250 },
       "mission_quotidienne": 40,
@@ -155,7 +156,39 @@
       { "niveau": 40, "debloque": ["reserve_moments_historiques"] },
       { "niveau": 50, "debloque": ["prestige_holo_prisme"] }
     ],
-    "saison_semaines": 10
+    "saison_semaines": 10,
+    "simulation": {
+      "explication": "Hypothèses du test de progression (tests/test_progression.py), pas des règles du jeu. Les sources pas encore codées (booster d'écoute, missions, échanges) sont modélisées avec leurs montants de la section 6.1 ; sets et série de jours ne sont pas modélisés.",
+      "taille_catalogue": 3000,
+      "jours_max": 1500,
+      "profils": {
+        "regulier": {
+          "explication": "~380 XP par jour : booster du jour, 4 boosters d'écoute, 2 missions, 2 échanges",
+          "boosters_ecoute_par_jour": 4, "missions_par_jour": 2, "echanges_par_jour": 2,
+          "paliers_par_jour": { "argent": 0.5, "or": 0.2, "platine": 0.05, "holo": 0.01 }
+        },
+        "gros_auditeur": {
+          "explication": "Écoute 1,5 fois plus (6 boosters d'écoute, dont 4 rapportent de l'XP) et fait toutes ses missions et échanges",
+          "boosters_ecoute_par_jour": 6, "missions_par_jour": 3, "echanges_par_jour": 3,
+          "paliers_par_jour": { "argent": 0.75, "or": 0.3, "platine": 0.08, "holo": 0.015 }
+        },
+        "leger": {
+          "explication": "~180 XP par jour : booster du jour, 1 booster d'écoute, 1 mission",
+          "boosters_ecoute_par_jour": 1, "missions_par_jour": 1, "echanges_par_jour": 0,
+          "paliers_par_jour": { "argent": 0.2, "or": 0.08, "platine": 0.02, "holo": 0.004 }
+        }
+      }
+    }
+  },
+
+  "joueurs": {
+    "pseudo": {
+      "longueur_min": 3,
+      "longueur_max": 20,
+      "caracteres_autorises": "0-9A-Za-zÀ-ÖØ-öø-ÿ_.-",
+      "description_caracteres": "lettres (accents compris), chiffres et _ - .",
+      "par_defaut": "Joueur"
+    }
   },
 
   "anti_triche": {

@@ -428,3 +428,105 @@ def test_acces_spotify_refuse_est_oublie(monkeypatch):
     assert not app.exception
     assert supprimes == [app.session_state["joueur_id"]]
     assert any("reliez à nouveau" in w.value for w in app.warning)
+
+
+# --- Bandeau du joueur, XP et pseudo ---
+
+
+def bandeau(app: AppTest) -> str:
+    """HTML du niveau et de la barre du bandeau (vide s'il n'est pas affiché)."""
+    return next((h.proto.body for h in app.get("html") if 'class="mt-bandeau"' in h.proto.body), "")
+
+
+def bouton_pseudo(app: AppTest):
+    return app.button(key="bandeau_pseudo")
+
+
+def joueur_connecte(mode_apercu: bool = False) -> AppTest:
+    remplir_catalogue()
+    app = AppTest.from_file("../app.py")
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    if mode_apercu:
+        app.secrets["MODE_APERCU"] = "true"
+    return app.run()
+
+
+def test_bandeau_sur_tous_les_ecrans():
+    app = joueur_connecte()
+    for ecran in ("booster", "collection", "compte"):
+        aller(app, ecran)
+        assert "Niv. 1" in bandeau(app) and 'role="progressbar"' in bandeau(app)
+        assert bouton_pseudo(app).label == "Mon compte"  # pas encore de pseudo
+
+
+def test_bandeau_du_visiteur():
+    app = AppTest.from_file("../app.py").run()
+    assert bouton_pseudo(app).label == "Invité"
+    assert "Connectez-vous" in bandeau(app)
+
+
+def test_toucher_le_pseudo_ouvre_le_compte():
+    app = joueur_connecte()
+    bouton_pseudo(app).click().run()
+    assert app.segmented_control(key="ecran").value == "compte"
+    assert [t.value for t in app.title] == ["Compte"]
+
+
+def test_xp_du_booster_visible_tout_de_suite():
+    app = joueur_connecte()
+    assert "0/6" in bandeau(app)
+    ouvrir(app)
+    attendu = REGLAGES["progression"]["xp"]["booster_quotidien"]  # au moins le booster ; les cartes en plus
+    xp = int(re.search(r'title="([\d ]+) XP au total"', bandeau(app)).group(1).replace(" ", ""))
+    assert xp > attendu
+    assert "mt-monte" in bandeau(app)  # 0 XP → plus de 50 : plusieurs niveaux d'un coup
+    assert any("Niveau" in t.value and "atteint" in t.value for t in app.toast)
+
+
+def test_pseudo_demande_puis_affiche():
+    app = joueur_connecte()
+    assert app.text_input(key="pseudo_nouveau").value == REGLAGES["joueurs"]["pseudo"]["par_defaut"]
+    app.text_input(key="pseudo_nouveau").input("ab").run()
+    app.button(key="pseudo_nouveau_valider").click().run()
+    assert any("entre" in e.value for e in app.error)  # trop court : refusé, le champ reste
+    app.text_input(key="pseudo_nouveau").input("Camille").run()
+    app.button(key="pseudo_nouveau_valider").click().run()
+    assert not app.exception
+    assert bouton_pseudo(app).label == "Camille"
+    assert not [t for t in app.text_input if t.key == "pseudo_nouveau"]  # plus demandé
+
+
+def test_pseudo_modifiable_dans_le_compte():
+    app = joueur_connecte()
+    app.text_input(key="pseudo_nouveau").input("Camille").run()
+    app.button(key="pseudo_nouveau_valider").click().run()
+    aller(app, "compte")
+    app.text_input(key="pseudo_compte").input("Camille_B").run()
+    app.button(key="pseudo_compte_valider").click().run()
+    assert bouton_pseudo(app).label == "Camille_B"
+    assert any("Pseudo enregistré" in s.value for s in app.success)
+    assert any(e.label == "Journal d'XP" for e in app.expander)
+
+
+def test_joueur_fictif_de_l_apercu_a_deja_un_pseudo():
+    app = remplir_catalogue()
+    assert bouton_pseudo(app).label.startswith("Joueur_fictif")
+    assert not [t for t in app.text_input if t.key == "pseudo_nouveau"]
+
+
+def test_outils_d_xp_caches_hors_apercu():
+    app = joueur_connecte()
+    assert not any("XP" in b.label or "niveau" in b.label for b in app.button)
+
+
+def test_outils_d_xp_ajouter_et_fixer_le_niveau():
+    app = joueur_connecte(mode_apercu=True)
+    next(b for b in app.button if b.label == "🛠️ Ajouter l'XP").click().run()  # par défaut : de quoi monter d'un niveau
+    assert "Niv. 2" in bandeau(app)
+    assert any("Niveau 2 atteint" in t.value for t in app.toast)
+    next(n for n in app.number_input if n.label == "Niveau").set_value(REGLAGES["progression"]["niveau_max"]).run()
+    next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
+    assert "Niv. 50" in bandeau(app) and "MAX" in bandeau(app)
+    next(n for n in app.number_input if n.label == "Niveau").set_value(3).run()
+    next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
+    assert "Niv. 3" in bandeau(app) and "0/" in bandeau(app)

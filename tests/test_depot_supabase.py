@@ -100,3 +100,41 @@ def test_compteur_sans_carte_du_catalogue_dynamique_n_appelle_pas_la_base():
     client = FauxClient()
     DepotSupabase(client).compter_tirages([])
     assert client.rpcs == []
+
+
+def test_les_deux_depots_ont_la_meme_interface():
+    from musytaste.depot import DepotMemoire
+
+    publiques = lambda cls: {n for n in vars(cls) if not n.startswith("_") and callable(getattr(cls, n))}  # noqa: E731
+    assert publiques(DepotMemoire) == publiques(DepotSupabase) - {"depuis_config"}
+
+
+def test_gagner_xp_passe_par_la_fonction_sql():
+    from musytaste.progression import GainXP
+
+    client = FauxClient()
+    DepotSupabase(client).gagner_xp("joueur-1", [GainXP("nouvelle_carte", "carte:a", 5), GainXP("apercu", "apercu:x", 0)], MAINTENANT)
+    nom, parametres = client.rpcs[0]
+    assert nom == "gagner_xp"
+    assert parametres["p_gains"] == [{"source": "nouvelle_carte", "cle": "carte:a", "montant": 5}]  # gain nul ignoré
+
+
+def test_pseudo_deja_pris_traduit():
+    import pytest
+
+    from musytaste.pseudo import PseudoPris
+
+    class Refus(Requete):
+        def update(self, valeurs):
+            return self
+
+        def eq(self, *args):
+            return self
+
+        def execute(self):
+            raise Exception("{'code': '23505', 'message': 'duplicate key value violates unique constraint'}")
+
+    client = FauxClient()
+    client.table = lambda nom: Refus(client, nom)
+    with pytest.raises(PseudoPris):
+        DepotSupabase(client).definir_pseudo("joueur-1", "Camille")

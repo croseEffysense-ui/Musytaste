@@ -15,14 +15,16 @@ from interface import (
     PALIERS,
     PLURIELS,
     STYLE,
+    bandeau_html,
     carte_html,
     comment_gagner,
     echapper_markdown,
     grille_html,
     legende_raretes,
+    nombre,
     provenance,
 )
-from musytaste import jeu, sessions, spotify
+from musytaste import jeu, progression, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -31,11 +33,15 @@ from musytaste.jeu import (
     BoosterDejaOuvert,
     CatalogueVide,
     booster_quotidien_disponible,
+    choisir_pseudo,
     import_spotify_du,
     importer_ecoutes,
     ouvrir_booster_quotidien,
     prochain_booster_quotidien,
+    suggerer_pseudo,
+    synchroniser_xp,
 )
+from musytaste.pseudo import PseudoInvalide, PseudoPris
 from musytaste.reglages import charger
 
 st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout="centered")
@@ -51,6 +57,13 @@ ECRANS = {
 }
 URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
 URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/overview/"  # on y lit l'e-mail du compte
+SOURCES_XP = {
+    "booster_quotidien": "booster du jour",
+    "nouvelle_carte": "nouvelle carte",
+    "palier_maitrise": "palier de maîtrise",
+    "apercu": "outil de test",
+}
+JOURNAL_AFFICHE = 30  # derniers gains montrés dans l'écran Compte (affichage, pas une règle de jeu)
 LECTURES: dict = {}  # vidé à chaque affichage : la page entière est réexécutée à chaque clic
 
 
@@ -328,6 +341,8 @@ def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
         ecoutes = spotify.ecoutes_au_format_commun(jeton, REGLAGES)
         resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
         depot().noter_import_spotify(joueur_id, maintenant)
+        if resultat.ecoutes_ajoutees:
+            demander_synchro_xp()  # de nouvelles écoutes peuvent faire passer un palier de maîtrise
         if resultat.ecoutes_ajoutees or resultat.elements_crees:
             st.session_state["import_message"] = message_import(resultat, "Écoutes Spotify importées")
     except Exception as erreur:  # noqa: BLE001 — l'import ne doit pas empêcher de jouer
@@ -367,20 +382,181 @@ def import_automatique(conf: dict) -> None:
 
 
 def outils_apercu() -> None:
-    """Outil de test (aperçu seulement) : écoutes fictives, à la place de Spotify."""
+    """Outils de test (aperçu seulement) : écoutes fictives à la place de Spotify, XP et niveau."""
     with st.expander("🛠️ Outils de test"):
         st.caption("Écoutes fictives : noms inventés, aucune donnée réelle.")
         if st.button("🛠️ Simuler des écoutes fictives"):
             maintenant = datetime.now(timezone.utc)
             joueur_id = st.session_state.get("joueur_id")
             if joueur_id is None:
-                joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
+                nom = "Joueur fictif"
+                joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", nom)
+                choisir_pseudo(depot(), joueur_id, suggerer_pseudo(depot(), joueur_id, nom, REGLAGES), REGLAGES)
                 st.session_state["joueur_id"] = joueur_id
                 st.session_state.pop("deconnecte", None)
             ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
             resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
             st.session_state["import_message"] = message_import(resultat, f"{len(ecoutes)} écoutes fictives simulées")
+            demander_synchro_xp()
             st.rerun()
+        if joueur_id := st.session_state.get("joueur_id"):
+            outils_xp(joueur_id)
+
+
+def outils_xp(joueur_id: str) -> None:
+    """Aperçu : ajouter de l'XP ou fixer le niveau. Chaque changement passe par le journal d'XP."""
+    etat = etat_du_joueur(joueur_id)
+    if etat is None:
+        return
+    maintenant = datetime.now(timezone.utc)
+    st.caption(f"XP : {nombre(etat.xp_totale)} · niveau {etat.niveau}.")
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        # Par défaut, juste ce qu'il faut pour monter d'un niveau.
+        # La clé change avec l'XP : le champ repart de la valeur par défaut après chaque gain.
+        montant = st.number_input(
+            "XP à ajouter", min_value=1, value=max(1, etat.xp_manquante), key=f"apercu_xp_{etat.xp_totale}"
+        )
+        if st.button("🛠️ Ajouter l'XP"):
+            depot().gagner_xp(joueur_id, [progression.gain_apercu(int(montant))], maintenant)
+            st.rerun()
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        niveau = st.number_input(
+            "Niveau", min_value=1, max_value=progression.niveau_max(REGLAGES), value=etat.niveau,
+            key=f"apercu_niveau_{etat.xp_totale}",
+        )
+        if st.button("🛠️ Fixer le niveau"):
+            ecart = progression.xp_pour_fixer_niveau(int(niveau), etat.xp_totale, REGLAGES)
+            if ecart:
+                depot().gagner_xp(joueur_id, [progression.gain_apercu(ecart)], maintenant)
+            st.rerun()
+
+
+# --- XP, niveau et pseudo ---
+
+
+def fiche_joueur(joueur_id: str) -> tuple[str | None, int] | None:
+    """(pseudo, XP totale), lus une fois par affichage ; None si la base est injoignable."""
+    if "fiche" not in LECTURES:
+        try:
+            LECTURES["fiche"] = (depot().pseudo_joueur(joueur_id), depot().xp_joueur(joueur_id))
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            LECTURES["fiche"] = None
+    return LECTURES["fiche"]
+
+
+def etat_du_joueur(joueur_id: str) -> progression.EtatNiveau | None:
+    fiche = fiche_joueur(joueur_id)
+    return progression.etat_niveau(fiche[1], REGLAGES) if fiche else None
+
+
+def demander_synchro_xp() -> None:
+    """La collection ou la maîtrise a pu changer : l'XP sera recalculée avant d'afficher le bandeau."""
+    st.session_state.pop("xp_synchronisee_pour", None)
+
+
+def synchro_xp() -> None:
+    """Donne l'XP manquante (cartes, paliers) une fois par session, puis après chaque booster ou import."""
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id is None or st.session_state.get("xp_synchronisee_pour") == joueur_id:
+        return
+    try:
+        synchroniser_xp(
+            depot(), joueur_id, entites_du_catalogue(), REGLAGES, datetime.now(timezone.utc),
+            maitrises_du_joueur(joueur_id),
+        )
+        st.session_state["xp_synchronisee_pour"] = joueur_id
+    except Exception:  # noqa: BLE001 — base injoignable : on réessaiera au prochain affichage
+        pass
+
+
+def aller_au_compte() -> None:
+    st.session_state["ecran"] = "compte"
+
+
+def bandeau_joueur() -> None:
+    """Pseudo, niveau et progression, en haut de tous les écrans. Le pseudo ouvre l'écran Compte."""
+    joueur_id = st.session_state.get("joueur_id")
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="bandeau"):
+        if joueur_id is None:
+            st.button("Invité", key="bandeau_pseudo", type="tertiary", icon=":material/person:", on_click=aller_au_compte)
+            st.html(bandeau_html(None))
+            return
+        fiche = fiche_joueur(joueur_id)
+        etat = etat_du_joueur(joueur_id)
+        pseudo = fiche[0] if fiche else None
+        st.button(
+            pseudo or "Mon compte", key="bandeau_pseudo", type="tertiary", icon=":material/person:",
+            on_click=aller_au_compte, help="Paramètres du compte",
+        )
+        if etat is None:
+            return
+        precedent = st.session_state.get("niveau_vu")
+        monte = precedent is not None and precedent[0] == joueur_id and precedent[1] < etat.niveau
+        st.session_state["niveau_vu"] = (joueur_id, etat.niveau)
+        st.html(bandeau_html(etat, monte))
+    if monte:
+        st.toast(f"Niveau {etat.niveau} atteint !", icon="🎉")
+
+
+def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
+    """Saisie du pseudo avec ses règles ; le refus (déjà pris, trop court…) s'affiche sous le champ."""
+    conf = REGLAGES["joueurs"]["pseudo"]
+    texte = st.text_input(
+        "Pseudo", value=valeur, max_chars=conf["longueur_max"], key=cle,
+        help=f"{conf['longueur_min']} à {conf['longueur_max']} caractères : {conf['description_caracteres']}",
+    )
+    if st.button(bouton, key=f"{cle}_valider", type="primary"):
+        try:
+            pseudo = choisir_pseudo(depot(), joueur_id, texte, REGLAGES)
+        except (PseudoInvalide, PseudoPris) as refus:
+            st.error(str(refus))
+            return
+        st.session_state["pseudo_message"] = f"Pseudo enregistré : {pseudo}"
+        st.rerun()
+
+
+def demander_pseudo() -> None:
+    """Joueur connecté sans pseudo (nouveau, ou inscrit avant les pseudos) : on lui propose d'en choisir un."""
+    joueur_id = st.session_state.get("joueur_id")
+    fiche = fiche_joueur(joueur_id) if joueur_id else None
+    if fiche is None or fiche[0]:
+        return
+    with st.container(border=True):
+        st.markdown("**Choisissez votre pseudo** : il s'affiche en haut de l'app, et plus tard pour vos amis.")
+        suggestion = suggerer_pseudo(depot(), joueur_id, nom_du_joueur(joueur_id), REGLAGES)
+        champ_pseudo(joueur_id, suggestion, "pseudo_nouveau", "Valider")
+
+
+def section_profil(joueur_id: str) -> None:
+    """Écran Compte : pseudo modifiable, niveau et journal des gains d'XP."""
+    fiche = fiche_joueur(joueur_id)
+    if fiche is None:
+        return
+    st.subheader("Profil")
+    if message := st.session_state.pop("pseudo_message", None):
+        st.success(message)
+    if fiche[0]:
+        champ_pseudo(joueur_id, fiche[0], "pseudo_compte", "Enregistrer le pseudo")
+    etat = progression.etat_niveau(fiche[1], REGLAGES)
+    if etat.est_max:
+        st.markdown(f"**Niveau {etat.niveau}** · niveau maximum · {nombre(etat.xp_totale)} XP")
+    else:
+        st.progress(
+            etat.part,
+            text=f"**Niveau {etat.niveau}** · {nombre(etat.xp_dans_niveau)} / {nombre(etat.xp_du_niveau)} XP "
+            f"vers le niveau {etat.niveau + 1} · {nombre(etat.xp_totale)} XP au total",
+        )
+    with st.expander("Journal d'XP"):
+        try:
+            journal = depot().journal_xp(joueur_id)
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            journal = []
+        if not journal:
+            st.caption("Aucun gain pour l'instant : ouvrez un booster.")
+        fuseau = ZoneInfo(REGLAGES["temps"]["fuseau_horaire"])
+        for gain, moment in reversed(journal[-JOURNAL_AFFICHE:]):
+            signe = "+" if gain.montant > 0 else ""
+            st.caption(f"{signe}{gain.montant} XP · {SOURCES_XP[gain.source]} · {moment.astimezone(fuseau):%d/%m %H:%M}")
 
 
 def jeton_de_session() -> str | None:
@@ -444,6 +620,8 @@ def bouton_deconnexion() -> None:
 def onglet_compte() -> None:
     """Connexion Spotify, déconnexion, historique d'écoute et état de la base de données."""
     st.title("Compte")
+    if joueur_id := st.session_state.get("joueur_id"):
+        section_profil(joueur_id)
     indicateur_base()
     onglet_spotify()
     if joueur_id := st.session_state.get("joueur_id"):
@@ -538,6 +716,7 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.rerun()
     try:
         garder_booster(ouvrir_booster_quotidien(depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant))
+        demander_synchro_xp()  # paliers atteints à l'obtention (pré-maîtrise)
         st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
     except BoosterDejaOuvert:
         st.warning("Booster déjà ouvert aujourd'hui.")
@@ -597,6 +776,7 @@ def onglet_booster() -> None:
         garder_booster(ouvrir_booster_quotidien(
             depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
         ))
+        demander_synchro_xp()
         st.rerun()
 
 
@@ -665,6 +845,9 @@ def onglet_collection() -> None:
 
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
+synchro_xp()  # avant le bandeau : il montre l'XP à jour
+bandeau_joueur()
+demander_pseudo()
 st.session_state.setdefault("ecran", "booster")  # pas de `default=` : le retour de Spotify fixe déjà l'écran
 ecran = st.segmented_control(
     "Navigation",

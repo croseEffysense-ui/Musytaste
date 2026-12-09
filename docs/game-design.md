@@ -1,6 +1,6 @@
 # Musytaste – Document de conception du jeu de cartes (v3)
 
-Version du 2026-12-08. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
+Version du 2026-12-09. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
 Ce fichier est la référence des règles du jeu dans le dépôt. Tous les chiffres sont repris dans `config/reglages.json`.
 
 ## 1. Synthèse
@@ -85,7 +85,7 @@ La façon de gagner des points ne change pas selon la rareté.
 - **Moments historiques, objets cultes** : pas de maîtrise par l'écoute ; ils montent via les sets et les missions.
 - **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or (le seuil Or de la rareté de la carte). C'est la date de l'écoute qui compte : une écoute faite avant l'obtention reste de la pré-maîtrise, même si elle est importée après. Les points gagnés après l'obtention s'ajoutent sans plafond.
 - **Calcul** : la maîtrise est recalculée à partir de l'historique d'écoute du joueur (section 2.6) et de la date d'obtention de chaque carte ; elle n'est pas stockée. Points par écoute : `maitrise.points` ; part du morceau à dépasser : `maitrise.morceau_part_ecoutee_min_pct`.
-- **Pas encore appliqués** : plafond de maîtrise par carte et par jour, et limite de 3 écoutes d'un même morceau par heure (section 8) ; bonus de maîtrise des doublons (section 4.2) ; XP des paliers (section 6.1).
+- **Pas encore appliqués** : plafond de maîtrise par carte et par jour, et limite de 3 écoutes d'un même morceau par heure (section 8)  ; bonus de maîtrise des doublons (section 4.2).
 
 ### 2.4 Attributs d'une carte
 
@@ -210,30 +210,54 @@ Saisons de 10 semaines : classement entre amis (cartes nouvelles, maîtrise gagn
 
 ### 6.1 Sources d'XP
 
-| Action | XP |
-| --- | --- |
-| Ouvrir le booster quotidien | 50 |
-| Ouvrir un booster d'écoute (4 par jour max) | 20 |
-| Nouvelle carte : C / PC / R / É / L | 5 / 10 / 25 / 60 / 150 |
-| Palier de maîtrise : Argent / Or / Platine / Holo | 20 / 50 / 100 / 250 |
-| Mission quotidienne (3 par jour) | 40 |
-| Échange (3 premiers du jour) | 30 |
-| Set complété | 100 à 1 000 selon la taille |
-| Série de jours consécutifs | +10 % par jour, plafonné à +50 % |
+| Action | XP | Dans le prototype |
+| --- | --- | --- |
+| Ouvrir le booster quotidien | 50 | Branché : une fois par jour de jeu (le booster supplémentaire de l'aperçu n'en donne pas) |
+| Ouvrir un booster d'écoute (4 par jour max) | 20 | En attente du booster d'écoute |
+| Nouvelle carte : C / PC / R / É / L | 5 / 10 / 25 / 60 / 150 | Branché : une fois par carte |
+| Palier de maîtrise : Argent / Or / Platine / Holo | 20 / 50 / 100 / 250 | Branché : une fois par palier et par carte ; une carte qui saute un palier (pré-maîtrise appliquée à l'obtention) rapporte aussi le palier sauté |
+| Mission quotidienne (3 par jour) | 40 | En attente des missions |
+| Échange (3 premiers du jour) | 30 | En attente des échanges |
+| Set complété | 100 à 1 000 selon la taille | En attente des sets |
+| Série de jours consécutifs | +10 % par jour, plafonné à +50 % | Reporté : reste à préciser sur quelle XP le bonus s'applique (section 11) |
 
 Joueur régulier : ~380 XP par jour. Joueur léger : ~180 XP par jour.
 
+- **Pas de double gain** : chaque gain a une clé unique par joueur (booster du jour, carte, palier de carte). Un gain déjà enregistré n'est jamais redonné, même si le calcul est relancé.
+- **Rattrapage** : les joueurs qui avaient des cartes avant l'arrivée de l'XP reçoivent, à leur visite suivante, l'XP de leurs cartes et des paliers déjà atteints. Leurs cartes sont gardées. Les boosters ouverts avant ne sont pas comptés.
+- **Moment du gain** : la maîtrise n'est pas stockée (section 2.3). L'XP des paliers est donc vérifiée à la connexion, après chaque import d'écoutes et après chaque booster.
+- **Journal** : chaque gain est enregistré en base (joueur, source, clé, montant, date) dans `gains_xp`. L'XP totale est gardée sur le joueur pour être lue d'un coup, et elle est toujours égale à la somme de son journal : seule la fonction SQL `gagner_xp` modifie les deux, dans une même transaction.
+
 ### 6.2 Courbe de niveaux
 
-XP totale pour atteindre le niveau N = 6 × (N − 1)^2,6
+XP totale pour atteindre le niveau N = 6 × (N − 1)^2,6, arrondie à l'entier le plus proche (`progression.coefficient`, `progression.exposant`).
 
 | Niveau | XP cumulée | XP vers le niveau suivant | Joueur régulier | Joueur léger |
 | --- | --- | --- | --- | --- |
 | 1 | 0 | 6 | Jour 1 | Jour 1 |
 | 5 | 221 | 173 | Jour 1 | Jour 2 |
-| 10 | 1 816 | 572 | Jour 5 | Jour 10 |
-| 25 | 23 263 | 2 610 | ~2 mois | ~4 mois |
-| 50 | 148 860 | 7 944 | ~13 mois | ~2 ans et plus |
+| 10 | 1 816 | 573 | Jour 5 | Jour 10 |
+| 25 | 23 265 | 2 605 | ~2 mois | ~4 mois |
+| 50 | 148 820 | — (niveau maximum) | ~13 mois | ~2 ans et plus |
+
+- **Valeurs corrigées** (2026-12-09) : la version précédente du tableau donnait 572, 23 263, 2 610 et 148 860, qui ne correspondaient pas exactement à la formule. La formule fait foi.
+- **Niveau maximum** (50, `progression.niveau_max`) : l'XP continue de s'accumuler, la barre reste pleine et le bandeau affiche « MAX ».
+- **Simulation** (`tests/test_progression.py`) : tirages réels dans un catalogue fictif de 3 000 cartes. Les sources pas encore codées (boosters d'écoute, missions, échanges) sont modélisées avec leurs montants ; les sets et la série de jours ne le sont pas. Hypothèses dans `progression.simulation`.
+
+| Profil | XP par jour (moyenne) | Niveau 5 | Niveau 10 | Niveau 25 | Niveau 50 |
+| --- | --- | --- | --- | --- | --- |
+| Régulier : booster du jour, 4 boosters d'écoute, 2 missions, 2 échanges | ~390 | Jour 1 | Jour 4 | Jour 50 (~1,7 mois) | Jour 381 (~12,5 mois) |
+| Gros auditeur : 6 boosters d'écoute, toutes les missions et tous les échanges | ~500 | Jour 1 | Jour 3 | Jour 40 | Jour 295 (~10 mois) |
+| Léger : booster du jour, 1 booster d'écoute, 1 mission | ~165 | Jour 1 | Jour 8 | Jour 104 (~3,5 mois) | Jour 904 (~2,5 ans) |
+
+Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le joueur régulier : seuls 4 boosters d'écoute par jour rapportent de l'XP (`progression.xp.booster_ecoute_max_par_jour`), et son avance vient surtout des missions et des échanges, pas du temps d'écoute.
+
+### 6.4 Pseudo et affichage du niveau
+
+- **Pseudo** : choisi par le joueur, unique sans tenir compte des majuscules, de 3 à 20 caractères : lettres (accents compris), chiffres et `_ - .` (`joueurs.pseudo`). Les espaces au début et à la fin sont retirés.
+- **Joueurs sans pseudo** (nouveaux, ou inscrits avant les pseudos) : l'app leur propose d'en choisir un à la prochaine ouverture, avec une suggestion tirée de leur nom Spotify (rendue unique par un numéro), sans bloquer le jeu. Modifiable ensuite dans l'écran Compte.
+- **Bandeau** : en haut de tous les écrans, au-dessus de la navigation, sur une ligne : pseudo, niveau et barre vers le niveau suivant (XP du niveau / XP requise). Toucher le pseudo ouvre l'écran Compte. Une montée de niveau affiche un message bref et anime le niveau.
+- **Paliers de la section 6.3** : pas encore appliqués. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
 
 ### 6.3 Paliers
 
@@ -308,7 +332,9 @@ XP totale pour atteindre le niveau N = 6 × (N − 1)^2,6
 | Historique | D | Aucun | Pré-maîtrise seulement, plafonnée à Or |
 
 - Au-delà de 4 h d'écoute, le temps rapporte de moins en moins (gros auditeur ≈ 1,5 × un joueur régulier).
-- L'XP vient surtout des missions, sets, échanges et de la découverte.
+- L'XP vient surtout des missions, sets, échanges et de la découverte. L'écoute ne rapporte de l'XP qu'à travers les paliers de maîtrise (écoutes valides seulement) et les boosters d'écoute, dont 4 par jour au plus rapportent de l'XP.
+- XP calculée seulement côté serveur, chaque gain enregistré une seule fois (clé unique) avec sa source, pour l'audit (section 6.1).
+- Limite connue : tant que le plafond de maîtrise par carte et par jour et la limite de 3 écoutes par heure ne sont pas codés, l'XP des paliers n'est pas protégée contre un morceau en boucle.
 - Missions orientées variété plutôt que quantité.
 - Un identifiant de source d'écoute = un seul compte joueur ; délier bloque une nouvelle liaison 30 jours.
 
@@ -327,8 +353,8 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 
 Ordre de développement :
 1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection. *(fait)*
-2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire)*
-3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute et pré-maîtrise faites ; doublons, Vinyles, XP et niveaux à faire)*
+2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire, ajouter de l'XP, fixer le niveau)*
+3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute, pré-maîtrise, XP, niveaux et pseudo faits ; doublons et Vinyles à faire)*
 4. Tirage par réserves, faux amis, échanges, liste de souhaits.
 5. Sets, missions, paliers.
 6. Connexion Spotify en mode développement. *(partiel : liaison PKCE, import des écoutes récentes à chaque visite)*
@@ -366,3 +392,4 @@ Ordre de développement :
 - [ ] Publier ou non les taux de tirage dans l'app.
 - [x] Base de données pour la progression des joueurs (le stockage Streamlit est temporaire) → Supabase.
 - [ ] Définition d'une session d'écoute, pour le bonus « album écouté en entier » (section 2.3).
+- [ ] Série de jours consécutifs : le bonus de +10 % par jour s'applique-t-il à toute l'XP du jour ou au booster quotidien seulement ? Qu'est-ce qui compte comme jour joué (section 6.1) ?

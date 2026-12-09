@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import Carte, Entite
 from musytaste.maitrise import Maitrise
+from musytaste.progression import EtatNiveau
 
 # Une couleur par rareté (contour de la carte et icône). Contraste d'au moins 3:1 sur fond blanc
 # comme sur le fond sombre de Streamlit (#0e1117) : lisible dans les deux thèmes.
@@ -103,6 +104,28 @@ STYLE = """<style>
 }
 @container (min-width: 720px) {
   .mt-grille.mt-collection { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
+}
+/* Bandeau du joueur, au-dessus de la navigation : une seule ligne à toutes les largeurs.
+   `.st-key-bandeau` est le conteneur horizontal, `.st-key-bandeau_pseudo` le bouton du pseudo. */
+.st-key-bandeau { flex-wrap: nowrap; gap: 0.6rem; min-height: 0; }
+.st-key-bandeau_pseudo { flex-shrink: 1; min-width: 0; }
+.st-key-bandeau_pseudo button { min-height: 0; padding: 0; max-width: 100%; }
+.st-key-bandeau_pseudo button p { font-weight: 600; font-size: 0.85rem; max-width: 7.5rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-bandeau { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; line-height: 1.2; white-space: nowrap; }
+.mt-niveau { font-weight: 700; display: inline-block; }
+.mt-barre { flex: 1; min-width: 40px; height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.25); overflow: hidden; }
+.mt-barre > span { display: block; height: 100%; border-radius: 3px; background: #3b7ddd; }
+.mt-xp { font-size: 0.72rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.mt-xp-unite { display: none; }
+.mt-invite { font-size: 0.75rem; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; }
+/* Montée de niveau : le niveau grossit deux fois, en doré. */
+@keyframes mt-monte { 50% { transform: scale(1.3); } }
+.mt-niveau.mt-monte { color: #b7860b; animation: mt-monte 0.6s ease-in-out 2; }
+@media (min-width: 640px) {
+  .st-key-bandeau_pseudo button p { max-width: 16rem; }
+  .mt-bandeau { font-size: 0.85rem; }
+  .mt-xp-unite { display: inline; }
 }
 /* Composants invisibles qui lisent et écrivent le cookie de session : aucune place à l'écran. */
 .st-key-cookie_lecture, .st-key-cookie_ecriture { display: none; }
@@ -260,3 +283,28 @@ def provenance(
     else:
         tirage = f"Par **{qui(entite.premier_tirage_par)}**, le {date_lisible(entite.premier_tirage_le, fuseau)}."
     return creation, tirage
+
+
+def nombre(n: int) -> str:
+    """12345 → « 12 345 » (espace fine insécable, à la française)."""
+    return f"{n:,}".replace(",", " ")
+
+
+def bandeau_html(etat: EtatNiveau | None, monte: bool = False) -> str:
+    """Niveau et barre de progression du bandeau ; `None` pour un visiteur sans compte.
+    `monte` : le joueur vient de monter de niveau (courte animation)."""
+    if etat is None:
+        return '<div class="mt-bandeau"><span class="mt-invite">Connectez-vous pour gagner de l\'XP</span></div>'
+    pct = round(etat.part * 100, 1)
+    if etat.est_max:
+        xp = "MAX"
+    else:
+        xp = f"{nombre(etat.xp_dans_niveau)}/{nombre(etat.xp_du_niveau)}<span class=\"mt-xp-unite\"> XP</span>"
+    classe = "mt-niveau mt-monte" if monte else "mt-niveau"
+    return (
+        f'<div class="mt-bandeau" title="{nombre(etat.xp_totale)} XP au total">'
+        f'<span class="{classe}">Niv. {etat.niveau}</span>'
+        f'<span class="mt-barre" role="progressbar" aria-label="Progression vers le niveau suivant" '
+        f'aria-valuenow="{pct}" aria-valuemin="0" aria-valuemax="100"><span style="width: {pct}%"></span></span>'
+        f'<span class="mt-xp">{xp}</span></div>'
+    )

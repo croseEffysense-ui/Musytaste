@@ -67,11 +67,12 @@ Limites actuelles :
 
 ## 7. Base de données Supabase
 - [ ] Créer un compte sur https://supabase.com (connexion avec GitHub possible), puis **New project** : région Europe (Paris ou Francfort), mot de passe de base généré et rangé dans un gestionnaire de mots de passe.
-- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `sessions`, `artistes`, `albums`, `morceaux`, `album_artistes`, `morceau_artistes`, `ecoutes`, `jetons_spotify`, `gains_xp`.
+- [ ] Créer les tables : **SQL Editor → New query**, coller tout le contenu de `supabase/schema.sql`, **Run**. Vérifier dans **Table Editor** : `joueurs`, `collection`, `boosters`, `sessions`, `artistes`, `albums`, `morceaux`, `album_artistes`, `morceau_artistes`, `ecoutes`, `jetons_spotify`, `gains_xp`, `mouvements_vinyles`.
 - Base déjà créée avant le catalogue dynamique : appliquer une fois `supabase/migrations/20261208120000_catalogue_dynamique.sql` (⚠️ efface joueurs, collections et boosters). Les migrations ne sont jamais lancées automatiquement.
 - Base déjà créée avant la maîtrise : appliquer une fois `supabase/migrations/20261208180000_historique_maitrise.sql` (n'efface rien ; ajoute l'historique d'écoute et l'accès Spotify gardé). À faire avant de déployer le code qui l'utilise.
 - Base déjà créée avant le compteur de tirages : appliquer une fois `supabase/migrations/20261209100000_rarete_tirages.sql` (⚠️ efface les collections et les boosters de tous les joueurs ; garde joueurs, sessions, accès Spotify et historique d'écoute ; tire une nouvelle rareté pour chaque carte et ajoute le compteur de tirages). À faire avant de déployer le code qui l'utilise.
 - Base déjà créée avant les niveaux : appliquer une fois `supabase/migrations/20261210090000_niveaux_joueurs.sql` (n'efface rien ; ajoute le pseudo et l'XP des joueurs et le journal `gains_xp`). À faire avant de déployer le code qui l'utilise.
+- Base déjà créée avant les Vinyles : appliquer une fois `supabase/migrations/20261211090000_vinyles.sql` (n'efface rien ; ajoute le solde de Vinyles des joueurs, le journal `mouvements_vinyles`, la clé des boosters et la fonction `ouvrir_booster`). À faire avant de déployer le code qui l'utilise : sans elle, l'ouverture d'un booster échoue.
 - [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
   - la **Project URL** (`https://xxxx.supabase.co`) ;
   - la clé **secret** (`sb_secret_…`) ou, sur un ancien projet, la clé **service_role**.

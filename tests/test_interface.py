@@ -114,3 +114,51 @@ def test_carte_de_collection_hierarchie_des_informations():
     # Sur une carte étroite, l'album, la rareté écrite et le nom du palier passent dans la fiche.
     assert ".mt-collection .mt-lien-album, .mt-collection .mt-rarete, .mt-collection .mt-palier-nom { display: none; }" in STYLE
     assert "repeat(4, minmax(0, 1fr))" in STYLE and "repeat(8, minmax(0, 1fr))" in STYLE
+
+
+# --- Vinyles ---
+
+
+def test_nombre_court_du_bandeau():
+    from interface import nombre, nombre_court
+
+    assert nombre_court(0) == "0"
+    assert nombre_court(9999) == nombre(9999)
+    assert nombre_court(12_345) == "12,3 k"
+    assert nombre_court(20_000) == "20 k"
+    assert nombre_court(1_250_000) == "1,2 M"  # arrondi d'affichage
+
+
+def test_bandeau_affiche_le_solde_avec_l_icone():
+    from interface import ICONE_VINYLE, STYLE, bandeau_html, nombre
+    from musytaste.progression import etat_niveau
+
+    code = bandeau_html(etat_niveau(300, REGLAGES), vinyles=12_345, gagne=True)
+    # st.html retire les <svg> : l'icône du bandeau est l'image de fond de .mt-vinyle, écrite dans le code.
+    assert '<span class="mt-vinyle"' in code and "<svg" not in code and "12,3 k" in code
+    assert "url(\"data:image/svg+xml," in STYLE and "ICONE_VINYLE_CSS" not in STYLE
+    assert f'title="{nombre(12_345)} Vinyles"' in code and "mt-gagne" in code
+    assert "mt-solde" not in bandeau_html(etat_niveau(300, REGLAGES))  # sans solde, rien n'est affiché
+    assert "<img" not in ICONE_VINYLE and "http" not in ICONE_VINYLE.replace("http://www.w3.org", "")
+
+
+def test_carte_des_vinyles_detaille_doublons_et_bonus():
+    from interface import carte_vinyles_html
+    from musytaste.catalogue import Carte
+    from musytaste.vinyles import MouvementVinyles
+
+    carte = Carte("sim:a", "Daft <Punk>", "artiste", "Artiste", "rare")
+    code = carte_vinyles_html([
+        MouvementVinyles("doublon", "b:1:doublon:0", 50, 1, carte.id),
+        MouvementVinyles("bonus_booster", "b:1:bonus", 25, 1),
+    ], [carte])
+    assert "+75" in code and "Doublons" in code and "Bonus" in code
+    assert "Daft &lt;Punk&gt;" in code and "Doublon de Daft &lt;Punk&gt; (Rare) : +50 Vinyles" in code
+    assert "mt-carte mt-carte-vinyles" in code
+
+
+def test_carte_des_vinyles_sans_gain():
+    from interface import carte_vinyles_html
+
+    code = carte_vinyles_html([], [])
+    assert "Pas de doublon ni de bonus" in code

@@ -5,6 +5,7 @@ Deux implémentations de la même interface :
 - DepotSupabase : la vraie base (schéma dans supabase/schema.sql).
 """
 
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
@@ -14,11 +15,16 @@ from musytaste.catalogue import Entite, decouper_id_carte
 from musytaste.ecoutes import EcouteHistorique
 from musytaste.progression import GainXP
 from musytaste.pseudo import PseudoPris, cle as cle_pseudo
+from musytaste.vinyles import MouvementVinyles, Ouverture, SoldeInsuffisant, cle_bonus, cle_doublon
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
-          "jetons_spotify", "gains_xp")
+          "jetons_spotify", "gains_xp", "mouvements_vinyles")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
+
+
+class BoosterEnCours(Exception):
+    """Le joueur ouvre déjà un booster : un seul à la fois."""
 
 
 @dataclass
@@ -64,6 +70,10 @@ class DepotMemoire:
         self._pseudos: dict[str, str] = {}         # joueur_id -> pseudo
         self._xp: dict[str, int] = {}              # joueur_id -> XP totale
         self._gains_xp: list[dict] = []            # journal : joueur, source, clé, montant, date
+        self._vinyles: dict[str, int] = {}         # joueur_id -> solde
+        self._mouvements: list[tuple[str, MouvementVinyles]] = []  # journal : (joueur, mouvement)
+        self._verrou = threading.Lock()            # protège `_ouvertures` (l'app sert plusieurs visiteurs à la fois)
+        self._ouvertures: set[str] = set()         # joueurs qui ouvrent un booster en ce moment
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
@@ -87,8 +97,47 @@ class DepotMemoire:
         dates = [b["ouvert_le"] for b in self._boosters if b["joueur_id"] == joueur_id and b["type"] == type_booster]
         return max(dates, default=None)
 
-    def enregistrer_booster(self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime) -> None:
-        self._boosters.append({"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment})
+    def enregistrer_booster(
+        self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime, cle: str | None = None
+    ) -> int:
+        booster_id = len(self._boosters) + 1
+        self._boosters.append({"id": booster_id, "joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids,
+                               "ouvert_le": moment, "cle": cle})
+        return booster_id
+
+    def ouvrir_booster(
+        self, joueur_id: str, type_booster: str, cle: str, carte_ids: list[str], max_exemplaires: int,
+        valeurs_doublon: dict[str, int], bonus: int, moment: datetime,
+    ) -> Ouverture | None:
+        """Enregistre le booster, ajoute ses cartes et crédite ses Vinyles, en une seule opération.
+
+        Doublon : carte déjà possédée au moment de son ajout (une carte sortie deux fois dans le
+        même booster compte donc une fois en double). Rend None si ce booster (`cle`) est déjà
+        enregistré : rien ne change. Lève BoosterEnCours si le joueur ouvre déjà un booster.
+        """
+        with self._verrou:
+            if joueur_id in self._ouvertures:
+                raise BoosterEnCours("Un booster est déjà en cours d'ouverture.")
+            self._ouvertures.add(joueur_id)
+        try:
+            if any(b["joueur_id"] == joueur_id and b["cle"] == cle for b in self._boosters):
+                return None
+            booster_id = self.enregistrer_booster(joueur_id, type_booster, carte_ids, moment, cle)
+            mouvements = []
+            for position, carte_id in enumerate(carte_ids):
+                deja = (joueur_id, carte_id) in self._collection
+                self.ajouter_carte(joueur_id, carte_id, max_exemplaires, moment)
+                if deja and valeurs_doublon.get(carte_id, 0) > 0:
+                    mouvements.append(MouvementVinyles(
+                        "doublon", cle_doublon(booster_id, position), valeurs_doublon[carte_id], booster_id, carte_id, moment
+                    ))
+            if bonus > 0:
+                mouvements.append(MouvementVinyles("bonus_booster", cle_bonus(booster_id), bonus, booster_id, None, moment))
+            self.mouvementer_vinyles(joueur_id, mouvements, moment)
+            return Ouverture(booster_id, mouvements)
+        finally:
+            with self._verrou:
+                self._ouvertures.discard(joueur_id)
 
     def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:
         """Cartes des `limite` derniers boosters du joueur, tous types, du plus récent au plus ancien."""
@@ -168,6 +217,31 @@ class DepotMemoire:
         """Gains d'XP du joueur, du plus ancien au plus récent."""
         return [(g["gain"], g["gagne_le"]) for g in self._gains_xp if g["joueur_id"] == joueur_id]
 
+    def vinyles_joueur(self, joueur_id: str) -> int:
+        return self._vinyles.get(joueur_id, 0)
+
+    def mouvementer_vinyles(self, joueur_id: str, mouvements: list[MouvementVinyles], moment: datetime) -> int:
+        """Enregistre les mouvements dont la clé est nouvelle pour ce joueur, tous ou aucun. Rend le solde.
+
+        Lève SoldeInsuffisant (et n'enregistre rien) si le solde devenait négatif.
+        """
+        deja = {m.cle for j, m in self._mouvements if j == joueur_id}
+        nouveaux = []
+        for mouvement in mouvements:
+            if mouvement.cle not in deja and mouvement.montant:
+                deja.add(mouvement.cle)
+                nouveaux.append(replace(mouvement, moment=moment))
+        solde = self.vinyles_joueur(joueur_id) + sum(m.montant for m in nouveaux)
+        if solde < 0:
+            raise SoldeInsuffisant("Pas assez de Vinyles.")
+        self._mouvements += [(joueur_id, m) for m in nouveaux]
+        self._vinyles[joueur_id] = solde
+        return solde
+
+    def mouvements_vinyles(self, joueur_id: str) -> list[MouvementVinyles]:
+        """Mouvements de Vinyles du joueur, du plus ancien au plus récent."""
+        return [m for j, m in self._mouvements if j == joueur_id]
+
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé."""
         crees = 0
@@ -214,6 +288,7 @@ class DepotMemoire:
                 "ecoutes": len(self._ecoutes),
                 "jetons_spotify": len(self._jetons_spotify),
                 "gains_xp": len(self._gains_xp),
+                "mouvements_vinyles": len(self._mouvements),
             },
         )
 
@@ -260,10 +335,38 @@ class DepotSupabase:
         )
         return datetime.fromisoformat(reponse.data[0]["ouvert_le"]) if reponse.data else None
 
-    def enregistrer_booster(self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime) -> None:
-        self.db.table("boosters").insert(
-            {"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment.isoformat()}
-        ).execute()
+    def enregistrer_booster(
+        self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime, cle: str | None = None
+    ) -> int:
+        ligne = {"joueur_id": joueur_id, "type": type_booster, "cartes": carte_ids, "ouvert_le": moment.isoformat()}
+        if cle is not None:  # colonne ajoutée par la migration des Vinyles
+            ligne["cle"] = cle
+        reponse = self.db.table("boosters").insert(ligne).execute()
+        return reponse.data[0]["id"]
+
+    def ouvrir_booster(
+        self, joueur_id: str, type_booster: str, cle: str, carte_ids: list[str], max_exemplaires: int,
+        valeurs_doublon: dict[str, int], bonus: int, moment: datetime,
+    ) -> Ouverture | None:
+        """Fonction SQL `ouvrir_booster` : booster, cartes et Vinyles en une seule transaction, la ligne
+        du joueur verrouillée sans attente. Rend None si ce booster (`cle`) est déjà enregistré ;
+        lève BoosterEnCours si le joueur ouvre déjà un booster (erreur 55P03 de la base)."""
+        try:
+            reponse = self.db.rpc("ouvrir_booster", {
+                "p_joueur": joueur_id, "p_type": type_booster, "p_cle": cle, "p_cartes": carte_ids,
+                "p_max": max_exemplaires, "p_valeurs": valeurs_doublon, "p_bonus": bonus, "p_moment": moment.isoformat(),
+            }).execute()
+        except Exception as erreur:  # noqa: BLE001 — seul le verrou déjà pris est traduit
+            if "55P03" in str(erreur) or "could not obtain lock" in str(erreur):
+                raise BoosterEnCours("Un booster est déjà en cours d'ouverture.") from erreur
+            raise
+        if not reponse.data:
+            return None
+        booster_id = reponse.data["booster_id"]
+        return Ouverture(booster_id, [
+            MouvementVinyles(m["source"], m["cle"], m["montant"], booster_id, m.get("carte_id"), moment)
+            for m in reponse.data["mouvements"]
+        ])
 
     def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:
         """Cartes des `limite` derniers boosters du joueur, tous types, du plus récent au plus ancien."""
@@ -376,6 +479,39 @@ class DepotSupabase:
     def journal_xp(self, joueur_id: str) -> list[tuple[GainXP, datetime]]:
         lignes = self._tout_lire("gains_xp", "source, cle, montant, gagne_le", ("id",), joueur_id=joueur_id)
         return [(GainXP(l["source"], l["cle"], l["montant"]), datetime.fromisoformat(l["gagne_le"])) for l in lignes]
+
+    def vinyles_joueur(self, joueur_id: str) -> int:
+        reponse = self.db.table("joueurs").select("vinyles").eq("id", joueur_id).limit(1).execute()
+        return reponse.data[0]["vinyles"] if reponse.data else 0
+
+    def mouvementer_vinyles(self, joueur_id: str, mouvements: list[MouvementVinyles], moment: datetime) -> int:
+        """Fonction SQL `mouvementer_vinyles` : journal et solde changent ensemble ; une clé déjà présente
+        est ignorée. Lève SoldeInsuffisant si le solde devenait négatif (rien n'est enregistré). Rend le solde."""
+        lignes = [
+            {"source": m.source, "cle": m.cle, "montant": m.montant, "booster_id": m.booster_id, "carte_id": m.carte_id}
+            for m in mouvements if m.montant
+        ]
+        if not lignes:
+            return self.vinyles_joueur(joueur_id)
+        try:
+            reponse = self.db.rpc(
+                "mouvementer_vinyles", {"p_joueur": joueur_id, "p_mouvements": lignes, "p_moment": moment.isoformat()}
+            ).execute()
+        except Exception as erreur:  # noqa: BLE001 — seul le solde négatif est traduit
+            if "joueurs_vinyles_positif" in str(erreur):
+                raise SoldeInsuffisant("Pas assez de Vinyles.") from erreur
+            raise
+        return int(reponse.data or 0)
+
+    def mouvements_vinyles(self, joueur_id: str) -> list[MouvementVinyles]:
+        lignes = self._tout_lire(
+            "mouvements_vinyles", "source, cle, montant, booster_id, carte_id, cree_le", ("id",), joueur_id=joueur_id
+        )
+        return [
+            MouvementVinyles(l["source"], l["cle"], l["montant"], l["booster_id"], l["carte_id"],
+                             datetime.fromisoformat(l["cree_le"]))
+            for l in lignes
+        ]
 
     def enregistrer_lot(self, entites: list[Entite], joueur_id: str, moment: datetime) -> int:
         """Crée les éléments absents du catalogue ; ceux déjà présents ne changent pas. Rend le nombre créé.

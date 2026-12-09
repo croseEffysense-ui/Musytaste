@@ -7,11 +7,13 @@ Sans dépendance à Streamlit : `app.py` injecte STYLE une fois, puis affiche le
 import html
 from collections.abc import Callable
 from datetime import datetime
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import Carte, Entite
 from musytaste.maitrise import Maitrise
 from musytaste.progression import EtatNiveau
+from musytaste.vinyles import MouvementVinyles
 
 # Une couleur par rareté (contour de la carte et icône). Contraste d'au moins 3:1 sur fond blanc
 # comme sur le fond sombre de Streamlit (#0e1117) : lisible dans les deux thèmes.
@@ -56,6 +58,22 @@ FORMES = {
         '<ellipse cx="6.6" cy="18" rx="3.2" ry="2.5"/><ellipse cx="16.8" cy="16" rx="3.2" ry="2.5"/>'
     ),
 }
+# Vinyle, la monnaie : disque noir plein, sillons et étiquette dorée (distinct de l'icône « album », tracée au trait).
+# Liseré gris : le disque reste visible sur le fond sombre de Streamlit.
+ICONE_VINYLE = (
+    '<svg class="mt-vinyle" viewBox="0 0 24 24" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="11" fill="#1d1d1f" stroke="#8a8f98" stroke-width="1"/>'
+    '<circle cx="12" cy="12" r="8.2" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width=".8"/>'
+    '<circle cx="12" cy="12" r="6.2" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width=".8"/>'
+    '<circle cx="12" cy="12" r="3.8" fill="#d4a017"/><circle cx="12" cy="12" r="1" fill="#1d1d1f"/></svg>'
+)
+COULEUR_VINYLES = "#d4a017"
+# st.html retire les <svg> : dans le bandeau, la même icône est une image de fond en « data: » (écrite ici, pas
+# téléchargée).
+ICONE_VINYLE_CSS = "url(\"data:image/svg+xml," + quote(
+    ICONE_VINYLE.replace('class="mt-vinyle" ', 'xmlns="http://www.w3.org/2000/svg" ')
+) + "\")"
+
 # Catégories pas encore dans le catalogue dynamique (genre, label…) : une carte vierge.
 FORME_PAR_DEFAUT = '<rect x="5" y="2.5" width="14" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/>'
 
@@ -118,10 +136,31 @@ STYLE = """<style>
 .mt-barre > span { display: block; height: 100%; border-radius: 3px; background: #3b7ddd; }
 .mt-xp { font-size: 0.72rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .mt-xp-unite { display: none; }
+/* Solde de Vinyles : ne rétrécit jamais, le pseudo et la barre cèdent la place. */
+.mt-solde { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.mt-vinyle { width: 1.15em; height: 1.15em; flex-shrink: 0; }
+.mt-solde .mt-vinyle { display: inline-block; background: ICONE_VINYLE_CSS center / contain no-repeat; }
+@keyframes mt-gagne { 50% { transform: scale(1.25); color: #b7860b; } }
+.mt-solde.mt-gagne { animation: mt-gagne 0.6s ease-in-out 2; }
+/* Carte des Vinyles du booster : total, puis une ligne par origine (nom tronqué, montant à droite). */
+.mt-carte-vinyles .mt-vinyle { width: 30px; height: 30px; }
+.mt-vinyles-total { font-weight: 800; font-size: 1.1rem; margin-top: 4px; }
+.mt-vinyles-lignes { width: 100%; margin-top: 4px; display: flex; flex-direction: column; gap: 1px; }
+.mt-vinyles-titre { font-size: 0.6rem; font-weight: 700; text-transform: uppercase; opacity: 0.7; margin-top: 3px; }
+.mt-vinyles-ligne { display: flex; gap: 4px; font-size: 0.68rem; text-align: left; }
+.mt-vinyles-ligne span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-vinyles-ligne b { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .mt-invite { font-size: 0.75rem; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; }
 /* Montée de niveau : le niveau grossit deux fois, en doré. */
 @keyframes mt-monte { 50% { transform: scale(1.3); } }
 .mt-niveau.mt-monte { color: #b7860b; animation: mt-monte 0.6s ease-in-out 2; }
+/* Téléphone étroit : pseudo et barre plus courts, pour que le solde de Vinyles tienne sur la ligne. */
+@media (max-width: 399px) {
+  .st-key-bandeau_pseudo button p { max-width: 6rem; }
+  .mt-bandeau { gap: 6px; }
+  .mt-barre { min-width: 28px; }
+}
 @media (min-width: 640px) {
   .st-key-bandeau_pseudo button p { max-width: 16rem; }
   .mt-bandeau { font-size: 0.85rem; }
@@ -143,7 +182,7 @@ STYLE = """<style>
   .mt-lien { font-size: 0.8rem; }
   .mt-rarete { font-size: 0.7rem; }
 }
-</style>"""
+</style>""".replace("ICONE_VINYLE_CSS", ICONE_VINYLE_CSS)
 
 
 def icone_svg(categorie: str, classe: str = "mt-icone") -> str:
@@ -290,9 +329,27 @@ def nombre(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
-def bandeau_html(etat: EtatNiveau | None, monte: bool = False) -> str:
-    """Niveau et barre de progression du bandeau ; `None` pour un visiteur sans compte.
-    `monte` : le joueur vient de monter de niveau (courte animation)."""
+def nombre_court(n: int) -> str:
+    """Solde du bandeau : « 9 999 », puis « 12,3 k » et « 1,2 M » pour tenir sur la ligne d'un téléphone."""
+    for seuil, unite in ((1_000_000, "M"), (10_000, "k")):
+        if n >= seuil:
+            diviseur = seuil if unite == "M" else 1000
+            return f"{n / diviseur:.1f}".rstrip("0").rstrip(".").replace(".", ",") + f" {unite}"
+    return nombre(n)
+
+
+def solde_html(vinyles: int, gagne: bool = False) -> str:
+    """Solde de Vinyles du bandeau ; `gagne` : il vient d'augmenter (courte animation)."""
+    classe = "mt-solde mt-gagne" if gagne else "mt-solde"
+    return (
+        f'<span class="{classe}" title="{nombre(vinyles)} Vinyles" aria-label="{nombre(vinyles)} Vinyles">'
+        f'<span class="mt-vinyle" aria-hidden="true"></span>{nombre_court(vinyles)}</span>'
+    )
+
+
+def bandeau_html(etat: EtatNiveau | None, monte: bool = False, vinyles: int | None = None, gagne: bool = False) -> str:
+    """Niveau, barre de progression et solde de Vinyles du bandeau ; `None` pour un visiteur sans compte.
+    `monte` : le joueur vient de monter de niveau ; `gagne` : il vient de gagner des Vinyles (courtes animations)."""
     if etat is None:
         return '<div class="mt-bandeau"><span class="mt-invite">Connectez-vous pour gagner de l\'XP</span></div>'
     pct = round(etat.part * 100, 1)
@@ -306,5 +363,39 @@ def bandeau_html(etat: EtatNiveau | None, monte: bool = False) -> str:
         f'<span class="{classe}">Niv. {etat.niveau}</span>'
         f'<span class="mt-barre" role="progressbar" aria-label="Progression vers le niveau suivant" '
         f'aria-valuenow="{pct}" aria-valuemin="0" aria-valuemax="100"><span style="width: {pct}%"></span></span>'
-        f'<span class="mt-xp">{xp}</span></div>'
+        f'<span class="mt-xp">{xp}</span>'
+        f'{"" if vinyles is None else solde_html(vinyles, gagne)}</div>'
+    )
+
+
+def carte_vinyles_html(mouvements: list[MouvementVinyles], cartes_du_booster: list[Carte]) -> str:
+    """Carte des Vinyles gagnés dans un booster, retournée comme les autres : total, puis chaque doublon
+    (nom de la carte, montant) et le bonus. Le détail complet s'affiche au survol."""
+    noms = {c.id: c for c in cartes_du_booster}
+    total = sum(m.montant for m in mouvements)
+    doublons = [m for m in mouvements if m.source == "doublon"]
+    bonus = [m for m in mouvements if m.source == "bonus_booster"]
+
+    def ligne(texte: str, montant: int, detail: str) -> str:
+        return (f'<div class="mt-vinyles-ligne" title="{html.escape(detail)}">'
+                f'<span>{html.escape(texte)}</span><b>+{nombre(montant)}</b></div>')
+
+    lignes = ""
+    if doublons:
+        lignes += '<div class="mt-vinyles-titre">Doublons</div>'
+        for m in doublons:
+            carte = noms.get(m.carte_id)
+            nom = carte.nom if carte else "Carte"
+            rarete = f" ({LIBELLES[carte.rarete]})" if carte else ""
+            lignes += ligne(nom, m.montant, f"Doublon de {nom}{rarete} : +{m.montant} Vinyles")
+    for m in bonus:
+        lignes += ligne("Bonus", m.montant, f"Bonus du booster : +{m.montant} Vinyles")
+    if not mouvements:
+        lignes = '<div class="mt-lien">Pas de doublon ni de bonus cette fois.</div>'
+    titre = f"+{nombre(total)}" if total else "0"
+    return (
+        f'<div class="mt-carte mt-carte-vinyles" style="border-color:{COULEUR_VINYLES};background:{COULEUR_VINYLES}1a">'
+        f'{ICONE_VINYLE}<div class="mt-vinyles-total">{titre}</div>'
+        f'<div class="mt-rarete" style="color:{COULEUR_VINYLES};margin-top:0">Vinyles</div>'
+        f'<div class="mt-vinyles-lignes">{lignes}</div></div>'
     )

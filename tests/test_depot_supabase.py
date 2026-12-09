@@ -138,3 +138,71 @@ def test_pseudo_deja_pris_traduit():
     client.table = lambda nom: Refus(client, nom)
     with pytest.raises(PseudoPris):
         DepotSupabase(client).definir_pseudo("joueur-1", "Camille")
+
+
+# --- Vinyles ---
+
+
+def client_rpc(reponse=None, erreur=None):
+    """Faux client dont la fonction SQL rend `reponse`, ou lève `erreur`."""
+    client = FauxClient()
+
+    class Appel(Requete):
+        def execute(self):
+            if erreur:
+                raise erreur
+            return type("Reponse", (), {"data": reponse})()
+
+    def rpc(nom, parametres):
+        client.rpcs.append((nom, parametres))
+        return Appel(client, None)
+
+    client.rpc = rpc
+    return client
+
+
+def test_ouvrir_booster_passe_par_la_fonction_sql():
+    client = client_rpc({"booster_id": 42, "mouvements": [
+        {"source": "doublon", "cle": "booster:42:doublon:1", "montant": 50, "carte_id": "artiste:x"},
+        {"source": "bonus_booster", "cle": "booster:42:bonus", "montant": 10},
+    ]})
+    ouverture = DepotSupabase(client).ouvrir_booster(
+        "joueur-1", "quotidien", "quotidien:2026-12-11", ["artiste:y", "artiste:x"], 6, {"artiste:x": 50}, 10, MAINTENANT
+    )
+    nom, parametres = client.rpcs[0]
+    assert nom == "ouvrir_booster"
+    assert parametres == {
+        "p_joueur": "joueur-1", "p_type": "quotidien", "p_cle": "quotidien:2026-12-11",
+        "p_cartes": ["artiste:y", "artiste:x"], "p_max": 6, "p_valeurs": {"artiste:x": 50}, "p_bonus": 10,
+        "p_moment": MAINTENANT.isoformat(),
+    }
+    assert ouverture.booster_id == 42 and ouverture.total == 60
+    assert ouverture.mouvements[0].carte_id == "artiste:x" and ouverture.mouvements[1].carte_id is None
+
+
+def test_booster_deja_enregistre_rend_none():
+    assert DepotSupabase(client_rpc(None)).ouvrir_booster("j", "quotidien", "c", [], 6, {}, 0, MAINTENANT) is None
+
+
+def test_verrou_deja_pris_traduit_en_booster_en_cours():
+    import pytest
+
+    from musytaste.depot import BoosterEnCours
+
+    erreur = Exception("{'code': '55P03', 'message': 'could not obtain lock on row in relation \"joueurs\"'}")
+    with pytest.raises(BoosterEnCours):
+        DepotSupabase(client_rpc(erreur=erreur)).ouvrir_booster("j", "quotidien", "c", [], 6, {}, 0, MAINTENANT)
+
+
+def test_solde_negatif_traduit_en_solde_insuffisant():
+    import pytest
+
+    from musytaste.vinyles import MouvementVinyles, SoldeInsuffisant
+
+    erreur = Exception("{'code': '23514', 'message': 'new row violates check constraint \"joueurs_vinyles_positif\"'}")
+    client = client_rpc(erreur=erreur)
+    with pytest.raises(SoldeInsuffisant):
+        DepotSupabase(client).mouvementer_vinyles("j", [MouvementVinyles("fabrication", "f1", -40)], MAINTENANT)
+    assert client.rpcs[0][1]["p_mouvements"] == [
+        {"source": "fabrication", "cle": "f1", "montant": -40, "booster_id": None, "carte_id": None}
+    ]

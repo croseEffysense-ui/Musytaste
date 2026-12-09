@@ -134,3 +134,38 @@ def test_niveaux_et_pseudo_dans_le_schema_et_la_migration():
         assert "on conflict (joueur_id, cle) do nothing" in texte
         assert "revoke execute on function gagner_xp(uuid, jsonb, timestamptz) from public, anon, authenticated" in texte
         assert "grant execute on function gagner_xp(uuid, jsonb, timestamptz) to service_role" in texte
+
+
+MIGRATION_VINYLES = (RACINE / "supabase" / "migrations" / "20261211090000_vinyles.sql").read_text(encoding="utf-8")
+
+
+def test_migration_vinyles_sans_perte_de_donnees():
+    code = re.sub(r"--.*", "", MIGRATION_VINYLES)
+    assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
+    assert "raise exception" in code
+    for interdit in ("truncate", "drop ", "delete from"):
+        assert interdit not in code.lower(), interdit
+
+
+def test_vinyles_dans_le_schema_et_la_migration():
+    from musytaste.vinyles import SOURCES as SOURCES_VINYLES
+
+    sources = "', '".join(SOURCES_VINYLES)
+    for texte in (SCHEMA, MIGRATION_VINYLES):
+        assert "create table if not exists mouvements_vinyles (" in texte
+        assert "alter table mouvements_vinyles enable row level security" in texte
+        assert f"check (source in ('{sources}'))" in texte
+        assert "constraint joueurs_vinyles_positif check (vinyles >= 0)" in texte  # jamais négatif
+        assert "create unique index if not exists boosters_joueur_cle on boosters (joueur_id, cle)" in texte
+        # Un seul booster à la fois : verrou sans attente ; un booster relancé n'est pas enregistré deux fois.
+        assert "for update nowait" in texte
+        assert "on conflict (joueur_id, cle) do nothing" in texte
+        for fonction in ("ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz)",
+                         "mouvementer_vinyles(uuid, jsonb, timestamptz)"):
+            assert f"revoke execute on function {fonction}" in texte
+            assert f"grant execute on function {fonction} to service_role" in texte
+    # Le bloc des Vinyles est le même dans le schéma et la migration.
+    debut = "-- Vinyles, la monnaie du jeu"
+    fin = "grant execute on function mouvementer_vinyles(uuid, jsonb, timestamptz) to service_role;"
+    extrait = lambda t: t[t.index(debut):t.index(fin)]  # noqa: E731
+    assert extrait(SCHEMA) == extrait(MIGRATION_VINYLES)

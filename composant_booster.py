@@ -7,6 +7,7 @@ restent dans `musytaste/`.
 Trois états, choisis par `app.py` :
 - « ferme » : le paquet scellé, à déchirer en glissant le long des pointillés ;
 - « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes ;
+  la dernière peut être la carte des Vinyles gagnés, avec son propre dos ;
 - « vide » : le paquet déjà ouvert et le compte à rebours jusqu'au prochain booster.
 """
 
@@ -69,6 +70,7 @@ CSS = """
 .mb-revelee .mb-dos { transform: rotateY(-180deg); }
 .mb-dos { border-radius: 12px; border: 3px solid rgba(255, 255, 255, 0.55); display: flex; align-items: center;
   justify-content: center; font-size: 2rem; background: linear-gradient(160deg, #5b2bd6 0%, #2f6fd6 55%, #1fb5a8 100%); }
+.mb-dos svg { width: 2.2rem; height: 2.2rem; }
 .mb-carte:focus-visible .mb-dos { outline: 3px solid #d4a017; outline-offset: 2px; }
 """
 
@@ -182,8 +184,8 @@ function cartesARetourner(racine, data) {
     </div>
     <div class="mt-grille">${data.cartes.map((carte, i) => `
       <div class="mb-carte${vues.includes(i) ? " mb-revelee" : ""}" data-i="${i}" role="button" tabindex="0"
-           aria-label="Retourner la carte ${i + 1}">
-        <div class="mb-dos" aria-hidden="true">🎴</div>
+           aria-label="${texte((data.libelles || [])[i] || `Retourner la carte ${i + 1}`)}">
+        <div class="mb-dos" aria-hidden="true">${(data.dos || [])[i] || "🎴"}</div>
         <div class="mb-face">${carte}</div>
       </div>`).join("")}
     </div>`;
@@ -244,6 +246,10 @@ def paquet_vide(secondes: int) -> bool:
     return bool(_monter({"etat": "vide", "secondes": secondes}).disponible)
 
 
-def cartes_a_retourner(booster_id: str, cartes_html: list[str]) -> None:
-    """Les cartes du booster, face cachée ; `cartes_html` vient de interface.carte_html (déjà échappé)."""
-    _monter({"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html})
+def cartes_a_retourner(
+    booster_id: str, cartes_html: list[str], dos_html: list[str] | None = None, libelles: list[str] | None = None
+) -> None:
+    """Les cartes du booster, face cachée ; `cartes_html` vient de interface (déjà échappé).
+    `dos_html` : dos particulier de certaines cartes (sinon 🎴) ; `libelles` : texte lu par les lecteurs d'écran."""
+    _monter({"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html, "dos": dos_html or [],
+             "libelles": libelles or []})

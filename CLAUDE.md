@@ -32,5 +32,5 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 ## Priorités actuelles
 Version Streamlit, dans l'ordre de la section 9 de `docs/game-design.md`.
 - Fait : étape 1 (catalogue dynamique, booster quotidien, collection, Supabase, connexion Spotify avec import à chaque visite).
-- En cours : étape 3, maîtrise liée à l'écoute, pré-maîtrise, XP, niveaux et pseudo faits ; restent doublons et Vinyles.
+- En cours : étape 3, maîtrise liée à l'écoute, pré-maîtrise, XP, niveaux, pseudo et Vinyles (doublons, bonus de booster) faits ; restent le bonus de maîtrise des doublons et la fabrication.
 - Ensuite : étape 2 (outils de test manquants : avancer le temps, forcer un tirage), puis remise en ordre du dépôt (fusion dans `main`, contrôles automatiques).

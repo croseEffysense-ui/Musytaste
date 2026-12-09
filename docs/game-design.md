@@ -14,6 +14,7 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | Boosters | Quotidien : 6 cartes, 1 par jour. Écoute : 2 cartes toutes les 60 min, 4 par jour à plein rendement |
 | Tirage | Ton écoute 45 %, Affinité 25 %, Écoute ami 18 %, Découverte 12 % |
 | Doublons | Vinyles + 10 % du seuil de maîtrise suivant + copie gardée en stock (5 max par carte) |
+| Vinyles | Monnaie gagnée en jouant : doublons et petit bonus aléatoire dans les boosters ; sert à fabriquer des cartes |
 | Échanges | Entre amis mutuels, copies en stock seulement, 1 contre 1 à rareté égale ; légendaires 1 fois par semaine |
 | Progression | Niveaux 1 à 50, XP totale = 6 × (N − 1)^2,6 ; collection permanente + saisons de 10 semaines |
 | Données d'écoute | Spotify visé ; stratégie multi-sources (Android, Last.fm, export RGPD, API Spotify) |
@@ -53,7 +54,10 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | Épique | 3,5 % | 200 | 1 600 |
 | Légendaire | 0,5 % | 800 | 6 400 |
 
-Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant.
+Les Vinyles sont la monnaie du jeu, gagnée uniquement en jouant : par les doublons (tableau ci-dessus) et par le bonus de booster (section 4.2). Ils servent à fabriquer des cartes (pas encore codé).
+
+- **Solde** : gardé sur le joueur, jamais négatif. Chaque mouvement est enregistré (joueur, montant, source, date, booster et carte concernés) pour l'audit ; le solde est toujours égal à la somme de ces mouvements.
+- **Fabrication** : coûte 8 fois la valeur d'un doublon de la même rareté. Une dépense refusée faute de Vinyles ne retire rien.
 
 ### 2.3 Maîtrise
 
@@ -185,9 +189,39 @@ Un doublon tiré dans un booster donne :
 2. +10 % du seuil de maîtrise suivant, hors plafond quotidien d'écoute ;
 3. la copie, gardée en stock pour les échanges.
 
+- **Doublon** : carte déjà possédée au moment où elle est ajoutée. Une carte sortie deux fois dans le même booster rapporte donc ses Vinyles une fois.
 - **Stock** : 5 copies max par carte ; au-delà, seuls les Vinyles sont donnés.
 - **Carte reçue par échange** : ni Vinyles ni bonus de maîtrise.
 - **Économie** : suivre Vinyles gagnés et dépensés ; relever les coûts de fabrication si besoin.
+- Codé : Vinyles et copies en stock. Pas encore codé : le bonus de maîtrise (+10 % du seuil suivant).
+
+### 4.3 Bonus de Vinyles
+
+En plus de ses cartes, un booster peut contenir une petite récompense directe en Vinyles. Elle ne remplace aucune carte et ne change pas le tirage des cartes (`vinyles.bonus_booster`).
+
+| Booster | Probabilité | Montants (poids) | Moyenne par booster |
+| --- | --- | --- | --- |
+| Quotidien | 50 % | 10 (70 %), 25 (25 %), 100 (5 %) | ~9 |
+| Écoute (pas encore codé) | 25 % | 5 (80 %), 15 (18 %), 50 (2 %) | ~2 |
+
+- **Une seule fois** : les Vinyles sont calculés et enregistrés dans la même opération que l'ajout des cartes. Un booster relancé ou ouvert deux fois au même moment ne rapporte rien de plus.
+- **Un seul booster à la fois** : tant qu'une ouverture est en cours pour un joueur, toute autre ouverture (quel que soit le booster) est refusée.
+- **À l'écran** : une 7e carte, face cachée comme les autres et retournée de la même façon, montre les Vinyles gagnés et leur origine (doublon de telle carte, bonus). Le solde du bandeau est à jour dès l'ouverture.
+
+**Équilibrage mesuré** (simulation de `tests/test_vinyles.py`, catalogue de 3 000 cartes, moyenne de 30 parties) :
+
+| Profil | Vinyles/jour au jour 7 | Jour 30 | Jour 90 | 1re semaine | 5e semaine |
+| --- | --- | --- | --- | --- | --- |
+| Régulier (1 quotidien + 4 écoute) | ~17 | ~60 | ~170 | ~145 | ~490 |
+| Gros auditeur (1 quotidien + 6 écoute) | ~39 | ~100 | ~290 | ~210 | ~735 |
+
+| Jours pour réunir le coût d'une carte | Commune (40) | Peu commune (100) | Rare (400) | Épique (1 600) | Légendaire (6 400) |
+| --- | --- | --- | --- | --- | --- |
+| Régulier | 3 | 5 | 15 | 35 | 77 |
+| Gros auditeur | 2 | 5 | 11 | 27 | 61 |
+| Régulier, catalogue de 800 cartes | 2 | 4 | 9 | 19 | 44 |
+
+Les gains montent avec le temps, car un doublon demande une carte déjà possédée. Points à surveiller (section 11) : le gros auditeur gagne environ 1,55 fois plus que le joueur régulier ; un joueur régulier a environ 20 000 Vinyles de côté quand la fabrication d'épiques se débloque (niveau 35, environ 5 mois) ; avec un petit catalogue, tout va presque deux fois plus vite.
 
 ## 5. Communauté et échanges
 
@@ -335,6 +369,7 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 - Au-delà de 4 h d'écoute, le temps rapporte de moins en moins (gros auditeur ≈ 1,5 × un joueur régulier).
 - L'XP vient surtout des missions, sets, échanges et de la découverte. L'écoute ne rapporte de l'XP qu'à travers les paliers de maîtrise (écoutes valides seulement) et les boosters d'écoute, dont 4 par jour au plus rapportent de l'XP.
 - XP calculée seulement côté serveur, chaque gain enregistré une seule fois (clé unique) avec sa source, pour l'audit (section 6.1).
+- Vinyles : calculés côté serveur dans la même transaction que l'ouverture du booster, chaque mouvement enregistré une seule fois (clé unique) ; un seul booster ouvert à la fois par joueur ; solde jamais négatif (contrainte en base). Section 4.3.
 - Limite connue : tant que le plafond de maîtrise par carte et par jour et la limite de 3 écoutes par heure ne sont pas codés, l'XP des paliers n'est pas protégée contre un morceau en boucle.
 - Missions orientées variété plutôt que quantité.
 - Un identifiant de source d'écoute = un seul compte joueur ; délier bloque une nouvelle liaison 30 jours.
@@ -355,7 +390,7 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 Ordre de développement :
 1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection. *(fait)*
 2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire, ajouter de l'XP, fixer le niveau)*
-3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute, pré-maîtrise, XP, niveaux et pseudo faits ; doublons et Vinyles à faire)*
+3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute, pré-maîtrise, XP, niveaux, pseudo, Vinyles des doublons et bonus de booster faits ; bonus de maîtrise des doublons et fabrication à faire)*
 4. Tirage par réserves, faux amis, échanges, liste de souhaits.
 5. Sets, missions, paliers.
 6. Connexion Spotify en mode développement. *(partiel : liaison PKCE, import des écoutes récentes à chaque visite)*
@@ -393,4 +428,8 @@ Ordre de développement :
 - [ ] Publier ou non les taux de tirage dans l'app.
 - [x] Base de données pour la progression des joueurs (le stockage Streamlit est temporaire) → Supabase.
 - [ ] Définition d'une session d'écoute, pour le bonus « album écouté en entier » (section 2.3).
+- [ ] Vinyles, gros auditeur : il gagne environ 1,55 fois plus qu'un joueur régulier (cible de la section 8 : 1,5 au plus), car il tire plus de cartes et en possède plus. À trancher avant de coder le booster d'écoute (par exemple : pas de Vinyles au-delà des 4 boosters d'écoute à plein rendement).
+- [ ] Vinyles, épargne : un joueur régulier a environ 20 000 Vinyles quand la fabrication d'épiques se débloque (niveau 35), de quoi en fabriquer une dizaine d'un coup. Plafond de solde, déblocage plus tôt, ou coûts plus élevés ?
+- [ ] Fabrication des légendaires : aucun palier ne la débloque (section 6.3).
+- [ ] Vinyles et petit catalogue : avec 800 cartes, les gains sont presque doublés. À revoir quand les réserves de tirage (poids 1/3 d'une carte possédée) seront branchées.
 - [ ] Série de jours consécutifs : le bonus de +10 % par jour s'applique-t-il à toute l'XP du jour ou au booster quotidien seulement ? Qu'est-ce qui compte comme jour joué (section 6.1) ?

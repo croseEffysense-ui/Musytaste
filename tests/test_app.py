@@ -394,7 +394,8 @@ def test_cartes_ecoutees_montrent_leur_pre_maitrise_puis_leur_palier():
     assert any("⏳" in c and "mt-absente" in c for c in cartes_affichees(app.tabs[-1]))
     aller(app, "booster")
     ouvrir(app)
-    assert all('class="mt-badge mt-maitrise"' in c for c in booster(app)["cartes"])  # palier des cartes obtenues
+    tirees = [c for c in booster(app)["cartes"] if "mt-carte-vinyles" not in c]  # sans la carte des Vinyles
+    assert all('class="mt-badge mt-maitrise"' in c for c in tirees)  # palier des cartes obtenues
 
 
 def test_compte_affiche_l_historique():
@@ -544,3 +545,50 @@ def test_outils_d_xp_ajouter_et_fixer_le_niveau():
     next(n for n in app.number_input if n.label == "Niveau").set_value(3).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
     assert "Niv. 3" in bandeau(app) and "0/" in bandeau(app)
+
+
+# --- Vinyles ---
+
+
+def solde_affiche(app: AppTest) -> int:
+    return int(re.sub(r"\D", "", re.search(r'title="([\d\s]+) Vinyles"', bandeau(app)).group(1)))
+
+
+def test_bandeau_affiche_le_solde_de_vinyles():
+    app = joueur_connecte()
+    assert "mt-solde" in bandeau(app) and solde_affiche(app) == 0
+
+
+def test_booster_d_un_joueur_connecte_a_une_7e_carte_des_vinyles():
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    contenu = booster(app)
+    tirees = len(REGLAGES["boosters"]["quotidien"]["emplacements"])
+    assert len(contenu["cartes"]) == tirees + 1
+    assert "mt-carte-vinyles" in contenu["cartes"][-1]  # face cachée comme les autres, en dernier
+    assert contenu["dos"][-1].startswith("<svg") and contenu["dos"][0] == "🎴"
+    total = app.session_state["booster"].total_vinyles
+    assert solde_affiche(app) == total  # le bandeau est déjà à jour
+
+
+def test_booster_demo_sans_carte_des_vinyles():
+    remplir_catalogue()
+    contenu = booster(ouvrir(AppTest.from_file("../app.py").run()))
+    assert not any("mt-carte-vinyles" in c for c in contenu["cartes"])
+
+
+def test_outils_de_vinyles_caches_hors_apercu():
+    app = joueur_connecte()
+    assert not any("Vinyles" in b.label or "solde" in b.label for b in app.button)
+
+
+def test_outils_de_vinyles_crediter_et_fixer_le_solde():
+    app = joueur_connecte(mode_apercu=True)
+    next(n for n in app.number_input if n.label == "Vinyles à créditer").set_value(250).run()
+    next(b for b in app.button if b.label == "🛠️ Créditer les Vinyles").click().run()
+    assert solde_affiche(app) == 250 and "mt-gagne" in bandeau(app)
+    next(n for n in app.number_input if n.label == "Solde de Vinyles").set_value(12_345).run()
+    next(b for b in app.button if b.label == "🛠️ Fixer le solde").click().run()
+    assert solde_affiche(app) == 12_345 and "12,3 k" in bandeau(app)
+    next(n for n in app.number_input if n.label == "Solde de Vinyles").set_value(0).run()
+    next(b for b in app.button if b.label == "🛠️ Fixer le solde").click().run()
+    assert solde_affiche(app) == 0

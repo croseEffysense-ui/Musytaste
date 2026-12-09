@@ -2,14 +2,16 @@
 
 import math
 import random
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import maitrise, progression
+from musytaste import maitrise, progression, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
+from musytaste.depot import BoosterEnCours  # noqa: F401 — levée par le dépôt, attrapée par l'app
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
 
 
@@ -19,6 +21,20 @@ class BoosterDejaOuvert(Exception):
 
 class CatalogueVide(Exception):
     pass
+
+
+class BoosterOuvert(list):
+    """Les cartes tirées (une liste, comme avant), plus le booster enregistré et ses Vinyles."""
+
+    def __init__(self, cartes_tirees: list[Carte], booster_id: int | None = None,
+                 mouvements: list[vinyles.MouvementVinyles] | None = None):
+        super().__init__(cartes_tirees)
+        self.booster_id = booster_id
+        self.vinyles = mouvements or []
+
+    @property
+    def total_vinyles(self) -> int:
+        return sum(m.montant for m in self.vinyles)
 
 
 @dataclass(frozen=True)
@@ -106,11 +122,14 @@ def ouvrir_booster_quotidien(
     rng: random.Random,
     maintenant: datetime,
     ignorer_limite: bool = False,
-) -> list[Carte]:
+) -> BoosterOuvert:
     """Tire le booster quotidien, l'enregistre et ajoute ses cartes à la collection.
 
     Applique la pitié du joueur, augmente le compteur de tirages de chaque carte et marque le
     « premier tirage » des cartes que personne n'avait encore tirées.
+    Vinyles : les doublons et l'éventuel bonus sont crédités dans la même opération que l'ajout
+    des cartes (`depot.ouvrir_booster`) ; un booster relancé ne rapporte rien de plus.
+    Un seul booster à la fois par joueur : lève BoosterEnCours si une ouverture est déjà en cours.
     XP : celle du booster du jour (une fois par jour) et celle des cartes nouvelles. Les paliers de
     maîtrise atteints à l'obtention sont donnés par `synchroniser_xp`.
     Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
@@ -120,18 +139,43 @@ def ouvrir_booster_quotidien(
         raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
     if not ignorer_limite and not booster_quotidien_disponible(depot, joueur_id, maintenant, reglages):
         raise BoosterDejaOuvert("Booster quotidien déjà ouvert aujourd'hui.")
-    bonus = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
-    tirees = tirer_booster("quotidien", catalogue, reglages, rng, bonus)
-    depot.enregistrer_booster(joueur_id, "quotidien", [c.id for c in tirees], maintenant)
-    for carte in tirees:
-        depot.ajouter_carte(joueur_id, carte.id, exemplaires_max(reglages), maintenant)
+    pitie = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
+    tirees = tirer_booster("quotidien", catalogue, reglages, rng, pitie)
+    # Clé du booster : un seul booster du jour par jour de jeu ; chaque booster de test est distinct.
+    cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else f"quotidien:{jour_de_jeu(maintenant, reglages).isoformat()}"
+    ouverture = depot.ouvrir_booster(
+        joueur_id, "quotidien", cle, [c.id for c in tirees], exemplaires_max(reglages),
+        vinyles.valeurs_doublon(tirees, reglages), vinyles.tirer_bonus("quotidien", reglages, rng), maintenant,
+    )
+    if ouverture is None:
+        raise BoosterDejaOuvert("Booster quotidien déjà ouvert aujourd'hui.")
     depot.compter_tirages([c.id for c in tirees])
     depot.marquer_premier_tirage([c.id for c in tirees], joueur_id, maintenant)
     gains = progression.gains_nouvelles_cartes({c.id: c.rarete for c in tirees}, reglages)
     if not ignorer_limite:
         gains.append(progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages))
     depot.gagner_xp(joueur_id, gains, maintenant)
-    return tirees
+    return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements)
+
+
+def depenser_vinyles(depot, joueur_id: str, montant: int, source: str, cle: str, maintenant: datetime) -> int:
+    """Débite `montant` Vinyles (pour la fabrication, plus tard). Rend le nouveau solde.
+
+    `cle` identifie la dépense : relancée, elle n'est pas débitée deux fois.
+    Lève SoldeInsuffisant si le joueur n'a pas assez de Vinyles : rien n'est débité.
+    """
+    return depot.mouvementer_vinyles(joueur_id, [vinyles.mouvement_depense(montant, source, cle)], maintenant)
+
+
+def crediter_vinyles_apercu(depot, joueur_id: str, montant: int, maintenant: datetime) -> int:
+    """Outil d'aperçu : ajoute (ou retire) des Vinyles, sans jamais passer sous zéro. Rend le solde."""
+    return depot.mouvementer_vinyles(joueur_id, [vinyles.mouvement_apercu(montant)], maintenant)
+
+
+def fixer_vinyles_apercu(depot, joueur_id: str, cible: int, maintenant: datetime) -> int:
+    """Outil d'aperçu : amène le solde à `cible`, par un mouvement gardé dans le journal. Rend le solde."""
+    ecart = vinyles.ecart_pour_fixer(depot.vinyles_joueur(joueur_id), cible)
+    return crediter_vinyles_apercu(depot, joueur_id, ecart, maintenant) if ecart else cible
 
 
 def synchroniser_xp(

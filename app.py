@@ -11,12 +11,14 @@ import composant_booster
 import composant_grille
 import composant_session
 from interface import (
+    ICONE_VINYLE,
     LIBELLES,
     PALIERS,
     PLURIELS,
     STYLE,
     bandeau_html,
     carte_html,
+    carte_vinyles_html,
     comment_gagner,
     echapper_markdown,
     grille_html,
@@ -31,10 +33,13 @@ from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, Etat
 from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import (
     BoosterDejaOuvert,
+    BoosterEnCours,
     CatalogueVide,
     booster_quotidien_disponible,
     choisir_pseudo,
+    crediter_vinyles_apercu,
     donner_pseudo_par_defaut,
+    fixer_vinyles_apercu,
     import_spotify_du,
     importer_ecoutes,
     ouvrir_booster_quotidien,
@@ -399,6 +404,7 @@ def outils_apercu() -> None:
             st.rerun()
         if joueur_id := st.session_state.get("joueur_id"):
             outils_xp(joueur_id)
+            outils_vinyles(joueur_id)
 
 
 def outils_xp(joueur_id: str) -> None:
@@ -429,14 +435,36 @@ def outils_xp(joueur_id: str) -> None:
             st.rerun()
 
 
+def outils_vinyles(joueur_id: str) -> None:
+    """Aperçu : créditer des Vinyles ou fixer le solde. Chaque changement passe par le journal des mouvements."""
+    fiche = fiche_joueur(joueur_id)
+    if fiche is None:
+        return
+    solde = fiche[2]
+    maintenant = datetime.now(timezone.utc)
+    st.caption(f"Vinyles : {nombre(solde)}.")
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        montant = st.number_input("Vinyles à créditer", min_value=1, value=100, key=f"apercu_vinyles_{solde}")
+        if st.button("🛠️ Créditer les Vinyles"):
+            crediter_vinyles_apercu(depot(), joueur_id, int(montant), maintenant)
+            st.rerun()
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        cible = st.number_input("Solde de Vinyles", min_value=0, value=solde, key=f"apercu_solde_{solde}")
+        if st.button("🛠️ Fixer le solde"):
+            fixer_vinyles_apercu(depot(), joueur_id, int(cible), maintenant)
+            st.rerun()
+
+
 # --- XP, niveau et pseudo ---
 
 
-def fiche_joueur(joueur_id: str) -> tuple[str | None, int] | None:
-    """(pseudo, XP totale), lus une fois par affichage ; None si la base est injoignable."""
+def fiche_joueur(joueur_id: str) -> tuple[str | None, int, int] | None:
+    """(pseudo, XP totale, solde de Vinyles), lus une fois par affichage ; None si la base est injoignable."""
     if "fiche" not in LECTURES:
         try:
-            LECTURES["fiche"] = (depot().pseudo_joueur(joueur_id), depot().xp_joueur(joueur_id))
+            LECTURES["fiche"] = (
+                depot().pseudo_joueur(joueur_id), depot().xp_joueur(joueur_id), depot().vinyles_joueur(joueur_id)
+            )
         except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
             LECTURES["fiche"] = None
     return LECTURES["fiche"]
@@ -484,7 +512,7 @@ def aller_au_compte() -> None:
 
 
 def bandeau_joueur() -> None:
-    """Pseudo, niveau et progression, en haut de tous les écrans. Le pseudo ouvre l'écran Compte."""
+    """Pseudo, niveau, progression et Vinyles, en haut de tous les écrans. Le pseudo ouvre l'écran Compte."""
     joueur_id = st.session_state.get("joueur_id")
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="bandeau"):
         if joueur_id is None:
@@ -503,7 +531,11 @@ def bandeau_joueur() -> None:
         precedent = st.session_state.get("niveau_vu")
         monte = precedent is not None and precedent[0] == joueur_id and precedent[1] < etat.niveau
         st.session_state["niveau_vu"] = (joueur_id, etat.niveau)
-        st.html(bandeau_html(etat, monte))
+        vinyles = fiche[2]
+        vu = st.session_state.get("vinyles_vus")
+        gagne = vu is not None and vu[0] == joueur_id and vu[1] < vinyles
+        st.session_state["vinyles_vus"] = (joueur_id, vinyles)
+        st.html(bandeau_html(etat, monte, vinyles, gagne))
     if monte:
         st.toast(f"Niveau {etat.niveau} atteint !", icon="🎉")
 
@@ -700,7 +732,8 @@ if conf_spotify:
     import_automatique(conf_spotify)
 
 def garder_booster(booster: list) -> None:
-    """Garde le booster tiré pour l'afficher ; un nouvel identifiant remet ses cartes face cachée."""
+    """Garde le booster tiré pour l'afficher ; un nouvel identifiant remet ses cartes face cachée.
+    Booster d'un joueur connecté (jeu.BoosterOuvert) : il porte aussi ses Vinyles."""
     st.session_state["booster"] = booster
     st.session_state["booster_id"] = uuid.uuid4().hex
 
@@ -717,6 +750,8 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
     except BoosterDejaOuvert:
         st.warning("Booster déjà ouvert aujourd'hui.")
+    except BoosterEnCours:
+        st.warning("Un booster est déjà en cours d'ouverture.")
     except CatalogueVide:
         st.info(MESSAGE_CATALOGUE_VIDE)
 
@@ -756,10 +791,14 @@ def onglet_booster() -> None:
     if booster:
         premiers = premiers_tirages(joueur_id)
         maitrises = maitrises_du_joueur(joueur_id)
-        composant_booster.cartes_a_retourner(
-            st.session_state.get("booster_id", ""),
-            [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id)) for c in booster],
-        )
+        faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id)) for c in booster]
+        dos, libelles = [], []
+        # Joueur connecté : une 7e carte, face cachée comme les autres, montre les Vinyles gagnés.
+        if (mouvements := getattr(booster, "vinyles", None)) is not None:
+            faces.append(carte_vinyles_html(mouvements, list(booster)))
+            dos = ["🎴"] * len(booster) + [ICONE_VINYLE]
+            libelles = [f"Retourner la carte {i + 1}" for i in range(len(booster))] + ["Retourner la carte des Vinyles"]
+        composant_booster.cartes_a_retourner(st.session_state.get("booster_id", ""), faces, dos, libelles)
         if joueur_id is None and cartes_du_jeu and st.button("Nouveau booster (démo)", type="tertiary"):
             st.session_state.pop("booster", None)
             st.rerun()
@@ -770,9 +809,13 @@ def onglet_booster() -> None:
 
     # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU).
     if joueur_id and cartes_du_jeu and mode_apercu() and st.button("🛠️ Debug : ouvrir un autre booster"):
-        garder_booster(ouvrir_booster_quotidien(
-            depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
-        ))
+        try:
+            garder_booster(ouvrir_booster_quotidien(
+                depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
+            ))
+        except BoosterEnCours:
+            st.warning("Un booster est déjà en cours d'ouverture.")
+            return
         demander_synchro_xp()
         st.rerun()
 

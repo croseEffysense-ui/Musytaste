@@ -260,6 +260,9 @@ Joueur régulier : ~380 XP par jour. Joueur léger : ~180 XP par jour.
 - **Pas de double gain** : chaque gain a une clé unique par joueur (booster du jour, carte, palier de carte). Un gain déjà enregistré n'est jamais redonné, même si le calcul est relancé.
 - **Rattrapage** : les joueurs qui avaient des cartes avant l'arrivée de l'XP reçoivent, à leur visite suivante, l'XP de leurs cartes et des paliers déjà atteints. Leurs cartes sont gardées. Les boosters ouverts avant ne sont pas comptés.
 - **Moment du gain** : la maîtrise n'est pas stockée (section 2.3). L'XP des paliers est donc vérifiée à la connexion, après chaque import d'écoutes et après chaque booster.
+- **XP du booster du jour** : créditée à l'ouverture.
+- **XP des cartes d'un booster** (nouvelle carte et paliers atteints à l'obtention, pré-maîtrise comprise) : calculée à l'ouverture et mise de côté dans la même opération (table `xp_reservee`), puis créditée carte par carte quand le joueur la retourne. « Tout révéler » crédite tout d'un coup. L'interface n'envoie que les positions retournées : les montants sont toujours relus en base. Une carte présente deux fois dans le booster ne rapporte qu'à sa première position.
+- **Rien ne se perd** : l'XP encore de côté (cartes pas retournées, page fermée) est créditée automatiquement au chargement suivant, quand le booster affiché est remplacé, ou à l'ouverture du booster suivant. Chaque montant n'est crédité qu'une fois (clé unique, section ci-dessus).
 - **Journal** : chaque gain est enregistré en base (joueur, source, clé, montant, date) dans `gains_xp`. L'XP totale est gardée sur le joueur pour être lue d'un coup, et elle est toujours égale à la somme de son journal : seule la fonction SQL `gagner_xp` modifie les deux, dans une même transaction.
 
 ### 6.2 Courbe de niveaux
@@ -290,7 +293,11 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 
 - **Pseudo** : choisi par le joueur, unique sans tenir compte des majuscules, de 3 à 20 caractères : lettres (accents compris), chiffres et `_ - .` (`joueurs.pseudo`). Les espaces au début et à la fin sont retirés.
 - **Pseudo par défaut** : un joueur sans pseudo (nouveau, ou inscrit avant les pseudos) reçoit son nom sur la plateforme d'écoute liée (Spotify pour l'instant), sans les caractères refusés (une espace devient « _ ») et rendu unique par un numéro (« Camille2 »). Sans nom utilisable : « Joueur » (`joueurs.pseudo.par_defaut`). Rien à saisir avant de jouer ; modifiable ensuite dans l'écran Compte.
-- **Bandeau** : en haut de tous les écrans, au-dessus de la navigation, sur une ligne : pseudo, niveau et barre vers le niveau suivant (XP du niveau / XP requise). Une montée de niveau affiche un message bref et anime le niveau.
+- **Bandeau** : en haut de tous les écrans, au-dessus de la navigation, sur deux lignes.
+  - Ligne 1 : à gauche, pseudo et « Niv. N » ; à droite, le nombre de Vinyles et le nombre de cartes différentes, avec leurs icônes. Toujours sur une seule ligne, même sur téléphone (nombres abrégés : « 12,3 k »).
+  - Ligne 2 : barre vers le niveau suivant (XP du niveau / XP requise, « MAX » au niveau maximum). Le curseur est une note de musique posée sur une onde.
+  - À chaque gain d'XP, quelle qu'en soit la source, « +N XP » apparaît au-dessus de la note et la barre avance. Pendant un gain et quelques secondes après, l'onde serpente et vibre et la note la suit ; ensuite l'onde s'aplatit et s'arrête. Rien ne bouge si le téléphone demande de réduire les animations.
+  - Montée de niveau : la barre se remplit, repart de zéro et le niveau change.
 - **Navigation** : deux onglets, Booster et Collection. L'écran Compte (paramètres) n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau (« Invité » pour un visiteur).
 - **Paliers de la section 6.3** : pas encore appliqués. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
 

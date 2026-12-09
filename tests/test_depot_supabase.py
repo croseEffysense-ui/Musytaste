@@ -174,10 +174,39 @@ def test_ouvrir_booster_passe_par_la_fonction_sql():
     assert parametres == {
         "p_joueur": "joueur-1", "p_type": "quotidien", "p_cle": "quotidien:2026-12-11",
         "p_cartes": ["artiste:y", "artiste:x"], "p_max": 6, "p_valeurs": {"artiste:x": 50}, "p_bonus": 10,
-        "p_moment": MAINTENANT.isoformat(), "p_gains_xp": [],
+        "p_moment": MAINTENANT.isoformat(), "p_gains_xp": [], "p_xp_reservee": [],
     }
     assert ouverture.booster_id == 42 and ouverture.total == 60
     assert ouverture.mouvements[0].carte_id == "artiste:x" and ouverture.mouvements[1].carte_id is None
+
+
+def test_xp_des_cartes_reservee_par_la_fonction_sql():
+    """L'XP de chaque carte part avec sa position ; la base rend celle qu'elle a vraiment mise de côté."""
+    from musytaste.progression import GainXP, XPReservee
+
+    client = client_rpc({"booster_id": 42, "mouvements": [], "xp_reservee": [
+        {"position": 1, "source": "nouvelle_carte", "cle": "carte:artiste:x", "montant": 25},
+    ]})
+    reservees = [
+        XPReservee(0, GainXP("nouvelle_carte", "carte:artiste:y", 5)),
+        XPReservee(1, GainXP("nouvelle_carte", "carte:artiste:x", 25)),
+    ]
+    ouverture = DepotSupabase(client).ouvrir_booster(
+        "joueur-1", "quotidien", "c", ["artiste:y", "artiste:x"], 6, {}, 0, MAINTENANT, [], reservees
+    )
+    assert client.rpcs[0][1]["p_xp_reservee"] == [
+        {"position": 0, "source": "nouvelle_carte", "cle": "carte:artiste:y", "montant": 5},
+        {"position": 1, "source": "nouvelle_carte", "cle": "carte:artiste:x", "montant": 25},
+    ]
+    assert ouverture.xp_reservee == [XPReservee(1, GainXP("nouvelle_carte", "carte:artiste:x", 25), 42)]
+
+
+def test_cartes_retournees_creditees_par_la_fonction_sql():
+    client = client_rpc(130)
+    assert DepotSupabase(client).crediter_xp_reservee("joueur-1", 42, [0, 2], MAINTENANT) == 130
+    assert client.rpcs == [("crediter_xp_reservee", {
+        "p_joueur": "joueur-1", "p_booster": 42, "p_positions": [0, 2], "p_moment": MAINTENANT.isoformat(),
+    })]
 
 
 def test_booster_deja_enregistre_rend_none():

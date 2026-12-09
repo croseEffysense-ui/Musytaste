@@ -7,6 +7,10 @@ Chaque gain a une clé, unique par joueur (ex. « carte:artiste:… », « palie
 la base refuse une clé déjà présente, donc la même XP n'est jamais donnée deux fois, même si
 le calcul est relancé à chaque affichage.
 
+XP d'un booster : celle du booster du jour est donnée à l'ouverture ; celle de chaque carte (nouvelle
+carte, paliers atteints dès l'obtention) est mise de côté à l'ouverture (`XPReservee`) et donnée quand
+le joueur retourne la carte, ou plus tard s'il ne la retourne pas (voir `jeu.crediter_xp_en_attente`).
+
 Sources branchées : booster quotidien, nouvelle carte, palier de maîtrise (et outil d'aperçu).
 Pas encore branchées, faute de fonctionnalité : booster d'écoute, missions, échanges, sets,
 bonus de série de jours.
@@ -26,6 +30,15 @@ class GainXP:
     source: str   # une des SOURCES
     cle: str      # unique par joueur : un gain déjà enregistré n'est pas redonné
     montant: int  # négatif seulement pour l'outil d'aperçu « fixer le niveau »
+
+
+@dataclass(frozen=True)
+class XPReservee:
+    """Gain d'XP d'une carte de booster, mis de côté à l'ouverture et donné quand la carte est retournée."""
+
+    position: int                  # place de la carte dans le booster (0 : la première)
+    gain: GainXP
+    booster_id: int | None = None  # rempli par le dépôt une fois le booster enregistré
 
 
 @dataclass(frozen=True)
@@ -104,6 +117,41 @@ def gains_paliers(maitrises: dict[str, Maitrise], reglages: dict) -> list[GainXP
         for palier in paliers[1 : paliers.index(maitrise.palier) + 1]:
             gains.append(GainXP("palier_maitrise", f"palier:{carte_id}:{palier}", xp[palier]))
     return gains
+
+
+def gains_par_carte(
+    carte_ids: list[str], raretes: dict[str, str], maitrises: dict[str, Maitrise], reglages: dict
+) -> list[XPReservee]:
+    """XP de chaque carte d'un booster, par position : nouvelle carte, plus les paliers de maîtrise atteints
+    dès l'obtention (pré-maîtrise). `maitrises` : maîtrise des cartes telle qu'elle sera une fois obtenues.
+
+    Une carte sortie plusieurs fois ne rapporte qu'à sa première position. Les gains déjà donnés
+    (carte déjà possédée…) sont écartés par le dépôt, qui connaît le journal.
+    """
+    reservees, vues = [], set()
+    for position, carte_id in enumerate(carte_ids):
+        if carte_id in vues:
+            continue
+        vues.add(carte_id)
+        gains = gains_nouvelles_cartes({carte_id: raretes[carte_id]}, reglages)
+        if carte_id in maitrises:
+            gains += gains_paliers({carte_id: maitrises[carte_id]}, reglages)
+        reservees += [XPReservee(position, gain) for gain in gains]
+    return reservees
+
+
+def xp_par_position(reservees: list[XPReservee], nombre_de_cartes: int) -> list[int]:
+    """Total d'XP mis de côté pour chaque carte du booster (0 pour une carte qui ne rapporte rien)."""
+    totaux = [0] * nombre_de_cartes
+    for r in reservees:
+        if 0 <= r.position < nombre_de_cartes:
+            totaux[r.position] += r.gain.montant
+    return totaux
+
+
+def seuils_des_niveaux(reglages: dict) -> list[int]:
+    """XP totale pour atteindre chaque niveau, du niveau 1 au niveau maximum (pour l'animation du bandeau)."""
+    return [xp_pour_niveau(n, reglages) for n in range(1, niveau_max(reglages) + 1)]
 
 
 def gain_apercu(montant: int) -> GainXP:

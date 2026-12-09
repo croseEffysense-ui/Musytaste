@@ -11,7 +11,13 @@ from musytaste.booster import taux_emplacement, tirer_rarete
 from musytaste.catalogue import cartes, lot_depuis_ecoutes
 from musytaste.depot import DepotMemoire
 from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, MorceauSource
-from musytaste.jeu import importer_ecoutes, jour_de_jeu, ouvrir_booster_quotidien, synchroniser_xp
+from musytaste.jeu import (
+    crediter_xp_en_attente,
+    importer_ecoutes,
+    jour_de_jeu,
+    ouvrir_booster_quotidien,
+    synchroniser_xp,
+)
 from musytaste.maitrise import Maitrise
 from musytaste.progression import GainXP, etat_niveau, xp_pour_niveau
 from musytaste.reglages import charger
@@ -157,6 +163,8 @@ def test_booster_quotidien_donne_son_xp_une_fois_par_jour():
     depot, joueur = joueur_avec_catalogue()
     catalogue = cartes(depot.entites_catalogue(), REGLAGES)
     tirees = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT)
+    assert depot.xp_joueur(joueur) == XP["booster_quotidien"]  # les cartes rapportent quand on les retourne
+    crediter_xp_en_attente(depot, joueur, MAINTENANT)
     nouvelles = {c.id: c.rarete for c in tirees}
     attendu = XP["booster_quotidien"] + sum(XP["nouvelle_carte"][r] for r in nouvelles.values())
     assert depot.xp_joueur(joueur) == attendu
@@ -169,6 +177,8 @@ def test_booster_de_test_sans_xp_de_booster():
     depot, joueur = joueur_avec_catalogue()
     catalogue = cartes(depot.entites_catalogue(), REGLAGES)
     ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT, ignorer_limite=True)
+    assert depot.journal_xp(joueur) == []
+    crediter_xp_en_attente(depot, joueur, MAINTENANT)
     sources = [g.source for g, _ in depot.journal_xp(joueur)]
     assert "booster_quotidien" not in sources and "nouvelle_carte" in sources
 
@@ -177,8 +187,10 @@ def test_carte_deja_possedee_ne_redonne_pas_d_xp():
     depot, joueur = joueur_avec_catalogue()
     catalogue = cartes(depot.entites_catalogue(), REGLAGES)
     ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT)
+    crediter_xp_en_attente(depot, joueur, MAINTENANT)
     avant = depot.xp_joueur(joueur)
-    ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(2), MAINTENANT + timedelta(days=1))
+    second = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(2), MAINTENANT + timedelta(days=1))
+    assert second.xp_reservee == [] and second.xp_par_carte == [0] * len(second)
     # Le catalogue a 5 cartes et le joueur les a toutes après le premier booster de 6 : seul le booster compte.
     assert len(depot.collection(joueur)) == len(catalogue)
     assert depot.xp_joueur(joueur) == avant + XP["booster_quotidien"]

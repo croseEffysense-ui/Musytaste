@@ -6,8 +6,10 @@ restent dans `musytaste/`.
 
 Trois états, choisis par `app.py` :
 - « ferme » : le paquet scellé, à déchirer en glissant le long des pointillés ;
-- « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes ;
-  la dernière peut être la carte des Vinyles gagnés, avec son propre dos ;
+- « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes d'un coup ;
+  la dernière peut être la carte des Vinyles gagnés, avec son propre dos. Chaque retournement envoie
+  à Python la liste des cartes retournées (pour créditer leur XP mise de côté à l'ouverture) et
+  prévient le bandeau (composant_bandeau, événement « musytaste-xp ») pour qu'il anime l'XP tout de suite ;
 - « vide » : le paquet déjà ouvert et le compte à rebours jusqu'au prochain booster.
 """
 
@@ -175,7 +177,7 @@ function paquetVide(racine, data, setTriggerValue) {
   maj();
 }
 
-function cartesARetourner(racine, data) {
+function cartesARetourner(racine, data, setStateValue) {
   const vues = (revelees[data.booster_id] ||= []);
   racine.innerHTML = `
     <div class="mb-entete">
@@ -192,26 +194,40 @@ function cartesARetourner(racine, data) {
   const entete = racine.querySelector(".mb-entete");
   const tout = racine.querySelector(".mb-tout");
   const cachees = () => [...racine.querySelectorAll(".mb-carte:not(.mb-revelee)")];
+  // Rend la position de la carte si elle vient d'être retournée, sinon null.
   const retourner = (carte) => {
+    const i = Number(carte.dataset.i);
+    if (carte.classList.contains("mb-revelee")) return null;
     carte.classList.add("mb-revelee");
     carte.removeAttribute("role");
-    const i = Number(carte.dataset.i);
     if (!vues.includes(i)) vues.push(i);
     if (!cachees().length) entete.hidden = true;
+    return i;
+  };
+  // XP des cartes retournées (montants calculés par Python à l'ouverture) : le bandeau l'anime tout de
+  // suite. Python reçoit seulement les positions, toutes à chaque fois (un envoi perdu ne perd rien),
+  // et crédite l'XP mise de côté en base, sans jamais se fier à un montant venu d'ici.
+  const signaler = (positions) => {
+    if (!data.suivre || !positions.length) return;
+    const xp = positions.reduce((total, i) => total + ((data.xp || [])[i] || 0), 0);
+    const cartes = positions.filter((i) => (data.nouvelles || [])[i]).length;
+    if (xp || cartes) window.dispatchEvent(new CustomEvent("musytaste-xp", { detail: { xp, cartes } }));
+    setStateValue("retournees", { booster: data.booster_id, positions: [...vues] });
   };
   racine.querySelectorAll(".mb-carte").forEach((carte) => {
-    carte.addEventListener("click", () => retourner(carte));
+    const choisir = () => { const i = retourner(carte); if (i !== null) signaler([i]); };
+    carte.addEventListener("click", choisir);
     carte.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); retourner(carte); }
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(); }
     });
   });
-  // Toutes d'un coup, en cascade.
-  tout.addEventListener("click", () => cachees().forEach((carte, n) => setTimeout(() => retourner(carte), n * 120)));
+  // Avance rapide : toutes les cartes restantes d'un coup, un seul « +N XP » pour leur total.
+  tout.addEventListener("click", () => signaler(cachees().map(retourner)));
   if (!cachees().length) entete.hidden = true;  // tout est déjà révélé : plus d'aide ni de bouton
 }
 
 export default function (composant) {
-  const { data, parentElement, setTriggerValue } = composant;
+  const { data, parentElement, setTriggerValue, setStateValue } = composant;
   let racine = parentElement.querySelector(".mb-racine");
   if (!racine) {
     racine = document.createElement("div");
@@ -224,16 +240,20 @@ export default function (composant) {
   racine.dataset.cle = cle;
   if (data.etat === "ferme") paquetFerme(racine, data, setTriggerValue);
   else if (data.etat === "vide") paquetVide(racine, data, setTriggerValue);
-  else cartesARetourner(racine, data);
+  else cartesARetourner(racine, data, setStateValue);
 }
 """
 
 _booster = st.components.v2.component("musytaste_booster", css=CSS, js=JS, isolate_styles=False)
 
 
-def _monter(data: dict):
-    # Les rappels vides déclarent les signaux « ouvert » et « disponible » que le JS peut envoyer.
-    return _booster(data=data, key="booster_paquet", on_ouvert_change=lambda: None, on_disponible_change=lambda: None)
+def _monter(data: dict, cle: str = "booster_paquet"):
+    # Les rappels vides déclarent les signaux que le JS peut envoyer : « ouvert » et « disponible »
+    # (déclencheurs), « retournees » (état gardé : les cartes retournées du booster affiché).
+    return _booster(
+        data=data, key=cle, on_ouvert_change=lambda: None, on_disponible_change=lambda: None,
+        on_retournees_change=lambda: None,
+    )
 
 
 def paquet_ferme(titre: str, nombre: int) -> bool:
@@ -247,9 +267,20 @@ def paquet_vide(secondes: int) -> bool:
 
 
 def cartes_a_retourner(
-    booster_id: str, cartes_html: list[str], dos_html: list[str] | None = None, libelles: list[str] | None = None
-) -> None:
+    booster_id: str, cartes_html: list[str], dos_html: list[str] | None = None, libelles: list[str] | None = None,
+    xp: list[int] | None = None, nouvelles: list[bool] | None = None,
+) -> list[int]:
     """Les cartes du booster, face cachée ; `cartes_html` vient de interface (déjà échappé).
-    `dos_html` : dos particulier de certaines cartes (sinon 🎴) ; `libelles` : texte lu par les lecteurs d'écran."""
-    _monter({"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html, "dos": dos_html or [],
-             "libelles": libelles or []})
+    `dos_html` : dos particulier de certaines cartes (sinon 🎴) ; `libelles` : texte lu par les lecteurs d'écran.
+    `xp` et `nouvelles` (joueur connecté) : XP de chaque carte et cartes nouvelles, pour animer le bandeau.
+
+    Rend les positions des cartes déjà retournées de ce booster (liste vide au début)."""
+    suivre = xp is not None
+    etat = _monter(
+        {"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html, "dos": dos_html or [],
+         "libelles": libelles or [], "suivre": suivre, "xp": xp or [], "nouvelles": nouvelles or []},
+        "booster_cartes",
+    ).retournees
+    if isinstance(etat, dict) and etat.get("booster") == booster_id and isinstance(etat.get("positions"), list):
+        return etat["positions"]
+    return []

@@ -29,6 +29,8 @@ NETTOYAGE = (MIGRATIONS / "20261213100000_nettoyage_apres_deploiement.sql").read
 SANS_COMMENTAIRES = lambda t: re.sub(r"--.*", "", t)  # noqa: E731
 OUVRIR_9 = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb)"
 OUVRIR_8 = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz)"
+OUVRIR_10 = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb)"
+MIGRATION_XP = (MIGRATIONS / "20261214090000_xp_carte_par_carte.sql").read_text(encoding="utf-8")
 
 
 def bloc(texte: str, debut: str, fin: str) -> str:
@@ -154,7 +156,8 @@ def test_supabase_envoie_les_gains_d_xp_a_la_fonction_d_ouverture():
 
 
 def test_fonction_sql_d_ouverture_fait_tout_dans_la_transaction():
-    fonction = bloc(MIGRATION, "-- Ouvre un booster en une seule transaction", f"{OUVRIR_9} to service_role;")
+    # Version de la migration 20261214090000 (XP carte par carte), qui reprend celle de la remise en ordre.
+    fonction = bloc(MIGRATION_XP, "-- Ouvre un booster en une seule transaction", f"{OUVRIR_10} to service_role;")
     assert fonction in SCHEMA  # même version dans le schéma et la migration
     corps = fonction[fonction.index("begin"):]
     for appel in ("perform compter_tirages(p_cartes)", "from marquer_premier_tirage(p_cartes, p_joueur, p_moment)",
@@ -162,8 +165,8 @@ def test_fonction_sql_d_ouverture_fait_tout_dans_la_transaction():
         assert appel in corps, appel
     # Rien n'est compté si le booster est déjà enregistré : le « return null » vient avant.
     assert corps.index("return null") < corps.index("compter_tirages")
-    assert f"revoke execute on function {OUVRIR_9}" in fonction
-    assert OUVRIR_8 not in SCHEMA
+    assert f"revoke execute on function {OUVRIR_10}" in fonction
+    assert OUVRIR_8 not in SCHEMA and OUVRIR_9 not in SCHEMA
 
 
 def test_ancienne_ouverture_gardee_puis_supprimee_apres_deploiement():
@@ -183,9 +186,10 @@ def test_migration_sans_perte_de_donnees():
         assert interdit not in code, interdit
     # Seules suppressions : l'ancienne fonction, l'index en double et les contraintes recréées juste après.
     assert set(re.findall(r"drop (\w+) if exists", code)) <= {"function", "index", "constraint"}
-    assert sorted(Path(f).name for f in MIGRATIONS.glob("*.sql"))[-2:] == [
-        "20261213090000_base_de_donnees.sql", "20261213100000_nettoyage_apres_deploiement.sql"
-    ]
+    noms = sorted(Path(f).name for f in MIGRATIONS.glob("*.sql"))
+    assert noms.index("20261213090000_base_de_donnees.sql") + 1 == noms.index(
+        "20261213100000_nettoyage_apres_deploiement.sql"
+    )
 
 
 def test_bloc_d_integrite_identique_dans_le_schema_et_la_migration():

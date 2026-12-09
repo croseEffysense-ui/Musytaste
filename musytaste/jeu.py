@@ -24,17 +24,30 @@ class CatalogueVide(Exception):
 
 
 class BoosterOuvert(list):
-    """Les cartes tirées (une liste, comme avant), plus le booster enregistré et ses Vinyles."""
+    """Les cartes tirées (une liste, comme avant), plus le booster enregistré, ses Vinyles et l'XP de
+    ses cartes mise de côté (donnée quand le joueur les retourne)."""
 
     def __init__(self, cartes_tirees: list[Carte], booster_id: int | None = None,
-                 mouvements: list[vinyles.MouvementVinyles] | None = None):
+                 mouvements: list[vinyles.MouvementVinyles] | None = None,
+                 xp_reservee: list[progression.XPReservee] | None = None):
         super().__init__(cartes_tirees)
         self.booster_id = booster_id
         self.vinyles = mouvements or []
+        self.xp_reservee = xp_reservee or []
 
     @property
     def total_vinyles(self) -> int:
         return sum(m.montant for m in self.vinyles)
+
+    @property
+    def xp_par_carte(self) -> list[int]:
+        """XP que rapporte chaque carte quand on la retourne, dans l'ordre du booster."""
+        return progression.xp_par_position(self.xp_reservee, len(self))
+
+    @property
+    def positions_nouvelles(self) -> set[int]:
+        """Cartes qui entrent pour la première fois dans la collection (elles ont une XP de nouvelle carte)."""
+        return {r.position for r in self.xp_reservee if r.gain.source == "nouvelle_carte"}
 
 
 @dataclass(frozen=True)
@@ -126,6 +139,7 @@ def ouvrir_booster_quotidien(
     rng: random.Random,
     maintenant: datetime,
     ignorer_limite: bool = False,
+    entites: list | None = None,
 ) -> BoosterOuvert:
     """Tire le booster quotidien, l'enregistre et ajoute ses cartes à la collection.
 
@@ -135,8 +149,11 @@ def ouvrir_booster_quotidien(
     et éventuel bonus), compteurs de tirages, premier tirage et XP. Une coupure ne peut donc pas en
     laisser une partie de côté, et un booster relancé ne rapporte rien de plus.
     Un seul booster à la fois par joueur : lève BoosterEnCours si une ouverture est déjà en cours.
-    XP : celle du booster du jour (une fois par jour) et celle des cartes nouvelles. Les paliers de
-    maîtrise atteints à l'obtention sont donnés par `synchroniser_xp`.
+    XP : celle du booster du jour (une fois par jour) est donnée tout de suite. Celle de chaque carte
+    (nouvelle carte et, si `entites` est fourni, paliers de maîtrise atteints dès l'obtention) est mise
+    de côté dans la même opération : elle est donnée quand le joueur retourne la carte
+    (`crediter_cartes_retournees`), ou plus tard s'il ne la retourne pas (`crediter_xp_en_attente`).
+    Sans `entites`, les paliers atteints à l'obtention sont donnés par `synchroniser_xp`.
     Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
     `ignorer_limite` sert uniquement aux outils de test de l'aperçu.
     """
@@ -148,17 +165,66 @@ def ouvrir_booster_quotidien(
     tirees = tirer_booster("quotidien", catalogue, reglages, rng, pitie)
     # Clé du booster : un seul booster du jour par jour de jeu ; chaque booster de test est distinct.
     cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else f"quotidien:{jour_de_jeu(maintenant, reglages).isoformat()}"
-    gains = progression.gains_nouvelles_cartes({c.id: c.rarete for c in tirees}, reglages)
-    if not ignorer_limite:
-        gains.append(progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages))
+    maitrises_a_l_obtention = (
+        maitrises_une_fois_obtenues(depot, joueur_id, [c.id for c in tirees], entites, reglages, maintenant)
+        if entites is not None else {}
+    )
+    reservees = progression.gains_par_carte(
+        [c.id for c in tirees], {c.id: c.rarete for c in tirees}, maitrises_a_l_obtention, reglages
+    )
+    gains = [] if ignorer_limite else [progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages)]
     ouverture = depot.ouvrir_booster(
         joueur_id, "quotidien", cle, [c.id for c in tirees], exemplaires_max(reglages),
         vinyles.valeurs_doublon(tirees, reglages), vinyles.tirer_bonus("quotidien", reglages, rng), maintenant,
-        gains,
+        gains, reservees,
     )
     if ouverture is None:
         raise BoosterDejaOuvert("Booster quotidien déjà ouvert aujourd'hui.")
-    return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements)
+    return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee)
+
+
+def maitrises_une_fois_obtenues(
+    depot, joueur_id: str, carte_ids: list[str], entites: list, reglages: dict, maintenant: datetime,
+) -> dict[str, maitrise.Maitrise]:
+    """Maîtrise de ces cartes telle qu'elle sera après le booster : une carte pas encore possédée est
+    obtenue `maintenant`, avec sa pré-maîtrise (plafonnée). Sert à mettre de côté l'XP de ses paliers."""
+    obtentions = depot.obtentions(joueur_id)
+    for carte_id in carte_ids:
+        obtentions.setdefault(carte_id, maintenant)
+    toutes = maitrise.calculer(depot.historique(joueur_id), entites, obtentions, reglages)
+    return {c: toutes[c] for c in carte_ids if c in toutes}
+
+
+def positions_valides(positions) -> list[int]:
+    """Positions de cartes envoyées par l'interface : seuls les entiers positifs sont gardés, sans doublon."""
+    if not isinstance(positions, (list, tuple, set)):
+        return []
+    return sorted({p for p in positions if isinstance(p, int) and not isinstance(p, bool) and p >= 0})
+
+
+def crediter_cartes_retournees(
+    depot, joueur_id: str, booster_id: int, positions, maintenant: datetime,
+) -> int:
+    """Le joueur a retourné ces cartes du booster : leur XP mise de côté à l'ouverture lui est donnée.
+
+    Seules des positions viennent de l'interface, jamais des montants : ils sont lus dans la réserve.
+    Une carte déjà créditée, ou une position qui n'existe pas, ne rapporte rien. Rend l'XP totale.
+    """
+    positions = positions_valides(positions)
+    if not positions:
+        return depot.xp_joueur(joueur_id)
+    return depot.crediter_xp_reservee(joueur_id, booster_id, positions, maintenant)
+
+
+def crediter_xp_en_attente(depot, joueur_id: str, maintenant: datetime, sauf_booster: int | None = None) -> int:
+    """Donne l'XP des cartes jamais retournées (page rechargée, app fermée, autre booster ouvert…), sauf
+    celle du booster encore affiché (`sauf_booster`), que le joueur peut toujours retourner.
+
+    Rend l'XP ainsi donnée (0 s'il n'y avait rien en attente)."""
+    attente = [r for r in depot.xp_reservee(joueur_id) if r.booster_id != sauf_booster]
+    for booster_id in sorted({r.booster_id for r in attente}):
+        depot.crediter_xp_reservee(joueur_id, booster_id, None, maintenant)
+    return sum(r.gain.montant for r in attente)
 
 
 def depenser_vinyles(depot, joueur_id: str, montant: int, source: str, cle: str, maintenant: datetime) -> int:
@@ -196,6 +262,8 @@ def synchroniser_xp(
         maitrises_joueur = maitrises(depot, joueur_id, entites, reglages)
     possedees = {c: raretes[c] for c in depot.collection(joueur_id) if c in raretes}
     deja = {gain.cle for gain, _ in depot.journal_xp(joueur_id)}
+    # L'XP des cartes pas encore retournées est déjà de côté : elle arrivera au retournement.
+    deja |= {r.gain.cle for r in depot.xp_reservee(joueur_id)}
     gains = progression.gains_nouvelles_cartes(possedees, reglages) + progression.gains_paliers(maitrises_joueur, reglages)
     manquants = [g for g in gains if g.cle not in deja]
     if not manquants:

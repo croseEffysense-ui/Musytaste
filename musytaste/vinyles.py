@@ -13,7 +13,7 @@ booster d'écoute (pas encore codé) et fabrication (débit, voir `jeu.depenser_
 
 import random
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from musytaste.catalogue import Carte
@@ -38,10 +38,12 @@ class MouvementVinyles:
 
 @dataclass(frozen=True)
 class Ouverture:
-    """Booster enregistré par le dépôt, avec les Vinyles qu'il a rapportés."""
+    """Booster enregistré par le dépôt, avec les Vinyles qu'il a rapportés et l'XP de ses cartes mise de
+    côté (progression.XPReservee, donnée quand le joueur retourne chaque carte)."""
 
     booster_id: int
     mouvements: list[MouvementVinyles]
+    xp_reservee: list = field(default_factory=list)
 
     @property
     def total(self) -> int:

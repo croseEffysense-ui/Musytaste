@@ -129,17 +129,40 @@ def test_nombre_court_du_bandeau():
     assert nombre_court(1_250_000) == "1,2 M"  # arrondi d'affichage
 
 
-def test_bandeau_affiche_le_solde_avec_l_icone():
-    from interface import ICONE_VINYLE, STYLE, bandeau_html, nombre
-    from musytaste.progression import etat_niveau
+def test_donnees_du_bandeau():
+    from interface import donnees_bandeau, nombre
+    from musytaste.progression import seuils_des_niveaux
 
-    code = bandeau_html(etat_niveau(300, REGLAGES), vinyles=12_345, gagne=True)
-    # st.html retire les <svg> : l'icône du bandeau est l'image de fond de .mt-vinyle, écrite dans le code.
-    assert '<span class="mt-vinyle"' in code and "<svg" not in code and "12,3 k" in code
-    assert "url(\"data:image/svg+xml," in STYLE and "ICONE_VINYLE_CSS" not in STYLE
-    assert f'title="{nombre(12_345)} Vinyles"' in code and "mt-gagne" in code
-    assert "mt-solde" not in bandeau_html(etat_niveau(300, REGLAGES))  # sans solde, rien n'est affiché
-    assert "<img" not in ICONE_VINYLE and "http" not in ICONE_VINYLE.replace("http://www.w3.org", "")
+    d = donnees_bandeau("j1", "Patrick", 300, 12_345, 1_234, REGLAGES)
+    assert (d["pseudo"], d["niveau"], d["gain"]) == ("Patrick", 5, None)
+    assert d["vinyles_texte"] == "12,3 k" and d["cartes_texte"] == nombre(1_234)  # cartes différentes
+    assert d["seuils"] == seuils_des_niveaux(REGLAGES)  # le navigateur calcule les montées de niveau avec
+    assert donnees_bandeau("j1", None, 0, 0, 0, REGLAGES)["pseudo"] == "Mon compte"
+    assert donnees_bandeau(None, None, 0, 0, 0, REGLAGES)["invite"]
+
+
+def test_gain_d_xp_a_animer_quelle_que_soit_la_source():
+    from interface import donnees_bandeau
+
+    gain = donnees_bandeau("j1", "P", 350, 0, 0, REGLAGES, xp_avant=300)["gain"]
+    assert (gain["depuis"], gain["montant"]) == (300, 50)
+    autre = donnees_bandeau("j1", "P", 350, 0, 0, REGLAGES, xp_avant=300)["gain"]
+    assert autre["id"] != gain["id"]  # chaque gain n'est joué qu'une fois par le navigateur
+    assert donnees_bandeau("j1", "P", 300, 0, 0, REGLAGES, xp_avant=300)["gain"] is None
+    assert donnees_bandeau("j1", "P", 200, 0, 0, REGLAGES, xp_avant=300)["gain"] is None  # baisse : pas de « + »
+
+
+def test_bandeau_dessine_dans_le_code():
+    """Icônes, onde et note : SVG écrits dans le code, aucune image du web ; animations coupées si le
+    système demande de réduire les animations ; durées dans une seule constante d'interface."""
+    import composant_bandeau as b
+
+    for code in (b.ICONE_PERSONNE, b.ICONE_CARTES, b.ICONE_NOTE, b.ONDE_VIDE, b.ONDE_PLEINE, b.CSS, b.JS):
+        assert "<img" not in code and "https://" not in code
+        assert "http://" not in code.replace("http://www.w3.org", "").replace("http%3A%2F%2Fwww.w3.org", "")
+    assert "@media (prefers-reduced-motion: reduce)" in b.CSS
+    assert set(b.DUREES_ANIMATION_MS) == {"remplissage", "pause_niveau", "gain", "calme", "periode_onde"}
+    assert "LONGUEUR_ONDE" not in b.CSS and "ONDE_VIDE" not in b.CSS  # gabarits remplacés
 
 
 def test_carte_des_vinyles_detaille_doublons_et_bonus():

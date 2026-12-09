@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+import composant_bandeau
 import composant_booster
 import composant_grille
 import composant_session
@@ -17,10 +18,10 @@ from interface import (
     PALIERS,
     PLURIELS,
     STYLE,
-    bandeau_html,
     carte_html,
     carte_vinyles_html,
     comment_gagner,
+    donnees_bandeau,
     echapper_markdown,
     grille_html,
     legende_raretes,
@@ -35,10 +36,13 @@ from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import (
     BoosterDejaOuvert,
     BoosterEnCours,
+    BoosterOuvert,
     CatalogueVide,
     booster_quotidien_disponible,
     choisir_pseudo,
+    crediter_cartes_retournees,
     crediter_vinyles_apercu,
+    crediter_xp_en_attente,
     donner_pseudo_par_defaut,
     fixer_vinyles_apercu,
     import_spotify_du,
@@ -528,8 +532,26 @@ def pseudo_par_defaut() -> None:
 
 
 def demander_synchro_xp() -> None:
-    """La collection ou la maîtrise a pu changer : l'XP sera recalculée avant d'afficher le bandeau."""
+    """La collection ou la maîtrise a pu changer : l'XP et le nombre de cartes seront recalculés avant
+    d'afficher le bandeau."""
     st.session_state.pop("xp_synchronisee_pour", None)
+    st.session_state.pop("cartes_comptees", None)
+
+
+def crediter_xp_restante() -> None:
+    """XP des cartes jamais retournées (page rechargée, app fermée, booster remplacé…) : donnée ici, au
+    chargement suivant. Le booster encore affiché est épargné : le joueur peut toujours retourner ses cartes.
+    Vérifié une fois par session et par booster affiché, pas à chaque clic."""
+    joueur_id = st.session_state.get("joueur_id")
+    affiche = getattr(st.session_state.get("booster"), "booster_id", None)
+    if joueur_id is None or st.session_state.get("attente_verifiee") == (joueur_id, affiche):
+        return
+    try:
+        if credite := crediter_xp_en_attente(depot(), joueur_id, datetime.now(timezone.utc), sauf_booster=affiche):
+            st.session_state["xp_rattrapee"] = st.session_state.get("xp_rattrapee", 0) + credite
+        st.session_state["attente_verifiee"] = (joueur_id, affiche)
+    except Exception:  # noqa: BLE001 — base injoignable : on réessaiera au prochain affichage
+        pass
 
 
 def synchro_xp() -> None:
@@ -551,33 +573,50 @@ def aller_au_compte() -> None:
     st.session_state["ecran"] = "compte"
 
 
+def nombre_de_cartes(joueur_id: str) -> int:
+    """Cartes différentes du joueur (les exemplaires en stock ne comptent pas), sans les cartes nouvelles
+    du booster affiché pas encore retournées : le compteur du bandeau monte quand on les retourne.
+    La collection n'est relue qu'après un booster ou un import (`demander_synchro_xp`)."""
+    compte = st.session_state.get("cartes_comptees")
+    if compte is None or compte[0] != joueur_id:
+        compte = (joueur_id, len(collection_du_joueur(joueur_id)[0]))
+        st.session_state["cartes_comptees"] = compte
+    booster = st.session_state.get("booster")
+    if not isinstance(booster, BoosterOuvert):
+        return compte[1]
+    retournees = st.session_state.get("retournees", {}).get(booster.booster_id, set())
+    cachees = {booster[p].id for p in booster.positions_nouvelles - set(retournees)}
+    return max(0, compte[1] - len(cachees))
+
+
 def bandeau_joueur() -> None:
-    """Pseudo, niveau, progression et Vinyles, en haut de tous les écrans. Le pseudo ouvre l'écran Compte."""
+    """Pseudo, niveau, cartes, Vinyles et barre d'XP, en haut de tous les écrans. Le pseudo ouvre l'écran Compte.
+    Toute XP gagnée depuis le dernier affichage est animée (« +N XP ») ; celle des cartes du booster l'est
+    directement par le navigateur, au retournement."""
     joueur_id = st.session_state.get("joueur_id")
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="bandeau"):
-        if joueur_id is None:
-            st.button("Invité", key="bandeau_pseudo", type="tertiary", icon=":material/person:", on_click=aller_au_compte)
-            st.html(bandeau_html(None))
-            return
-        fiche = fiche_joueur(joueur_id)
-        etat = etat_du_joueur(joueur_id)
-        pseudo = fiche[0] if fiche else None
-        st.button(
-            pseudo or "Mon compte", key="bandeau_pseudo", type="tertiary", icon=":material/person:",
-            on_click=aller_au_compte, help="Paramètres du compte",
-        )
-        if etat is None:
-            return
-        precedent = st.session_state.get("niveau_vu")
-        monte = precedent is not None and precedent[0] == joueur_id and precedent[1] < etat.niveau
-        st.session_state["niveau_vu"] = (joueur_id, etat.niveau)
-        vinyles = fiche[2]
-        vu = st.session_state.get("vinyles_vus")
-        gagne = vu is not None and vu[0] == joueur_id and vu[1] < vinyles
-        st.session_state["vinyles_vus"] = (joueur_id, vinyles)
-        st.html(bandeau_html(etat, monte, vinyles, gagne))
-    if monte:
-        st.toast(f"Niveau {etat.niveau} atteint !", icon="🎉")
+    fiche = fiche_joueur(joueur_id) if joueur_id else None
+    if fiche is None:
+        donnees = donnees_bandeau(None, None, 0, 0, 0, REGLAGES)
+        if joueur_id:  # base injoignable : le compte reste accessible, sans niveau ni compteurs
+            donnees.update(libelle="Mon compte", message="")
+        composant_bandeau.afficher(donnees, aller_au_compte)
+        return
+    pseudo, xp, vinyles = fiche
+    vu = st.session_state.get("xp_affichee")
+    xp_avant = vu[1] if vu is not None and vu[0] == joueur_id else None
+    if (rattrapee := st.session_state.pop("xp_rattrapee", 0)) and xp_avant is None:
+        xp_avant = xp - rattrapee  # XP des cartes jamais retournées, donnée au chargement : on l'anime aussi
+    st.session_state["xp_affichee"] = (joueur_id, xp)
+    vus = st.session_state.get("vinyles_vus")
+    gagnes = vus is not None and vus[0] == joueur_id and vus[1] < vinyles
+    st.session_state["vinyles_vus"] = (joueur_id, vinyles)
+    try:
+        cartes_du_joueur = nombre_de_cartes(joueur_id)
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        cartes_du_joueur = 0
+    composant_bandeau.afficher(
+        donnees_bandeau(joueur_id, pseudo, xp, vinyles, cartes_du_joueur, REGLAGES, xp_avant, gagnes), aller_au_compte
+    )
 
 
 def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
@@ -792,9 +831,56 @@ if conf_spotify:
 
 def garder_booster(booster: list) -> None:
     """Garde le booster tiré pour l'afficher ; un nouvel identifiant remet ses cartes face cachée.
-    Booster d'un joueur connecté (jeu.BoosterOuvert) : il porte aussi ses Vinyles."""
+    Booster d'un joueur connecté (jeu.BoosterOuvert) : il porte aussi ses Vinyles et l'XP de ses cartes."""
     st.session_state["booster"] = booster
     st.session_state["booster_id"] = uuid.uuid4().hex
+    st.session_state.pop("cartes_comptees", None)
+
+
+def crediter_retournees(joueur_id: str, booster: BoosterOuvert, positions: list) -> None:
+    """Crédite en base l'XP des cartes que le joueur vient de retourner (le bandeau l'a déjà animée).
+    Seules les positions pas encore créditées dans cette session partent à la base. En cas d'échec,
+    l'XP reste de côté : renvoyée au prochain retournement, ou donnée au prochain chargement."""
+    st.session_state.setdefault("retournees", {})[booster.booster_id] = set(jeu.positions_valides(positions))
+    creditees = st.session_state.setdefault("retournees_creditees", {}).setdefault(booster.booster_id, set())
+    a_crediter = set(jeu.positions_valides(positions)) - creditees
+    if not a_crediter:
+        return
+    try:
+        total = crediter_cartes_retournees(
+            depot(), joueur_id, booster.booster_id, sorted(a_crediter), datetime.now(timezone.utc)
+        )
+    except Exception:  # noqa: BLE001 — base injoignable : l'XP reste de côté
+        return
+    creditees |= a_crediter
+    st.session_state["xp_affichee"] = (joueur_id, total)  # déjà montrée par le bandeau : pas de « +N » en double
+
+
+@st.fragment
+def cartes_du_booster(joueur_id: str | None) -> None:
+    """Les cartes du booster ouvert, à retourner. Fragment : retourner une carte ne réaffiche que ce
+    bloc (pour créditer son XP), pas toute la page ; le bandeau s'anime de son côté, dans le navigateur."""
+    booster = st.session_state.get("booster")
+    if not booster:
+        return
+    premiers = premiers_tirages(joueur_id)
+    maitrises = maitrises_du_joueur(joueur_id)
+    faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id)) for c in booster]
+    dos, libelles, xp, nouvelles = [], [], None, None
+    # Joueur connecté : une 7e carte, face cachée comme les autres, montre les Vinyles gagnés.
+    if (mouvements := getattr(booster, "vinyles", None)) is not None:
+        faces.append(carte_vinyles_html(mouvements, list(booster)))
+        dos = ["🎴"] * len(booster) + [ICONE_VINYLE]
+        libelles = [f"Retourner la carte {i + 1}" for i in range(len(booster))] + ["Retourner la carte des Vinyles"]
+    suivi = joueur_id is not None and isinstance(booster, BoosterOuvert) and booster.booster_id is not None
+    if suivi:
+        xp = booster.xp_par_carte + [0] * (len(faces) - len(booster))
+        nouvelles = [i in booster.positions_nouvelles for i in range(len(faces))]
+    positions = composant_booster.cartes_a_retourner(
+        st.session_state.get("booster_id", ""), faces, dos, libelles, xp, nouvelles
+    )
+    if suivi and positions:
+        crediter_retournees(joueur_id, booster, positions)
 
 
 def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> None:
@@ -804,7 +890,9 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         garder_booster(tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random()))
         st.rerun()
     try:
-        garder_booster(ouvrir_booster_quotidien(depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant))
+        garder_booster(ouvrir_booster_quotidien(
+            depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, entites=entites_du_catalogue()
+        ))
         demander_synchro_xp()  # paliers atteints à l'obtention (pré-maîtrise)
         st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
     except BoosterDejaOuvert:
@@ -848,16 +936,7 @@ def onglet_booster() -> None:
         return
 
     if booster:
-        premiers = premiers_tirages(joueur_id)
-        maitrises = maitrises_du_joueur(joueur_id)
-        faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id)) for c in booster]
-        dos, libelles = [], []
-        # Joueur connecté : une 7e carte, face cachée comme les autres, montre les Vinyles gagnés.
-        if (mouvements := getattr(booster, "vinyles", None)) is not None:
-            faces.append(carte_vinyles_html(mouvements, list(booster)))
-            dos = ["🎴"] * len(booster) + [ICONE_VINYLE]
-            libelles = [f"Retourner la carte {i + 1}" for i in range(len(booster))] + ["Retourner la carte des Vinyles"]
-        composant_booster.cartes_a_retourner(st.session_state.get("booster_id", ""), faces, dos, libelles)
+        cartes_du_booster(joueur_id)
         if joueur_id is None and cartes_du_jeu and st.button("Nouveau booster (démo)", type="tertiary"):
             st.session_state.pop("booster", None)
             st.rerun()
@@ -870,7 +949,8 @@ def onglet_booster() -> None:
     if joueur_id and cartes_du_jeu and outils_de_test() and st.button("🛠️ Debug : ouvrir un autre booster"):
         try:
             garder_booster(ouvrir_booster_quotidien(
-                depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True
+                depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True,
+                entites=entites_du_catalogue(),
             ))
         except BoosterEnCours:
             st.warning("Un booster est déjà en cours d'ouverture.")
@@ -945,6 +1025,7 @@ def onglet_collection() -> None:
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
 pseudo_par_defaut()
+crediter_xp_restante()  # avant la synchro et le bandeau : XP des cartes jamais retournées
 synchro_xp()  # avant le bandeau : il montre l'XP à jour
 bandeau_joueur()
 # `ecran` est l'écran affiché ; l'onglet sélectionné le suit (aucun sur l'écran Compte).

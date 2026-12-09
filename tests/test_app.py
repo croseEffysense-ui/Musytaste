@@ -8,7 +8,7 @@ import streamlit as st
 from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
 
-from interface import LIBELLES
+from interface import LIBELLES, nombre_court
 from musytaste.reglages import charger
 from musytaste.sessions import NOM_COOKIE
 
@@ -24,6 +24,27 @@ def base_neuve():
     """Chaque test part d'un dépôt en mémoire neuf, donc d'un catalogue vide (et sans réglage modifié)."""
     st.cache_resource.clear()
     st.cache_data.clear()
+
+
+@pytest.fixture(autouse=True)
+def pseudo_touchable(monkeypatch):
+    """AppTest ne sait pas toucher un composant : `toucher_pseudo` pose un drapeau en session, et cette
+    version de composant_bandeau.afficher appelle alors le rappel du pseudo, comme le ferait le navigateur."""
+    import composant_bandeau
+
+    vrai = composant_bandeau.afficher
+
+    def afficher(donnees, au_toucher_pseudo):
+        if st.session_state.pop("_test_toucher_pseudo", False):
+            au_toucher_pseudo()
+        vrai(donnees, au_toucher_pseudo)
+
+    monkeypatch.setattr(composant_bandeau, "afficher", afficher)
+
+
+def toucher_pseudo(app: AppTest) -> AppTest:
+    app.session_state["_test_toucher_pseudo"] = True
+    return app.run()
 
 
 def remplir_catalogue() -> AppTest:
@@ -64,7 +85,7 @@ def ouvrir(app: AppTest) -> AppTest:
 def aller(app: AppTest, ecran: str) -> AppTest:
     """Appuie sur un onglet (booster, collection) ; l'écran Compte s'ouvre en touchant son pseudo dans le bandeau."""
     if ecran == "compte":
-        app.button(key="bandeau_pseudo").click().run()
+        toucher_pseudo(app)
     else:
         app.segmented_control(key="onglet").set_value(ecran).run()
     assert not app.exception
@@ -466,13 +487,13 @@ def test_acces_spotify_refuse_est_oublie(monkeypatch):
 # --- Bandeau du joueur, XP et pseudo ---
 
 
-def bandeau(app: AppTest) -> str:
-    """HTML du niveau et de la barre du bandeau (vide s'il n'est pas affiché)."""
-    return next((h.proto.body for h in app.get("html") if 'class="mt-bandeau"' in h.proto.body), "")
+def bandeau(app: AppTest) -> dict:
+    """Données passées au composant du bandeau (pseudo, niveau, XP, cartes, Vinyles)."""
+    return composants(app, "musytaste_bandeau")[0]
 
 
-def bouton_pseudo(app: AppTest):
-    return app.button(key="bandeau_pseudo")
+def pseudo_affiche(app: AppTest) -> str:
+    return bandeau(app)["libelle"] if bandeau(app)["invite"] else bandeau(app)["pseudo"]
 
 
 def joueur_connecte(mode_apercu: bool = False) -> AppTest:
@@ -488,32 +509,31 @@ def test_bandeau_sur_tous_les_ecrans():
     app = joueur_connecte()
     for ecran in ("booster", "collection", "compte"):
         aller(app, ecran)
-        assert "Niv. 1" in bandeau(app) and 'role="progressbar"' in bandeau(app)
-        assert bouton_pseudo(app).label == REGLAGES["joueurs"]["pseudo"]["par_defaut"]  # sans nom Spotify
+        assert bandeau(app)["niveau"] == 1 and bandeau(app)["seuils"][1] == REGLAGES["progression"]["coefficient"]
+        assert pseudo_affiche(app) == REGLAGES["joueurs"]["pseudo"]["par_defaut"]  # sans nom Spotify
 
 
 def test_bandeau_du_visiteur():
     app = AppTest.from_file("../app.py").run()
-    assert bouton_pseudo(app).label == "Invité"
-    assert "Connectez-vous" in bandeau(app)
+    assert pseudo_affiche(app) == "Invité"
+    assert "Connectez-vous" in bandeau(app)["message"]
 
 
 def test_toucher_le_pseudo_ouvre_le_compte():
-    app = joueur_connecte()
-    bouton_pseudo(app).click().run()
+    app = toucher_pseudo(joueur_connecte())
     assert app.session_state["ecran"] == "compte"
     assert [t.value for t in app.title] == ["Compte"]
 
 
-def test_xp_du_booster_visible_tout_de_suite():
+def test_xp_du_booster_du_jour_visible_tout_de_suite():
+    """À l'ouverture : seule l'XP du booster du jour est donnée, avec son « +N XP » ; celle des cartes attend."""
     app = joueur_connecte()
-    assert "0/6" in bandeau(app)
+    assert bandeau(app)["xp_texte"] == "0/6" and bandeau(app)["gain"] is None
     ouvrir(app)
-    attendu = REGLAGES["progression"]["xp"]["booster_quotidien"]  # au moins le booster ; les cartes en plus
-    xp = int(re.search(r'title="([\d ]+) XP au total"', bandeau(app)).group(1).replace(" ", ""))
-    assert xp > attendu
-    assert "mt-monte" in bandeau(app)  # 0 XP → plus de 50 : plusieurs niveaux d'un coup
-    assert any("Niveau" in t.value and "atteint" in t.value for t in app.toast)
+    attendu = REGLAGES["progression"]["xp"]["booster_quotidien"]
+    assert bandeau(app)["xp"] == attendu
+    assert bandeau(app)["gain"]["depuis"] == 0 and bandeau(app)["gain"]["montant"] == attendu
+    assert bandeau(app)["niveau"] > 1  # 0 XP → 50 : plusieurs niveaux d'un coup, animés par le bandeau
 
 
 def test_pseudo_par_defaut_le_nom_spotify(monkeypatch):
@@ -523,7 +543,7 @@ def test_pseudo_par_defaut_le_nom_spotify(monkeypatch):
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
-    assert bouton_pseudo(app).label == "Camille_Dupont"  # espace remplacé : caractère non autorisé
+    assert pseudo_affiche(app) == "Camille_Dupont"  # espace remplacé : caractère non autorisé
     assert not app.text_input  # rien à saisir avant de jouer
 
 
@@ -534,14 +554,14 @@ def test_pseudo_modifiable_dans_le_compte():
     assert any("entre" in e.value for e in app.error)  # trop court : refusé
     app.text_input(key="pseudo_compte").input("Camille_B").run()
     app.button(key="pseudo_compte_valider").click().run()
-    assert bouton_pseudo(app).label == "Camille_B"
+    assert pseudo_affiche(app) == "Camille_B"
     assert any("Pseudo enregistré" in s.value for s in app.success)
     assert any(e.label == "Journal d'XP" for e in app.expander)
 
 
 def test_joueur_fictif_de_l_apercu_a_deja_un_pseudo():
     app = remplir_catalogue()
-    assert bouton_pseudo(app).label.startswith("Joueur_fictif")
+    assert pseudo_affiche(app).startswith("Joueur_fictif")
 
 
 def test_outils_d_xp_caches_hors_apercu():
@@ -552,26 +572,109 @@ def test_outils_d_xp_caches_hors_apercu():
 def test_outils_d_xp_ajouter_et_fixer_le_niveau():
     app = joueur_connecte(mode_apercu=True)
     next(b for b in app.button if b.label == "🛠️ Ajouter l'XP").click().run()  # par défaut : de quoi monter d'un niveau
-    assert "Niv. 2" in bandeau(app)
-    assert any("Niveau 2 atteint" in t.value for t in app.toast)
+    assert bandeau(app)["niveau"] == 2 and bandeau(app)["gain"]["montant"] > 0  # « +N XP » : toutes les sources
     next(n for n in app.number_input if n.label == "Niveau").set_value(REGLAGES["progression"]["niveau_max"]).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
-    assert "Niv. 50" in bandeau(app) and "MAX" in bandeau(app)
+    assert bandeau(app)["niveau"] == 50 and bandeau(app)["xp_texte"] == "MAX"
     next(n for n in app.number_input if n.label == "Niveau").set_value(3).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
-    assert "Niv. 3" in bandeau(app) and "0/" in bandeau(app)
+    assert bandeau(app)["niveau"] == 3 and bandeau(app)["xp_texte"].startswith("0/")
+    assert bandeau(app)["gain"] is None  # une baisse n'est pas animée
+
+
+# --- XP gagnée carte par carte ---
+
+
+@pytest.fixture
+def retournees(monkeypatch) -> list:
+    """Positions que le faux composant des cartes déclare retournées (AppTest ne sait pas toucher une carte).
+    Garde aussi ce que l'app lui passe (XP par carte, cartes nouvelles)."""
+    import composant_booster
+
+    positions, vrai = [], composant_booster.cartes_a_retourner
+
+    def faux(booster_id, cartes_html, dos_html=None, libelles=None, xp=None, nouvelles=None):
+        vrai(booster_id, cartes_html, dos_html, libelles, xp, nouvelles)
+        return list(positions)
+
+    monkeypatch.setattr(composant_booster, "cartes_a_retourner", faux)
+    return positions
+
+
+def test_retourner_les_cartes_credite_leur_xp_une_fois(retournees):
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    booster = app.session_state["booster"]
+    xp = REGLAGES["progression"]["xp"]["booster_quotidien"]
+    assert booster.xp_par_carte == booster_contenu(app)["xp"][: len(booster)]  # montants calculés à l'ouverture
+    cartes_avant = bandeau(app)["cartes"]
+    retournees.append(0)
+    app.run()  # le fragment des cartes crédite ; le bandeau l'a déjà animé dans le navigateur
+    app.run()  # la même liste renvoyée : rien de plus
+    assert bandeau(app)["xp"] == xp + booster.xp_par_carte[0]
+    assert bandeau(app)["gain"] is None  # pas de second « +N XP » pour une carte déjà animée
+    retournees.extend(range(1, len(booster) + 1))  # avance rapide, carte des Vinyles comprise
+    app.run()
+    app.run()
+    assert not app.exception
+    assert bandeau(app)["xp"] == xp + sum(booster.xp_par_carte)
+    assert bandeau(app)["gain"] is None  # déjà animée par le navigateur : pas de second « +N XP »
+    assert bandeau(app)["cartes"] == cartes_avant + len({booster[p].id for p in booster.positions_nouvelles})
+
+
+def test_cartes_nouvelles_comptees_au_retournement(retournees):
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    booster = app.session_state["booster"]
+    assert booster.positions_nouvelles  # premier booster : tout est nouveau
+    assert bandeau(app)["cartes"] == 0  # pas encore retournées
+    assert booster_contenu(app)["nouvelles"][: len(booster)] == [i in booster.positions_nouvelles for i in range(len(booster))]
+
+
+def test_xp_restante_creditee_au_rechargement(retournees):
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    joueur, booster = app.session_state["joueur_id"], app.session_state["booster"]
+    retournees.append(0)
+    app.run()
+    app.run()
+    avant = bandeau(app)["xp"]
+    assert avant == REGLAGES["progression"]["xp"]["booster_quotidien"] + booster.xp_par_carte[0]
+    retournees.clear()
+    recharge = AppTest.from_file("../app.py")  # nouvelle session : le booster n'est plus affiché
+    recharge.session_state["joueur_id"] = joueur
+    recharge.run()
+    assert not recharge.exception
+    total = REGLAGES["progression"]["xp"]["booster_quotidien"] + sum(booster.xp_par_carte)
+    assert bandeau(recharge)["xp"] == total
+    assert bandeau(recharge)["gain"]["depuis"] == avant  # « +N XP » pour le reste
+    encore = AppTest.from_file("../app.py")
+    encore.session_state["joueur_id"] = joueur
+    encore.run()
+    assert bandeau(encore)["xp"] == total and bandeau(encore)["gain"] is None  # rien de plus
+
+
+def test_changer_d_onglet_garde_les_cartes_a_retourner(retournees):
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    xp = bandeau(app)["xp"]
+    aller(app, "collection")
+    aller(app, "booster")
+    assert bandeau(app)["xp"] == xp  # rien n'est crédité tant que le booster reste affiché
+    assert booster_contenu(app)["etat"] == "ouvert"
+
+
+def booster_contenu(app: AppTest) -> dict:
+    """Données passées au composant des cartes du booster ouvert."""
+    return next(c for c in composants(app, "musytaste_booster") if c["etat"] == "ouvert")
 
 
 # --- Vinyles ---
 
 
 def solde_affiche(app: AppTest) -> int:
-    return int(re.sub(r"\D", "", re.search(r'title="([\d\s]+) Vinyles"', bandeau(app)).group(1)))
+    return bandeau(app)["vinyles"]
 
 
 def test_bandeau_affiche_le_solde_de_vinyles():
     app = joueur_connecte()
-    assert "mt-solde" in bandeau(app) and solde_affiche(app) == 0
+    assert solde_affiche(app) == 0 and bandeau(app)["vinyles_texte"] == "0"
 
 
 def test_booster_d_un_joueur_connecte_a_une_7e_carte_des_vinyles():
@@ -600,10 +703,10 @@ def test_outils_de_vinyles_crediter_et_fixer_le_solde():
     app = joueur_connecte(mode_apercu=True)
     next(n for n in app.number_input if n.label == "Vinyles à créditer").set_value(250).run()
     next(b for b in app.button if b.label == "🛠️ Créditer les Vinyles").click().run()
-    assert solde_affiche(app) == 250 and "mt-gagne" in bandeau(app)
+    assert solde_affiche(app) == 250 and bandeau(app)["vinyles_gagnes"]
     next(n for n in app.number_input if n.label == "Solde de Vinyles").set_value(12_345).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le solde").click().run()
-    assert solde_affiche(app) == 12_345 and "12,3 k" in bandeau(app)
+    assert solde_affiche(app) == 12_345 and bandeau(app)["vinyles_texte"] == nombre_court(12_345) == "12,3 k"
     next(n for n in app.number_input if n.label == "Solde de Vinyles").set_value(0).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le solde").click().run()
     assert solde_affiche(app) == 0

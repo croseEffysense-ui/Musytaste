@@ -150,3 +150,24 @@ def test_carte_absente_de_la_collection_avec_pre_maitrise_reste_inconnue_meme_si
     restantes = inconnues(du_jeu, {"morceau:a": 1}, maitrises, REGLAGES, "x-")
     assert [i.carte_id for i in restantes] == ["morceau:b"]
     assert possedees(du_jeu, {"morceau:a": 1}, REGLAGES) == [du_jeu[0]]
+
+
+def test_jauge_de_maitrise_d_une_carte_possedee():
+    from musytaste.collection import progression_maitrise
+
+    assert progression_maitrise(None) == 0.0
+    assert progression_maitrise(pre(5)) == 0.0  # pas encore obtenue : c'est la pré-maîtrise qui compte
+    assert progression_maitrise(Maitrise(10, "argent", 40, "or")) == 0.25
+    assert progression_maitrise(Maitrise(500, "holo", None, None)) == 1.0  # dernier palier
+
+
+def test_meme_jauge_pour_une_carte_possedee_et_une_carte_a_obtenir():
+    from interface import carte_html, jauge_html
+
+    c = carte("morceau:a")
+    possedee = carte_html(c, progression=0.5)
+    a_obtenir = carte_inconnue_html(inconnues([c], {}, {c.id: pre(10)}, REGLAGES, "x-")[0])
+    jauge = jauge_html(0.5, "#7d8590")
+    assert jauge and jauge in possedee
+    assert 'class="mt-jauge"' in a_obtenir
+    assert "pts" not in possedee  # une progression, jamais un nombre de points

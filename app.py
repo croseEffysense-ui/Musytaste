@@ -238,7 +238,8 @@ def afficher_cartes(
     touchee = composant_grille.grille_cliquable(
         [
             (c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1),
-                              maitrise=maitrises.get(c.id)))
+                              maitrise=maitrises.get(c.id),
+                              progression=collection.progression_maitrise(maitrises.get(c.id))))
             for c in cartes
         ] + [(i.carte.id, carte_inconnue_html(i)) for i in inconnues],
         cle,
@@ -988,7 +989,7 @@ GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 s
 
 
 def onglet_collection() -> None:
-    """Par catégorie : cartes possédées, puis cartes inconnues (pas encore obtenues mais déjà écoutées),
+    """Par catégorie : « Ma collection », puis « À obtenir » (pas encore obtenues mais déjà écoutées),
     masquées. L'invité voit tout le catalogue, grisé ; l'onglet « Toutes » est réservé à l'administrateur."""
     joueur_id = st.session_state.get("joueur_id")
     possedees = collection_du_joueur(joueur_id)[0] if joueur_id else {}
@@ -1001,10 +1002,6 @@ def onglet_collection() -> None:
             "Touchez « Invité » en haut pour relier votre compte et garder vos cartes. "
             f"Voici les {len(cartes_du_jeu)} cartes du jeu."
         )
-    else:
-        ids_du_jeu = {carte.id for carte in cartes_du_jeu}
-        obtenues = sum(1 for carte_id in possedees if carte_id in ids_du_jeu)
-        st.write(f"**{obtenues}** cartes différentes sur {len(cartes_du_jeu)}.")
 
     ordre = REGLAGES["raretes"]["ordre"]
     rarete = st.selectbox(
@@ -1022,19 +1019,19 @@ def onglet_collection() -> None:
         return f"{sum(c.id in possedees for c in de_la_categorie)}/{len(de_la_categorie)}"
 
     def sections(categorie: str) -> str | None:
-        """« Possédées » ouverte, « Cartes inconnues » fermée ; rend la carte touchée."""
+        """« Ma collection » ouverte, « À obtenir » fermée ; rend la carte touchée."""
         touchee = None
         a_moi = collection.possedees(de_la_categorie(categorie), possedees, REGLAGES)
         cachees = collection.inconnues(
             de_la_categorie(categorie), possedees, maitrises_du_joueur(joueur_id), REGLAGES, f"inconnue-{categorie}-"
         )
         # Une clé fixe : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
-        with st.expander(f"Possédées ({len(a_moi)})", expanded=True, key=f"possedees_{categorie}"):
+        with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key=f"possedees_{categorie}"):
             if a_moi:
                 touchee = afficher_cartes(a_moi, possedees, f"grille_{categorie}", GRILLE_COLLECTION)
             else:
                 st.caption("Aucune carte possédée avec ces filtres.")
-        with st.expander(f"Cartes inconnues ({len(cachees)})", expanded=False, key=f"inconnues_{categorie}"):
+        with st.expander(f"À obtenir ({len(cachees)})", expanded=False, key=f"inconnues_{categorie}"):
             if cachees:
                 st.caption("Pas encore obtenues, mais vos écoutes leur ont déjà donné des points.")
                 touchee = afficher_cartes(
@@ -1066,6 +1063,7 @@ def onglet_collection() -> None:
                     touchee = afficher_cartes(
                         choisies, possedees, f"grille_toutes_{categorie}", GRILLE_COLLECTION
                     ) or touchee
+    st.caption(f"À découvrir : {nombre(len(cartes_du_jeu))}")
     if touchee:
         ouvrir_fiche(touchee, possedees)
 

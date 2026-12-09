@@ -34,6 +34,16 @@ def masquer(carte: Carte, cle: str) -> Carte:
     )
 
 
+def progression_maitrise(maitrise: Maitrise | None) -> float:
+    """Carte obtenue : part des points déjà gagnés vers le palier suivant, de 0 à 1 (pleine au dernier
+    palier). Même lecture que la jauge d'une carte inconnue : une progression, jamais un nombre."""
+    if maitrise is None or not maitrise.obtenue:
+        return 0.0
+    if maitrise.seuil_suivant is None:
+        return 1.0
+    return min(1.0, maitrise.points / maitrise.seuil_suivant)
+
+
 def progression_pre_maitrise(carte: Carte, maitrise: Maitrise | None, reglages: dict) -> float:
     if maitrise is None:
         return 0.0

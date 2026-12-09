@@ -8,7 +8,7 @@ import streamlit as st
 from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
 
-from interface import LIBELLES, nombre_court
+from interface import LIBELLES, nombre, nombre_court
 from musytaste.reglages import charger
 from musytaste.sessions import NOM_COOKIE
 
@@ -155,7 +155,8 @@ def test_joueur_connecte_un_seul_booster_par_jour():
     assert booster(app)["etat"] == "ouvert"
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
     aller(app, "collection")
-    assert any("cartes différentes" in m.value and "**0**" not in m.value for m in app.markdown)
+    # Les cartes du booster sont arrivées dans « Ma collection ».
+    assert sum(p for p, _ in sections(app)) > 0
 
     # Nouvelle visite le même jour : paquet vide et compte à rebours jusqu'à minuit (heure de Paris).
     retour = AppTest.from_file("../app.py")
@@ -355,12 +356,12 @@ def sections(app: AppTest) -> list[tuple[int, int]]:
     resultat = []
     for onglet in app.tabs:
         titres = [e.label for e in onglet.expander]
-        assert titres[0].startswith("Possédées (") and titres[1].startswith("Cartes inconnues (")
+        assert titres[0].startswith("Ma collection (") and titres[1].startswith("À obtenir (")
         resultat.append(tuple(int(re.search(r"\((\d+)\)", t).group(1)) for t in titres))
     return resultat
 
 
-def test_deux_sections_par_onglet_possedees_ouverte_inconnues_fermee():
+def test_deux_sections_par_onglet_ma_collection_ouverte_a_obtenir_fermee():
     app = joueur_qui_a_ecoute()
     assert [onglet.label.split(" · ")[0] for onglet in app.tabs] == ["Artistes", "Albums", "Morceaux"]
     for onglet in app.tabs:
@@ -370,6 +371,27 @@ def test_deux_sections_par_onglet_possedees_ouverte_inconnues_fermee():
     assert all(p == 0 for p, _ in sections(app))
     assert sum(i for _, i in sections(app)) > 0
     assert any(i.value.startswith("<div class=\"mt-legende\"") for i in app.get("html"))
+    # Plus de comptage en haut : « À découvrir » le remplace, sous la dernière section.
+    assert not any("cartes différentes sur" in m.value for m in app.markdown)
+
+
+def test_a_decouvrir_compte_tout_le_catalogue():
+    app = joueur_qui_a_ecoute()
+    # Les titres d'onglets donnent « possédées/total » par catégorie : leur somme est tout le catalogue.
+    total = sum(int(onglet.label.split("/")[1]) for onglet in app.tabs)
+    assert total > 0
+    assert app.caption[-1].value == f"À découvrir : {nombre(total)}"
+
+
+def test_cartes_de_ma_collection_ont_la_meme_jauge_que_les_cartes_a_obtenir():
+    app = joueur_qui_a_ecoute()
+    aller(app, "booster")
+    ouvrir(app)
+    aller(app, "collection")
+    miennes = [c for onglet in app.tabs for c in cartes_affichees(onglet.expander[0])]
+    assert miennes
+    assert any('class="mt-jauge"' in c for c in miennes)
+    assert all("pts" not in c for c in miennes)  # une progression, jamais un nombre de points
 
 
 def test_aucun_nom_de_carte_inconnue_envoye_au_navigateur(noms_du_catalogue):

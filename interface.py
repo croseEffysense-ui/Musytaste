@@ -11,7 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import Carte, Entite
-from musytaste.collection import CarteInconnue
+from musytaste.collection import CarteInconnue, progression_maitrise
 from musytaste.maitrise import Maitrise
 from musytaste.progression import etat_niveau, seuils_des_niveaux
 from musytaste.vinyles import MouvementVinyles
@@ -203,10 +203,24 @@ def badge_maitrise(maitrise: Maitrise | None) -> str:
     return ""
 
 
+def jauge_html(progression: float, couleur: str) -> str:
+    """Barre de progression d'une carte, sans chiffre : le joueur voit qu'il avance, pas ses points.
+
+    Par dixièmes, et jamais vide dès qu'il y a un point. Même rendu pour la maîtrise d'une carte
+    possédée (vers le palier suivant) et pour la pré-maîtrise d'une carte inconnue (vers le plafond).
+    """
+    if progression <= 0:
+        return ""
+    dixiemes = max(1, round(progression * 10))
+    return f'<div class="mt-jauge"><i style="width:{dixiemes * 10}%;background:{couleur}"></i></div>'
+
+
 def carte_html(
-    carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1, maitrise: Maitrise | None = None
+    carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1,
+    maitrise: Maitrise | None = None, progression: float = 0.0,
 ) -> str:
-    """Une carte ; grisée si le joueur ne la possède pas encore."""
+    """Une carte ; grisée si le joueur ne la possède pas encore. `progression` ajoute la jauge de
+    maîtrise sous la rareté, lue comme celle des cartes inconnues."""
     couleur = COULEURS[carte.rarete]
     lies = liens(carte)
     # Nom complet visible au survol (ordinateur) quand il est tronqué.
@@ -225,7 +239,8 @@ def carte_html(
         f'style="border-color:{couleur};background:{couleur}1a">'
         f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
         f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
-        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{badges}</div>'
+        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>'
+        f'{jauge_html(progression, couleur)}{badges}</div>'
     )
 
 
@@ -237,11 +252,7 @@ def carte_inconnue_html(inconnue: CarteInconnue) -> str:
     lignes = "".join(
         f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in liens(carte)
     )
-    jauge = ""
-    if inconnue.progression > 0:
-        # Par dixièmes, et jamais vide : le joueur voit qu'il avance, pas un nombre exact de points.
-        dixiemes = max(1, round(inconnue.progression * 10))
-        jauge = f'<div class="mt-jauge"><i style="width:{dixiemes * 10}%;background:{couleur}"></i></div>'
+    jauge = jauge_html(inconnue.progression, couleur)
     rayures = f"repeating-linear-gradient(135deg,{couleur}2e 0 6px,{couleur}0d 6px 12px)"
     return (
         f'<div class="mt-carte mt-inconnue" style="border-color:{couleur};background:{rayures}">'
@@ -274,6 +285,7 @@ def grille_html(
             premier=carte.id in premiers,
             exemplaires=exemplaires.get(carte.id, 1),
             maitrise=maitrises.get(carte.id),
+            progression=progression_maitrise(maitrises.get(carte.id)),
         )
         for carte in cartes
     ) + "</div>"

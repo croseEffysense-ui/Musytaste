@@ -74,7 +74,6 @@ ONGLETS = {
     "collection": ":material/collections_bookmark: Collection",
 }
 URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
-URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/profile/"  # page officielle où se lit l'e-mail du compte
 SOURCES_XP = {
     "booster_quotidien": "booster du jour",
     "nouvelle_carte": "nouvelle carte",
@@ -987,7 +986,8 @@ def ecran_visiteur(v: parcours.Visibles) -> None:
 
 
 def vue_demande() -> None:
-    """Demande de compte : pourquoi l'adresse e-mail Spotify est demandée, où la trouver, et la saisie."""
+    """Demande de compte : explication seule. L'envoi d'une demande (champ e-mail et bouton) a été retiré :
+    plus aucun visiteur ne peut s'inscrire ; les demandes déjà envoyées restent traitées par l'administrateur."""
     if st.button("← Retour", key="demande_retour", type="tertiary"):
         st.session_state["ecran"] = "visiteur"
         st.rerun()
@@ -998,24 +998,6 @@ def vue_demande() -> None:
         "Spotify**. Laissez-la ici : dès que l'administrateur l'aura validée, vous pourrez relier votre "
         "compte et jouer."
     )
-    st.link_button("Retrouver mon e-mail Spotify", URL_COMPTE_SPOTIFY, icon=":material/open_in_new:")
-    st.caption("Sur cette page de Spotify, votre adresse est indiquée dans le champ « E-mail ».")
-    adresse = st.text_input(
-        "Adresse e-mail de votre compte Spotify", max_chars=demandes.LONGUEUR_MAX, key="demande_email",
-        placeholder="nom@exemple.fr",
-    )
-    st.caption("Elle ne sert qu'à valider votre accès, n'est visible que par l'administrateur, et elle est "
-               "effacée dès que votre compte est créé.")
-    if st.button("Envoyer la demande", type="primary", width="stretch"):
-        try:
-            jeton, _ = demandes.envoyer(depot(), adresse, datetime.now(timezone.utc))
-        except demandes.AdresseInvalide as refus:
-            st.error(str(refus))
-            return
-        st.session_state["demande_jeton"] = jeton
-        st.session_state["cookie_demande_a_ecrire"] = (jeton, demandes.DUREE_COOKIE_JOURS * 86400)
-        st.session_state["ecran"] = "visiteur"
-        st.rerun()
     st.link_button("Pas encore de compte Spotify ? En créer un", URL_INSCRIPTION_SPOTIFY, type="tertiary",
                    icon=":material/open_in_new:")
 

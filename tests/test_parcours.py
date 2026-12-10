@@ -458,33 +458,33 @@ def test_visiteur_booster_de_demo_a_l_infini_sans_rien_ecrire(base):
     assert "joueur_id" not in app.session_state
 
 
-def envoyer_demande(app: AppTest, adresse: str) -> AppTest:
-    next(b for b in app.button if b.label == "Créer un compte").click().run()
-    app.text_input(key="demande_email").input(adresse)
-    next(b for b in app.button if b.label == "Envoyer la demande").click().run()
+def envoyer_demande(app: AppTest, adresse: str, depot: DepotMemoire) -> AppTest:
+    """Demande déjà en base (envoyée avant le retrait du formulaire), rattachée à ce visiteur."""
+    jeton, _ = demandes.envoyer(depot, adresse, datetime.now(timezone.utc))
+    app.session_state["demande_jeton"] = jeton
+    app.run()
     assert not app.exception
     return app
 
 
-def test_demande_de_compte_puis_attente(base, monkeypatch):
-    app = envoyer_demande(app_visiteur(), "pas une adresse")
-    assert any("pas valide" in e.value for e in app.error) and not base[0].demandes_en_attente()
-    app.text_input(key="demande_email").input(ADRESSE)
-    next(b for b in app.button if b.label == "Envoyer la demande").click().run()
+def test_plus_de_formulaire_de_demande(base):
+    app = app_visiteur()
+    next(b for b in app.button if b.label == "Créer un compte").click().run()
+    assert not app.exception
+    assert not app.text_input  # plus de champ e-mail
+    assert not any(b.label == "Envoyer la demande" for b in app.button)
+    assert "Retrouver mon e-mail Spotify" not in [b.proto.label for b in app.get("link_button")]
+    assert not any("Elle ne sert qu'à valider" in c.value for c in app.caption)
+    assert not base[0].demandes_en_attente()
+
+
+def test_demande_existante_reste_en_attente(base, monkeypatch):
+    app = envoyer_demande(app_visiteur(), ADRESSE, base[0])
     assert [d.email for d in base[0].demandes_en_attente()] == [ADRESSE]
     assert any("Demande de compte envoyée" in i.value for i in app.info)
     assert not any(b.label == "Créer un compte" for b in app.button)
     assert booster(app)["titre"] == "Booster démo"  # la démo reste disponible
-    ecrit = [c for c in composants(app, "musytaste_cookie") if c["mode"] == "ecrire"]
-    assert [c["nom"] for c in ecrit] == ["musytaste_demande"]
     assert ADRESSE not in app_texte(app)  # l'adresse n'est jamais réaffichée au visiteur
-
-    # Retour plus tard, reconnu par son cookie.
-    monkeypatch.setattr("streamlit.runtime.context.ContextProxy.cookies",
-                        property(lambda self: {"musytaste_demande": ecrit[0]["valeur"]}))
-    retour = app_visiteur()
-    assert any("Demande de compte envoyée" in i.value for i in retour.info)
-    assert ADRESSE not in app_texte(retour)
 
 
 def app_texte(app: AppTest) -> str:
@@ -502,7 +502,7 @@ def admin_app() -> AppTest:
 
 
 def test_administrateur_voit_les_demandes_et_valide(base):
-    envoyer_demande(app_visiteur(), ADRESSE)
+    envoyer_demande(app_visiteur(), ADRESSE, base[0])
     app = admin_app()
     section = expander(app, "Demandes de compte")
     assert ADRESSE in section.markdown[0].value
@@ -514,7 +514,7 @@ def test_administrateur_voit_les_demandes_et_valide(base):
 
 
 def test_un_autre_joueur_ne_voit_pas_les_demandes(base):
-    envoyer_demande(app_visiteur(), ADRESSE)
+    envoyer_demande(app_visiteur(), ADRESSE, base[0])
     app = AppTest.from_file("../app.py")
     app.secrets["ADMIN_JOUEUR_ID"] = ADMIN
     app.session_state["joueur_id"] = "autre-joueur"
@@ -547,7 +547,7 @@ def lien(app: AppTest, libelle: str) -> str:
 
 def test_spotify_sans_demande_validee_ne_cree_pas_de_joueur(base, monkeypatch):
     simuler_spotify(monkeypatch, "sp-camille")
-    app = envoyer_demande(app_visiteur(spotify=SPOTIFY), ADRESSE)  # en attente
+    app = envoyer_demande(app_visiteur(spotify=SPOTIFY), ADRESSE, base[0])  # en attente
     retour = retour_de_spotify(lien(app, "Déjà un compte ? Se connecter avec Spotify"))
     assert not retour.exception
     assert "joueur_id" not in retour.session_state and base[0]._joueurs == {}
@@ -576,7 +576,7 @@ def test_parcours_complet(base, monkeypatch):
     next(b for b in remplir.button if b.label == BOUTON_SIMULER).click().run()
 
     # Étapes 0 et 1 : demande envoyée, puis validée par l'administrateur.
-    visiteur = envoyer_demande(app_visiteur(spotify=SPOTIFY), ADRESSE)
+    visiteur = envoyer_demande(app_visiteur(spotify=SPOTIFY), ADRESSE, base[0])
     jeton = visiteur.session_state["demande_jeton"]
     next(b for b in expander(admin_app(), "Demandes de compte").button if b.label == "Valider").click().run()
     visiteur.run()

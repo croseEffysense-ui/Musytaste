@@ -1,6 +1,6 @@
 # Musytaste – Document de conception du jeu de cartes (v3)
 
-Version du 2026-12-16. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
+Version du 2026-12-17. Version partagée avec l'équipe : https://claude.ai/artifact/MkpnzpvbDcp6fqh7QkJxTH
 Ce fichier est la référence des règles du jeu dans le dépôt. Tous les chiffres sont repris dans `config/reglages.json` (valeurs par défaut), que l'administrateur peut surcharger en direct depuis l'écran « Réglages du jeu » : les chiffres en jeu peuvent donc différer de ceux de ce document (voir section 9).
 
 ## 1. Synthèse
@@ -192,6 +192,7 @@ Chaque jour, le joueur choisit **un** booster du jour parmi deux. Ils remplacent
 
 - **Un seul par jour** : une fois l'un ouvert, l'autre n'est plus proposé jusqu'au jour de jeu suivant (minuit, heure de Paris, fuseau réglable dans `config/reglages.json`). La règle est tenue par la base, pas seulement par l'écran : les deux boosters du jour portent la même clé `quotidien:<jour>`, unique par joueur. Deux ouvertures simultanées (deux onglets, un par booster) n'en enregistrent qu'une. Un ancien booster quotidien ouvert le jour du déploiement compte comme le choix du jour.
 - **Ce qui ne change pas** : XP du booster du jour (une fois par jour, section 6.1), Vinyles (doublons et bonus, section 4.3, mêmes chances pour les deux), compteur de tirages, premier tirage, pitié.
+- **Booster offert par l'administrateur** : depuis l'écran « Réglages du jeu », l'administrateur offre d'un clic (après confirmation) un booster du jour de plus à chaque joueur inscrit à ce moment ; un joueur inscrit plus tard n'en reçoit pas. Le joueur l'ouvre quand il veut, après son booster du jour, en choisissant lui aussi « Mon catalogue » (même minimum de cartes écoutées) ou « Catalogue commun ». Il ne consomme pas le booster du jour et ne change pas son compte à rebours ; il ne se perd pas au changement de jour ; il s'ouvre une seule fois (clé `offert:<id>`, unique par joueur en base). Il ne donne pas l'XP du booster du jour (les cartes donnent la leur) ; Vinyles, compteur de tirages, premier tirage et pitié s'appliquent normalement. Plusieurs dons s'additionnent. L'écran garde l'historique des dons (date, joueurs servis, boosters déjà ouverts). Seul l'administrateur peut offrir : l'app le vérifie, la base aussi (table `administrateur`).
 - **Booster de démo** du visiteur : 6 cartes avec les garanties ci-dessous (`boosters.demo`), cartes fictives, inchangé.
 
 | Emplacement | « Mon catalogue » (5 cartes) | « Catalogue commun » (8 cartes) | Booster d'écoute (2 cartes) |

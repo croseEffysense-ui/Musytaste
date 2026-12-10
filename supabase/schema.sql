@@ -681,3 +681,40 @@ alter table gains_xp drop constraint if exists gains_xp_source_check;
 alter table gains_xp add constraint gains_xp_source_check
     check (source in ('booster_quotidien', 'nouvelle_carte', 'palier_maitrise', 'tutoriel', 'apercu'));
 -- Fin du bloc du parcours d'arrivée.
+
+-- Boosters offerts par l'administrateur à tous les joueurs (migration 20261217090000_boosters_offerts.sql).
+create table if not exists boosters_offerts (
+    id bigint generated always as identity primary key,
+    joueur_id uuid not null references joueurs(id) on delete cascade,
+    offert_le timestamptz not null default now()
+);
+create index if not exists boosters_offerts_joueur on boosters_offerts (joueur_id, id);
+
+alter table boosters_offerts enable row level security;
+-- L'app lit ; seule offrir_booster_a_tous écrit, après avoir vérifié l'administrateur.
+revoke all on boosters_offerts from public, anon, authenticated, service_role;
+grant select on boosters_offerts to service_role;
+
+-- Un booster offert à chaque joueur inscrit. Rend le nombre de joueurs servis.
+-- security definer : la fonction écrit avec les droits de son propriétaire, l'app n'ayant que la lecture.
+create or replace function offrir_booster_a_tous(p_admin uuid, p_moment timestamptz)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_nombre int;
+begin
+    if not exists (select 1 from administrateur where joueur_id = p_admin) then
+        raise exception 'Musytaste : ce joueur n''est pas l''administrateur des réglages.' using errcode = '42501';
+    end if;
+    insert into boosters_offerts (joueur_id, offert_le)
+    select id, p_moment from joueurs;
+    get diagnostics v_nombre = row_count;
+    return v_nombre;
+end;
+$$;
+
+revoke execute on function offrir_booster_a_tous(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function offrir_booster_a_tous(uuid, timestamptz) to service_role;

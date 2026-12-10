@@ -9,9 +9,10 @@ from zoneinfo import ZoneInfo
 
 from musytaste import collection, demandes, maitrise, parcours, progression, stickers, vinyles
 from musytaste import pseudo as pseudos
+from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
-from musytaste.depot import BoosterEnCours  # noqa: F401 — levée par le dépôt, attrapée par l'app
+from musytaste.depot import PREFIXE_OFFERT, BoosterEnCours  # noqa: F401 — BoosterEnCours : levée par le dépôt, attrapée par l'app
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
 
 
@@ -139,13 +140,18 @@ def cle_du_jour(maintenant: datetime, reglages: dict) -> str:
 
 
 def choix_du_jour(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> str | None:
-    """Type du booster du jour déjà ouvert aujourd'hui, ou None si le joueur peut encore choisir."""
-    aujourd_hui = jour_de_jeu(maintenant, reglages)
-    for type_booster in (*TYPES_QUOTIDIENS, ANCIEN_QUOTIDIEN):
-        dernier = depot.dernier_booster(joueur_id, type_booster)
-        if dernier is not None and jour_de_jeu(dernier, reglages) >= aujourd_hui:
-            return type_booster
-    return None
+    """Type du booster du jour déjà ouvert aujourd'hui, ou None si le joueur peut encore choisir.
+    Lu par la clé du jour : un booster offert ou un booster de test ne compte pas."""
+    return depot.type_du_booster(joueur_id, cle_du_jour(maintenant, reglages))
+
+
+def offrir_booster_a_tous(depot, joueur_id: str | None, admin_id: str | None, maintenant: datetime) -> int:
+    """L'administrateur offre un booster du jour de plus à chaque joueur inscrit, sans changer leur
+    booster du jour ni son compte à rebours. Rend le nombre de joueurs servis.
+    Lève AccesRefuse pour tout autre joueur (la base vérifie aussi, avec sa table `administrateur`)."""
+    if not est_admin(joueur_id, admin_id):
+        raise AccesRefuse("Seul l'administrateur peut offrir un booster à tous les joueurs.")
+    return depot.offrir_booster_a_tous(joueur_id, maintenant)
 
 
 def booster_quotidien_disponible(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> bool:
@@ -215,6 +221,7 @@ def ouvrir_booster_quotidien(
     ignorer_limite: bool = False,
     entites: list | None = None,
     type_booster: str = CATALOGUE_COMMUN,
+    offert: int | None = None,
 ) -> BoosterOuvert:
     """Tire le booster du jour choisi (`type_booster`), l'enregistre et ajoute ses cartes à la collection.
 
@@ -235,12 +242,17 @@ def ouvrir_booster_quotidien(
     Sans `entites`, les paliers atteints à l'obtention sont donnés par `synchroniser_xp`.
     Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
     `ignorer_limite` sert uniquement aux outils de test de l'aperçu.
+    `offert` : identifiant d'un booster offert par l'administrateur (`depot.boosters_offerts`). Il s'ouvre
+    en plus du booster du jour, sans le consommer ni changer son compte à rebours, et sans l'XP du booster
+    du jour ; ouvert une fois seulement (BoosterDejaOuvert ensuite).
     """
     if type_booster not in TYPES_QUOTIDIENS:
         raise TypeDeBoosterInconnu(f"Booster du jour inconnu : {type_booster!r}.")
     if not catalogue:
         raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
-    if not ignorer_limite and not booster_quotidien_disponible(depot, joueur_id, maintenant, reglages):
+    if offert is not None and offert not in depot.boosters_offerts(joueur_id):
+        raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert.")
+    if offert is None and not ignorer_limite and not booster_quotidien_disponible(depot, joueur_id, maintenant, reglages):
         raise BoosterDejaOuvert("Booster du jour déjà ouvert aujourd'hui.")
     perimetre = None
     if type_booster == MON_CATALOGUE:
@@ -253,7 +265,11 @@ def ouvrir_booster_quotidien(
     pitie = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
     tirees = tirer_booster(type_booster, catalogue, reglages, rng, pitie, perimetre)
     # Clé du booster : la même pour les deux boosters du jour ; chaque booster de test est distinct.
-    cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else cle_du_jour(maintenant, reglages)
+    # Booster offert : sa propre clé (une ouverture par don).
+    if offert is not None:
+        cle = f"{PREFIXE_OFFERT}{offert}"
+    else:
+        cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else cle_du_jour(maintenant, reglages)
     maitrises_a_l_obtention = (
         maitrises_une_fois_obtenues(depot, joueur_id, [c.id for c in tirees], entites, reglages, maintenant)
         if entites is not None else {}
@@ -261,14 +277,15 @@ def ouvrir_booster_quotidien(
     reservees = progression.gains_par_carte(
         [c.id for c in tirees], {c.id: c.rarete for c in tirees}, maitrises_a_l_obtention, reglages
     )
-    gains = [] if ignorer_limite else [progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages)]
+    gains = [] if ignorer_limite or offert is not None else [progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages)]
     ouverture = depot.ouvrir_booster(
         joueur_id, type_booster, cle, [c.id for c in tirees], exemplaires_max(reglages),
         vinyles.valeurs_doublon(tirees, reglages), vinyles.tirer_bonus(type_booster, reglages, rng), maintenant,
         gains, reservees,
     )
     if ouverture is None:
-        raise BoosterDejaOuvert("Booster du jour déjà ouvert aujourd'hui.")
+        raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert." if offert is not None
+                                else "Booster du jour déjà ouvert aujourd'hui.")
     hors = {i for i, c in enumerate(tirees) if perimetre is not None and c.id not in perimetre}
     return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee, type_booster, hors)
 

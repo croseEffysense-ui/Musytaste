@@ -1,5 +1,5 @@
-"""Écran « Réglages du jeu » : l'administrateur modifie en direct les chiffres du jeu, et valide ou
-refuse les demandes de compte (parcours d'arrivée).
+"""Écran « Réglages du jeu » : l'administrateur modifie en direct les chiffres du jeu, valide ou
+refuse les demandes de compte (parcours d'arrivée) et offre un booster à tous les joueurs.
 
 Les formulaires sont générés à partir des réglages (musytaste.admin.champs) : un paramètre ajouté à
 config/reglages.json apparaît ici sans changer ce fichier. Les changements restent dans un brouillon
@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from musytaste import admin, demandes, parcours
+from musytaste import admin, demandes, jeu, parcours
 from musytaste.admin import DEFAUT, AccesRefuse, Champ, ReglagesRefuses
 from musytaste.reglages import appliquer
 
@@ -230,6 +230,42 @@ def demandes_de_compte(depot, joueur_id: str, admin_id: str, fuseau: str) -> Non
                         st.rerun()
 
 
+def boosters_offerts(depot, joueur_id: str, admin_id: str, fuseau: str) -> None:
+    """Offre un booster du jour de plus à chaque joueur inscrit, après confirmation, et montre les derniers dons."""
+    try:
+        offres = depot.offres(HISTORIQUE_AFFICHE)
+    except Exception as erreur:  # noqa: BLE001 — sans la base (ou sans sa migration), rien à offrir
+        st.error(f"Boosters offerts indisponibles : base injoignable ou pas à jour ({type(erreur).__name__}).")
+        return
+    with st.expander("Offrir un booster à tous", key="admin_offrir"):
+        st.caption(
+            "Chaque joueur inscrit reçoit un booster du jour de plus (« Mon catalogue » ou « Catalogue commun », "
+            "à son choix), à ouvrir quand il veut. Son booster du jour et son compte à rebours ne changent pas."
+        )
+        if not st.session_state.get("admin_offrir_confirmer"):
+            if st.button("🎁 Offrir un booster à tous les joueurs", key="admin_offrir_bouton", width="stretch"):
+                st.session_state["admin_offrir_confirmer"] = True
+                st.rerun()
+        else:
+            st.warning("Offrir un booster à tous les joueurs ? Cela ne s'annule pas.")
+            with st.container(horizontal=True):
+                if st.button("Confirmer", key="admin_offrir_confirmer_oui", type="primary"):
+                    st.session_state.pop("admin_offrir_confirmer", None)
+                    try:
+                        nombre = jeu.offrir_booster_a_tous(depot, joueur_id, admin_id, datetime.now(timezone.utc))
+                    except AccesRefuse as refus:
+                        st.error(str(refus))
+                        return
+                    st.session_state["admin_message"] = f"Booster offert à {nombre} joueur{'s' if nombre > 1 else ''}."
+                    st.rerun()
+                if st.button("Annuler", key="admin_offrir_confirmer_non"):
+                    st.session_state.pop("admin_offrir_confirmer", None)
+                    st.rerun()
+        for offre in offres:
+            st.caption(f"{offre.offert_le.astimezone(ZoneInfo(fuseau)):%d/%m %H:%M} · offert à {offre.joueurs} "
+                       f"joueur{'s' if offre.joueurs > 1 else ''} · ouvert par {offre.ouverts}")
+
+
 def afficher(
     depot, joueur_id: str, admin_id: str, defauts: dict, alerte: str | None, apres_enregistrement, memoire: bool = False
 ) -> None:
@@ -245,6 +281,7 @@ def afficher(
     if message := st.session_state.pop("admin_message", None):
         st.success(message)
     demandes_de_compte(depot, joueur_id, admin_id, defauts["temps"]["fuseau_horaire"])
+    boosters_offerts(depot, joueur_id, admin_id, defauts["temps"]["fuseau_horaire"])
     if memoire:
         st.warning("Base non configurée : les réglages modifiés seront perdus au redémarrage de l'app.")
     if alerte:

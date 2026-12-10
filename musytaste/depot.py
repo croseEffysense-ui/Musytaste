@@ -23,13 +23,36 @@ from musytaste.vinyles import MouvementVinyles, Ouverture, SoldeInsuffisant, cle
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
           "jetons_spotify", "gains_xp", "xp_reservee", "mouvements_vinyles", "reglages_modifies",
-          "historique_reglages", "demandes_compte")
+          "historique_reglages", "demandes_compte", "boosters_offerts")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 # Réglage technique, pas une règle de jeu : durée pendant laquelle le catalogue et l'historique d'écoute
 # lus dans Supabase sont gardés en mémoire. Ce que l'app écrit elle-même vide le cache tout de suite ;
 # seules les écritures d'une autre instance de l'app peuvent mettre jusqu'à cette durée à apparaître.
 DUREE_CACHE_S = 60
+
+
+PREFIXE_OFFERT = "offert:"  # clé d'un booster offert par l'administrateur : « offert:<id du don> »
+
+
+@dataclass(frozen=True)
+class Offre:
+    """Un booster offert à tous les joueurs d'un coup, pour l'historique de l'écran d'administration."""
+
+    offert_le: datetime
+    joueurs: int   # joueurs qui l'ont reçu (ceux qui avaient un compte à ce moment)
+    ouverts: int   # combien l'ont déjà ouvert
+
+
+def _offres(lignes: list[dict], ouverts: set[int], limite: int) -> list[Offre]:
+    """Regroupe les dons d'un même clic (même date), du plus récent au plus ancien."""
+    par_date: dict[datetime, list[int]] = {}
+    for ligne in lignes:
+        par_date.setdefault(ligne["offert_le"], []).append(ligne["id"])
+    return [
+        Offre(moment, len(ids), sum(i in ouverts for i in ids))
+        for moment, ids in sorted(par_date.items(), reverse=True)[:limite]
+    ]
 
 
 class BoosterEnCours(Exception):
@@ -90,6 +113,7 @@ class DepotMemoire:
         self.administrateur: str | None = None
         self._etapes: dict[str, str] = {}          # joueur_id -> étape du parcours d'arrivée
         self._demandes: list[dict] = []            # demandes de compte
+        self._offerts: list[dict] = []             # boosters offerts : id, joueur_id, offert_le
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
@@ -175,6 +199,29 @@ class DepotMemoire:
     def dernier_booster(self, joueur_id: str, type_booster: str) -> datetime | None:
         dates = [b["ouvert_le"] for b in self._boosters if b["joueur_id"] == joueur_id and b["type"] == type_booster]
         return max(dates, default=None)
+
+    def type_du_booster(self, joueur_id: str, cle: str) -> str | None:
+        """Type du booster de ce joueur enregistré avec cette clé, ou None s'il n'y en a pas."""
+        return next((b["type"] for b in self._boosters if b["joueur_id"] == joueur_id and b["cle"] == cle), None)
+
+    def offrir_booster_a_tous(self, admin: str, moment: datetime) -> int:
+        """Un booster offert à chaque joueur inscrit. Lève AccesRefuse si `admin` n'est pas l'administrateur.
+        Rend le nombre de joueurs servis."""
+        if self.administrateur is None or admin != self.administrateur:
+            raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
+        for joueur in self._joueurs.values():
+            self._offerts.append({"id": len(self._offerts) + 1, "joueur_id": joueur["id"], "offert_le": moment})
+        return len(self._joueurs)
+
+    def boosters_offerts(self, joueur_id: str) -> list[int]:
+        """Identifiants des boosters offerts à ce joueur et pas encore ouverts, du plus ancien au plus récent."""
+        ouverts = {b["cle"] for b in self._boosters if b["joueur_id"] == joueur_id}
+        return [o["id"] for o in self._offerts if o["joueur_id"] == joueur_id and f"{PREFIXE_OFFERT}{o['id']}" not in ouverts]
+
+    def offres(self, limite: int) -> list[Offre]:
+        ouverts = {int(b["cle"][len(PREFIXE_OFFERT):]) for b in self._boosters
+                   if (b["cle"] or "").startswith(PREFIXE_OFFERT)}
+        return _offres(self._offerts, ouverts, limite)
 
     def enregistrer_booster(
         self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime, cle: str | None = None
@@ -560,6 +607,39 @@ class DepotSupabase:
             .order("ouvert_le", desc=True).limit(1).execute()
         )
         return datetime.fromisoformat(reponse.data[0]["ouvert_le"]) if reponse.data else None
+
+    def type_du_booster(self, joueur_id: str, cle: str) -> str | None:
+        """Type du booster de ce joueur enregistré avec cette clé, ou None s'il n'y en a pas."""
+        reponse = self.db.table("boosters").select("type").eq("joueur_id", joueur_id).eq("cle", cle).limit(1).execute()
+        return reponse.data[0]["type"] if reponse.data else None
+
+    def offrir_booster_a_tous(self, admin: str, moment: datetime) -> int:
+        """Fonction SQL `offrir_booster_a_tous` : refuse tout autre joueur que celui de la table
+        `administrateur` (traduit en AccesRefuse). Rend le nombre de joueurs servis."""
+        try:
+            reponse = self.db.rpc("offrir_booster_a_tous", {"p_admin": admin, "p_moment": moment.isoformat()}).execute()
+        except Exception as erreur:  # noqa: BLE001 — seul le refus de l'administrateur est traduit
+            if "administrateur des réglages" in str(erreur):
+                raise AccesRefuse("Ce joueur n'est pas l'administrateur enregistré dans la base.") from erreur
+            raise
+        return int(reponse.data or 0)
+
+    def _cles_offertes_ouvertes(self, joueur_id: str | None = None) -> set[int]:
+        requete = self.db.table("boosters").select("cle").like("cle", f"{PREFIXE_OFFERT}%")
+        if joueur_id is not None:
+            requete = requete.eq("joueur_id", joueur_id)
+        return {int(ligne["cle"][len(PREFIXE_OFFERT):]) for ligne in requete.execute().data or []}
+
+    def boosters_offerts(self, joueur_id: str) -> list[int]:
+        """Identifiants des boosters offerts à ce joueur et pas encore ouverts, du plus ancien au plus récent."""
+        reponse = self.db.table("boosters_offerts").select("id").eq("joueur_id", joueur_id).order("id").execute()
+        ouverts = self._cles_offertes_ouvertes(joueur_id)
+        return [ligne["id"] for ligne in reponse.data or [] if ligne["id"] not in ouverts]
+
+    def offres(self, limite: int) -> list[Offre]:
+        reponse = self.db.table("boosters_offerts").select("id, offert_le").order("id", desc=True).execute()
+        lignes = [{"id": l["id"], "offert_le": datetime.fromisoformat(l["offert_le"])} for l in reponse.data or []]
+        return _offres(lignes, self._cles_offertes_ouvertes(), limite)
 
     def enregistrer_booster(
         self, joueur_id: str, type_booster: str, carte_ids: list[str], moment: datetime, cle: str | None = None

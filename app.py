@@ -889,7 +889,8 @@ def ecran_admin_du_jeu() -> None:
 
 
 def adresse_de_retour(conf: dict) -> None:
-    if mode_apercu():
+    """Adresse technique de retour Spotify : jamais pour un invité, et seulement pour qui voit les outils de test."""
+    if outils_de_test():
         st.caption("Aperçu : adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
         st.code(conf["redirect_uri"], language=None)
 
@@ -906,7 +907,7 @@ def onglet_spotify() -> None:
     conf = config_spotify()
     if conf is None:
         st.info("La connexion Spotify n'est pas encore disponible : vous pouvez jouer en mode démo.")
-        if mode_apercu():
+        if outils_de_test():
             st.caption("Aperçu : ajoutez client_id et redirect_uri dans les secrets (voir docs/SETUP.md).")
         return
 
@@ -983,8 +984,6 @@ def ecran_visiteur(v: parcours.Visibles) -> None:
     if conf and not (v.demande_en_cours and demande.statut == parcours.VALIDEE):
         st.link_button("Déjà un compte ? Se connecter avec Spotify", lien_spotify(conf), type="tertiary",
                        width="stretch")
-    if conf:
-        adresse_de_retour(conf)
 
 
 def vue_demande() -> None:

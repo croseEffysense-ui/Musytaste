@@ -230,6 +230,24 @@ def test_adresse_de_retour_affichee_sans_espaces():
     assert [c.value for c in app.code] == ["http://127.0.0.1:8501"]
 
 
+def test_adresse_de_retour_cachee_aux_invites_et_aux_joueurs():
+    # Même dans l'aperçu, un invité ne voit pas l'adresse technique de retour Spotify.
+    invite = AppTest.from_file("../app.py")
+    invite.secrets["MODE_APERCU"] = "true"
+    invite.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
+    invite.run()
+    assert not invite.code
+    assert not any("Redirect URIs" in c.value for c in invite.caption)
+    # Avec un administrateur désigné, un autre joueur ne la voit pas non plus.
+    joueur = AppTest.from_file("../app.py")
+    joueur.secrets["MODE_APERCU"] = "true"
+    joueur.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    joueur.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
+    joueur.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    aller(joueur.run(), "compte")
+    assert not joueur.code
+
+
 def test_retour_spotify_avec_demande_inconnue():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}

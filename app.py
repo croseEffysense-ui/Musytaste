@@ -73,6 +73,7 @@ MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écou
 ONGLETS = {
     "collection": ":material/collections_bookmark: Collection",
 }
+URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/profile/"  # page officielle où se lit l'e-mail du compte
 URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
 SOURCES_XP = {
     "booster_quotidien": "booster du jour",
@@ -986,8 +987,9 @@ def ecran_visiteur(v: parcours.Visibles) -> None:
 
 
 def vue_demande() -> None:
-    """Demande de compte : explication seule. L'envoi d'une demande (champ e-mail et bouton) a été retiré :
-    plus aucun visiteur ne peut s'inscrire ; les demandes déjà envoyées restent traitées par l'administrateur."""
+    """Demande de compte : explication et lien vers la page Spotify où se lit l'e-mail. L'envoi d'une demande
+    (champ e-mail et bouton) a été retiré : plus aucun visiteur ne peut s'inscrire ; les demandes déjà
+    envoyées restent traitées par l'administrateur."""
     if st.button("← Retour", key="demande_retour", type="tertiary"):
         st.session_state["ecran"] = "visiteur"
         st.rerun()
@@ -998,6 +1000,7 @@ def vue_demande() -> None:
         "Spotify**. Laissez-la ici : dès que l'administrateur l'aura validée, vous pourrez relier votre "
         "compte et jouer."
     )
+    st.link_button("Retrouver mon e-mail Spotify", URL_COMPTE_SPOTIFY, icon=":material/open_in_new:")
     st.link_button("Pas encore de compte Spotify ? En créer un", URL_INSCRIPTION_SPOTIFY, type="tertiary",
                    icon=":material/open_in_new:")
 

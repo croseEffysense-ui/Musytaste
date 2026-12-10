@@ -217,7 +217,7 @@ def test_onglet_spotify_configure_propose_la_connexion():
     assert liens(app)["Déjà un compte ? Se connecter avec Spotify"].startswith("https://accounts.spotify.com/")
     assert not app.code  # l'adresse de retour technique est réservée à l'aperçu
     next(b for b in app.button if b.label == "Créer un compte").click().run()
-    assert "Retrouver mon e-mail Spotify" not in liens(app)
+    assert liens(app)["Retrouver mon e-mail Spotify"] == "https://www.spotify.com/account/profile/"
     assert liens(app)["Pas encore de compte Spotify ? En créer un"] == "https://www.spotify.com/signup"
 
 

@@ -473,7 +473,7 @@ def test_plus_de_formulaire_de_demande(base):
     assert not app.exception
     assert not app.text_input  # plus de champ e-mail
     assert not any(b.label == "Envoyer la demande" for b in app.button)
-    assert "Retrouver mon e-mail Spotify" not in [b.proto.label for b in app.get("link_button")]
+    assert "Retrouver mon e-mail Spotify" in [b.proto.label for b in app.get("link_button")]  # le lien reste
     assert not any("Elle ne sert qu'à valider" in c.value for c in app.caption)
     assert not base[0].demandes_en_attente()
 

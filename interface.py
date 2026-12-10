@@ -5,13 +5,22 @@ Sans dépendance à Streamlit : `app.py` injecte STYLE une fois, puis affiche le
 """
 
 import html
+import math
 import uuid
 from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, Entite
-from musytaste.collection import MASQUE, CarteInconnue, progression_maitrise
+from musytaste.collection import (
+    MASQUE,
+    CarteInconnue,
+    Phares,
+    palier_des_points,
+    palier_du_nom,
+    pourcentage,
+    progression_maitrise,
+)
 from musytaste.maitrise import Maitrise, seuils
 from musytaste.progression import etat_niveau, seuils_des_niveaux
 from musytaste.vinyles import MouvementVinyles
@@ -40,6 +49,30 @@ PALIERS = {
     "platine": "💠 Platine",
     "holo": "🌈 Holo",
 }
+
+# Palette des paliers de maîtrise : couleur du nom de la carte et de sa jauge. Elle ne sert qu'à la
+# maîtrise ; la rareté garde ses couleurs (COULEURS : contour et icône).
+# Chaque palier a une saturation (chroma) et une teinte fixes, en OKLCH ; sa luminosité suit le thème :
+# sombre sur fond clair, claire sur fond sombre. Elle s'écarte aussi de celle des raretés (≈ 0,6), ce qui
+# évite qu'Argent se confonde avec Commune, ou Or avec Légendaire.
+SANS_PALIER = "sans"  # carte pas encore obtenue : nom blanc-gris (gris en thème clair)
+PALETTE_PALIERS = {
+    SANS_PALIER: (0.0, 0),
+    "bronze": (0.15, 40),    # cuivré, plus rouge que l'or
+    "argent": (0.06, 270),   # gris bleuté
+    "or": (0.16, 102),       # jaune, plus clair que l'ambre de Légendaire
+    "platine": (0.11, 180),  # bleu-vert pâle
+}
+# Holo : dégradé irisé rose, or, cyan, violet, aux mêmes luminosités que les autres paliers.
+DEGRADE_HOLO = [(0.14, 350), (0.14, 95), (0.12, 200), (0.14, 295)]
+# Luminosité OKLCH voulue selon le thème (contraste d'au moins 4,5:1 sur la carte et dans la jauge),
+# couleur du texte de Streamlit dans chaque thème, dont le CSS déduit le thème, et couleur du fond. « Sans palier » est un peu estompé, pour se distinguer d'Argent.
+LUMINOSITE_PALIERS = {"clair": 0.42, "sombre": 0.86}
+LUMINOSITE_SANS_PALIER = {"clair": 0.50, "sombre": 0.80}
+TEXTE_DU_THEME = {"clair": "#31333f", "sombre": "#fafafa"}
+FOND_DU_THEME = {"clair": "#ffffff", "sombre": "#0e1117"}
+OPACITE_JAUGE = 0.15  # partie remplie de la jauge : la couleur du palier visé, estompée sous le texte
+PISTE_JAUGE = "#8888881f"  # partie vide de la jauge : gris à 12 %, neutre dans les deux thèmes
 
 # Icônes dessinées à la main (viewBox 24×24), en attendant les illustrations des cartes.
 # `currentColor` : l'icône prend la couleur du texte qui l'entoure (la rareté, sur la carte).
@@ -73,6 +106,103 @@ COULEUR_VINYLES = "#d4a017"
 # Catégories pas encore dans le catalogue dynamique (genre, label…) : une carte vierge.
 FORME_PAR_DEFAUT = '<rect x="5" y="2.5" width="14" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/>'
 
+def _vers_lineaire(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def oklab(hexa: str) -> tuple[float, float, float]:
+    """Couleur « #rrggbb » dans l'espace OKLab : (luminosité de 0 à 1, axe vert-rouge, axe bleu-jaune)."""
+    r, g, b = (_vers_lineaire(int(hexa[i:i + 2], 16) / 255) for i in (1, 3, 5))
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
+    )
+
+
+def luminosite_oklch(hexa: str) -> float:
+    return oklab(hexa)[0]
+
+
+def ecart_oklab(couleur1: str, couleur2: str) -> float:
+    """Écart perçu entre deux couleurs : 0,02 se voit à peine, 0,1 se distingue nettement."""
+    return math.dist(oklab(couleur1), oklab(couleur2))
+
+
+def oklch_vers_hex(luminosite: float, chroma: float, teinte: float) -> str:
+    """Couleur OKLCH → « #rrggbb » (bornée à l'écran sRGB)."""
+    a, b = chroma * math.cos(math.radians(teinte)), chroma * math.sin(math.radians(teinte))
+    l_ = (luminosite + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m_ = (luminosite - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s_ = (luminosite - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    lineaires = (
+        4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+    )
+
+    def canal(v: float) -> int:
+        v = min(1.0, max(0.0, v))
+        return round(255 * (1.055 * v ** (1 / 2.4) - 0.055 if v > 0.0031308 else 12.92 * v))
+
+    return "#" + "".join(f"{canal(v):02x}" for v in lineaires)
+
+
+def _luminosites(palier: str) -> dict[str, float]:
+    return LUMINOSITE_SANS_PALIER if palier == SANS_PALIER else LUMINOSITE_PALIERS
+
+
+def _droite_de_luminosite(palier: str) -> tuple[float, float]:
+    """(a, b) tels que luminosité du palier = a + b × luminosité du texte du thème."""
+    voulue = _luminosites(palier)
+    texte = {theme: luminosite_oklch(c) for theme, c in TEXTE_DU_THEME.items()}
+    b = (voulue["sombre"] - voulue["clair"]) / (texte["sombre"] - texte["clair"])
+    return voulue["clair"] - b * texte["clair"], b
+
+
+def couleur_palier(palier: str, theme: str) -> str:
+    """Couleur « #rrggbb » du nom d'une carte de ce palier (SANS_PALIER compris), dans ce thème.
+    Holo : la première couleur de son dégradé (voir `couleurs_holo`)."""
+    chroma, teinte = PALETTE_PALIERS[palier] if palier in PALETTE_PALIERS else DEGRADE_HOLO[0]
+    return oklch_vers_hex(_luminosites(palier)[theme], chroma, teinte)
+
+
+def couleurs_holo(theme: str) -> list[str]:
+    return [oklch_vers_hex(LUMINOSITE_PALIERS[theme], c, t) for c, t in DEGRADE_HOLO]
+
+
+def _css_couleur(palier: str, chroma: float, teinte: float) -> str:
+    """Couleur CSS d'un palier, adaptée au thème : la luminosité se déduit de `currentColor`, la couleur
+    du texte de Streamlit (foncée en thème clair, claire en thème sombre), par la syntaxe de couleur
+    relative `oklch(from …)`."""
+    a, b = _droite_de_luminosite(palier)
+    return f"oklch(from currentColor calc({a:.4f} + l * {b:.4f}) {chroma} {teinte})"
+
+
+def _css_paliers() -> str:
+    regles = []
+    for palier, (chroma, teinte) in PALETTE_PALIERS.items():
+        # Première déclaration : couleur moyenne, lisible dans les deux thèmes, pour un navigateur qui
+        # ne connaît pas `oklch(from …)` ; il ignore alors la seconde.
+        secours = oklch_vers_hex(0.62, chroma, teinte)
+        regles.append(f".mt-p-{palier} {{ color: {secours}; color: {_css_couleur(palier, chroma, teinte)}; }}")
+    arrets = ", ".join(_css_couleur("holo", c, t) for c, t in DEGRADE_HOLO + DEGRADE_HOLO[:1])
+    secours = ", ".join(oklch_vers_hex(0.62, c, t) for c, t in DEGRADE_HOLO + DEGRADE_HOLO[:1])
+    return "\n".join(regles) + f"""
+/* Holo : le dégradé irisé remplit le texte. -webkit-text-fill-color (et pas color) rend le texte
+   transparent : currentColor garde la couleur du thème, dont le dégradé tire sa luminosité.
+   Le dégradé glisse lentement, sauf si le téléphone demande moins d'animations. */
+.mt-p-holo {{ background: linear-gradient(90deg, {secours}) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, {arrets}) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: mt-holo 8s linear infinite; }}
+@keyframes mt-holo {{ to {{ background-position: 200% 0; }} }}
+@media (prefers-reduced-motion: reduce) {{ .mt-p-holo {{ animation: none; }} }}"""
+
+
 STYLE = """<style>
 /* 3 colonnes à toutes les largeurs : minmax(0, 1fr) empêche un nom long d'élargir sa colonne. */
 .mt-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 1rem; }
@@ -89,18 +219,27 @@ STYLE = """<style>
 /* Carte inconnue : noms en « ??? » estompés ; la rareté garde sa couleur (contour, icône, jauge). */
 .mt-inconnue .mt-nom, .mt-inconnue .mt-lien { opacity: 0.55; letter-spacing: 0.1em; }
 .mt-inconnue .mt-icone { opacity: 0.8; }
-.mt-jauge { width: 80%; height: 4px; margin-top: 4px; border-radius: 2px; background: #8884; overflow: hidden; }
-.mt-jauge i { display: block; height: 100%; }
+/* Jauge de maîtrise : la partie remplie et le texte prennent la couleur du palier visé (.mt-p-*).
+   La partie remplie est estompée : le texte, posé par-dessus au centre, reste lisible quelle que soit
+   la largeur remplie. */
+.mt-jauge { position: relative; width: 100%; height: 13px; margin-top: 4px; border-radius: 7px;
+  background: __PISTE__; overflow: hidden; }
+.mt-jauge i { position: absolute; inset: 0 auto 0 0; opacity: __OPACITE__; }
+.mt-jauge i:not(.mt-p-holo) { background: currentColor; }
+/* Holo : le dégradé remplit la barre entière, pas seulement le texte. */
+.mt-jauge i.mt-p-holo { -webkit-background-clip: border-box; background-clip: border-box; }
+.mt-jauge b { position: relative; display: block; font-size: 0.6rem; line-height: 13px; font-weight: 800;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mt-icone { width: 30px; height: 30px; fill: currentColor; flex-shrink: 0; }
 /* Nom : 2 lignes au plus, puis « … » ; un mot sans espace est coupé plutôt que de déborder. */
 .mt-nom { font-weight: 600; font-size: 0.8rem; margin-top: 4px; max-width: 100%; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* Album et artiste liés : 1 ligne, puis « … ». */
+/* Album et artiste liés, album et morceau phares d'un artiste : 1 ligne, puis « … ». */
 .mt-lien { font-size: 0.68rem; opacity: 0.8; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-lien svg { width: 0.95em; height: 0.95em; fill: currentColor; vertical-align: -0.12em; margin-right: 2px; }
 .mt-rarete { margin-top: auto; padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .mt-badge { font-size: 0.65rem; font-weight: 600; }
-/* Légende des raretés (écran collection). */
+/* Légendes des raretés et des paliers (écran collection). */
 .mt-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; margin-bottom: 0.5rem; }
 .mt-legende span { white-space: nowrap; }
 .mt-legende b { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 4px; }
@@ -109,17 +248,16 @@ STYLE = """<style>
 .mt-zone { container-type: inline-size; }
 .mt-grille.mt-collection { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .mt-collection .mt-carte { position: relative; padding: 18px 4px 6px; border-width: 2px; }
-/* Pastilles dans les coins : palier de maîtrise à gauche, exemplaires à droite. */
-.mt-collection .mt-maitrise { position: absolute; top: 2px; left: 4px; }
+/* Pastilles dans les coins : exemplaires (ou cadenas) à droite. */
 .mt-collection .mt-exemplaires { position: absolute; top: 2px; right: 4px; }
 .mt-collection .mt-cadenas { position: absolute; top: 2px; right: 4px; }
-/* Carte étroite : on garde icône, nom et artiste ; album, rareté écrite et nom du palier passent
-   dans la fiche au toucher. */
+/* Carte étroite : on garde icône, nom, artiste et phares ; l'album d'un morceau et la rareté écrite
+   passent dans la fiche au toucher. */
 @container (max-width: 719px) {
   .mt-collection .mt-icone { width: 26px; height: 26px; }
   .mt-collection .mt-nom { font-size: 0.68rem; }
   .mt-collection .mt-lien { font-size: 0.6rem; }
-  .mt-collection .mt-lien-album, .mt-collection .mt-rarete, .mt-collection .mt-palier-nom { display: none; }
+  .mt-collection .mt-lien-album, .mt-collection .mt-rarete { display: none; }
   .mt-collection .mt-badge { font-size: 0.6rem; }
   .mt-collection .mt-jauge { margin-top: auto; }  /* rareté écrite masquée : la jauge reste en bas */
 }
@@ -139,11 +277,11 @@ STYLE = """<style>
 [class*="st-key-cookie_lecture"], [class*="st-key-cookie_ecriture"] { display: none; }
 /* Carte annotée de la fenêtre explicative : numéros posés sur chaque élément, légende en dessous. */
 .mt-annotee .mt-carte { position: relative; padding-top: 22px; }
-.mt-num { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em;
+/* -webkit-text-fill-color : le numéro reste lisible dans un nom Holo, dont le texte est transparent. */
+.mt-num { -webkit-text-fill-color: #1d1d1f; display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em;
   border-radius: 50%; background: #d4a017; color: #1d1d1f; font-size: 0.65rem; font-weight: 800;
   line-height: 1; margin: 0 3px; vertical-align: middle; flex-shrink: 0; }
 .mt-annotee .mt-num-coin { position: absolute; top: 3px; left: 3px; margin: 0; }
-.mt-annotee .mt-badge-palier { position: absolute; top: 3px; right: 4px; font-size: 0.7rem; font-weight: 600; }
 .mt-legende-annotee { list-style: none; padding: 0; margin: 0.5rem 0 0; font-size: 0.85rem; }
 .mt-legende-annotee li { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
 /* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
@@ -160,7 +298,9 @@ STYLE = """<style>
   .mt-lien { font-size: 0.8rem; }
   .mt-rarete { font-size: 0.7rem; }
 }
+__PALIERS__
 </style>"""
+STYLE = STYLE.replace("__OPACITE__", str(OPACITE_JAUGE)).replace("__PISTE__", PISTE_JAUGE).replace("__PALIERS__", _css_paliers())
 
 
 def icone_svg(categorie: str, classe: str = "mt-icone") -> str:
@@ -210,7 +350,8 @@ def aide_paliers(reglages: dict) -> str:
     paliers = " → ".join(PALIERS[p] for p in conf["paliers"])
     lignes = [
         "Chaque carte gagne des **points de maîtrise** quand vous écoutez sa musique, "
-        f"et monte de palier : {paliers}. La jauge sous la carte montre la progression vers le palier suivant.",
+        f"et monte de palier : {paliers}. Le nom de la carte prend la couleur de son palier ; la jauge sous la "
+        "carte montre les points gagnés, dans la couleur du palier suivant.",
         "",
         "| Points | " + " | ".join(PLURIELS[c] for c in CATEGORIES_DYNAMIQUES) + " |",
         "| --- |" + " --- |" * len(CATEGORIES_DYNAMIQUES),
@@ -242,26 +383,9 @@ def aide_paliers(reglages: dict) -> str:
     return "\n".join(lignes)
 
 
-def badge_maitrise(maitrise: Maitrise | None) -> str:
-    """Palier d'une carte obtenue, ou points de pré-maîtrise gardés pour une carte pas encore obtenue.
-
-    L'emoji et le nom du palier sont séparés : la collection sur téléphone n'affiche que l'emoji.
-    """
-    if maitrise is None:
-        return ""
-    if maitrise.obtenue:
-        emoji, nom = PALIERS[maitrise.palier].split(" ", 1)
-        return (
-            f'<div class="mt-badge mt-maitrise" title="{nom}">{emoji}'
-            f'<span class="mt-palier-nom"> {nom}</span></div>'
-        )
-    if maitrise.en_attente:
-        return f'<div class="mt-badge mt-maitrise">⏳ {maitrise.en_attente} pts</div>'
-    return ""
-
-
-def jauge_html(progression: float, couleur: str) -> str:
-    """Barre de progression d'une carte, sans chiffre : le joueur voit qu'il avance, pas ses points.
+def jauge_html(progression: float, texte: str, palier: str) -> str:
+    """Barre de progression d'une carte, avec `texte` au centre (« 15 pts », « 45 % »), le tout dans la
+    couleur du palier visé (`palier`).
 
     Par dixièmes, et jamais vide dès qu'il y a un point. Même rendu pour la maîtrise d'une carte
     possédée (vers le palier suivant) et pour la pré-maîtrise d'une carte inconnue (vers le plafond).
@@ -269,23 +393,60 @@ def jauge_html(progression: float, couleur: str) -> str:
     if progression <= 0:
         return ""
     dixiemes = max(1, round(progression * 10))
-    return f'<div class="mt-jauge"><i style="width:{dixiemes * 10}%;background:{couleur}"></i></div>'
+    return (
+        f'<div class="mt-jauge"><i class="mt-p-{palier}" style="width:{dixiemes * 10}%"></i>'
+        f'<b class="mt-p-{palier}">{html.escape(texte)}</b></div>'
+    )
+
+
+def texte_points(points: int) -> str:
+    """« 15 pts » ; abrégé au-delà de 9 999 (« 12,3 k pts ») pour tenir sur une carte étroite."""
+    return f"{nombre_court(points)} pts"
+
+
+def texte_pourcentage(progression: float) -> str:
+    return f"{pourcentage(progression)}\u202f%"
+
+
+def jauge_maitrise(maitrise: Maitrise | None, progression: float, reglages: dict) -> str:
+    """Jauge d'une carte obtenue : points accumulés, dans la couleur du palier suivant (Holo au maximum)."""
+    if maitrise is None or not maitrise.obtenue:
+        return ""
+    return jauge_html(progression, texte_points(maitrise.points), palier_des_points(maitrise, reglages))
+
+
+def classe_nom(maitrise: Maitrise | None) -> str:
+    """Classe CSS de la couleur du nom : celle du palier atteint, ou « sans palier »."""
+    return f"mt-p-{palier_du_nom(maitrise) or SANS_PALIER}"
+
+
+def lignes_phares(phares: Phares | None) -> str:
+    """Album et morceau phares sous le nom d'un artiste ; une ligne absente n'est pas affichée."""
+    if phares is None:
+        return ""
+    return "".join(
+        f'<div class="mt-lien mt-phare mt-phare-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>'
+        for cat, nom in (("album", phares.album), ("morceau", phares.morceau)) if nom
+    )
 
 
 def carte_html(
     carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1,
-    maitrise: Maitrise | None = None, progression: float = 0.0,
+    maitrise: Maitrise | None = None, progression: float = 0.0, phares: Phares | None = None,
+    reglages: dict | None = None,
 ) -> str:
-    """Une carte ; grisée si le joueur ne la possède pas encore. `progression` ajoute la jauge de
-    maîtrise sous la rareté, lue comme celle des cartes inconnues."""
+    """Une carte ; grisée si le joueur ne la possède pas encore. Le nom prend la couleur du palier de
+    maîtrise ; `progression` ajoute la jauge de maîtrise sous la rareté, avec les points accumulés.
+    `phares` : album et morceau phares, sous le nom d'une carte artiste."""
     couleur = COULEURS[carte.rarete]
     lies = liens(carte)
+    noms_phares = [nom for nom in (phares.album, phares.morceau) if nom] if phares else []
     # Nom complet visible au survol (ordinateur) quand il est tronqué.
-    complet = " · ".join([carte.nom, *(nom for _, nom in lies)])
+    complet = " · ".join([carte.nom, *(nom for _, nom in lies), *noms_phares])
     lignes = "".join(
         f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
-    )
-    badges = badge_maitrise(maitrise)
+    ) + lignes_phares(phares)
+    badges = ""
     if premier:
         badges += '<div class="mt-badge">🆕 1er tirage du jeu</div>'
     if exemplaires > 1:
@@ -295,26 +456,27 @@ def carte_html(
         f'<div class="mt-carte{"" if possedee else " mt-absente"}" title="{html.escape(complet)}" '
         f'style="border-color:{couleur};background:{couleur}1a">'
         f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
-        f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
+        f'<div class="mt-nom {classe_nom(maitrise)}">{html.escape(carte.nom)}</div>{lignes}'
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>'
-        f'{jauge_html(progression, couleur)}{badges}</div>'
+        f'{jauge_maitrise(maitrise, progression, reglages)}{badges}</div>'
     )
 
 
-def carte_inconnue_html(inconnue: CarteInconnue) -> str:
+def carte_inconnue_html(inconnue: CarteInconnue, reglages: dict) -> str:
     """Carte inconnue, déjà masquée par `musytaste.collection` : contour et icône à la couleur de sa
-    rareté, fond rayé, cadenas, et jauge de pré-maîtrise sans chiffre. Pas d'info-bulle."""
+    rareté, fond rayé, cadenas, nom « sans palier » et jauge de pré-maîtrise en pourcentage du plafond,
+    dans la couleur du premier palier. Ni phares, ni nombre de points, ni info-bulle."""
     carte = inconnue.carte
     couleur = COULEURS[carte.rarete]
     lignes = "".join(
         f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in liens(carte)
     )
-    jauge = jauge_html(inconnue.progression, couleur)
+    jauge = jauge_html(inconnue.progression, texte_pourcentage(inconnue.progression), palier_des_points(None, reglages))
     rayures = f"repeating-linear-gradient(135deg,{couleur}2e 0 6px,{couleur}0d 6px 12px)"
     return (
         f'<div class="mt-carte mt-inconnue" style="border-color:{couleur};background:{rayures}">'
         f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
-        f'<div class="mt-nom">{html.escape(carte.nom)}</div>{lignes}'
+        f'<div class="mt-nom {classe_nom(None)}">{html.escape(carte.nom)}</div>{lignes}'
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{jauge}'
         '<div class="mt-badge mt-cadenas">🔒</div></div>'
     )
@@ -328,18 +490,16 @@ def carte_annotee_html(carte: Carte, maitrise: Maitrise, progression: float, reg
     """Fenêtre explicative du parcours d'arrivée : une carte fictive entièrement remplie, chaque élément
     marqué d'un numéro, et la légende de chaque numéro. Les chiffres (paliers, plafond) viennent des réglages."""
     couleur = COULEURS[carte.rarete]
-    emoji, nom_palier = PALIERS[maitrise.palier].split(" ", 1)
     liens_cartes = dict(liens(carte))
     carte_html_annotee = (
         f'<div class="mt-grille mt-seule mt-annotee"><div class="mt-carte" '
         f'style="border-color:{couleur};background:{couleur}1a">{_num(2, "mt-num-coin")}'
-        f'<div class="mt-badge-palier">{emoji} {nom_palier}{_num(7)}</div>'
         f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>{_num(1)}'
-        f'<div class="mt-nom">{html.escape(carte.nom)}{_num(4)}</div>'
+        f'<div class="mt-nom {classe_nom(maitrise)}">{html.escape(carte.nom)}{_num(4)}{_num(7)}</div>'
         f'<div class="mt-lien">{icone_svg("album", "")}{html.escape(liens_cartes.get("album", ""))}{_num(5)}</div>'
         f'<div class="mt-lien">{icone_svg("artiste", "")}{html.escape(liens_cartes.get("artiste", ""))}{_num(6)}</div>'
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}{_num(3)}</div>'
-        f'{jauge_html(progression, couleur)}<div style="margin-top:2px">{_num(8)}</div></div></div>'
+        f'{jauge_maitrise(maitrise, progression, reglages)}<div style="margin-top:2px">{_num(8)}</div></div></div>'
     )
     conf = reglages["maitrise"]
     paliers = " → ".join(PALIERS[p] for p in conf["paliers"])
@@ -351,8 +511,9 @@ def carte_annotee_html(carte: Carte, maitrise: Maitrise, progression: float, reg
         "**Nom** de la carte.",
         "**Album lié** (pour un morceau).",
         "**Artiste lié**, l'artiste principal.",
-        f"**Palier de maîtrise** : il monte quand vous écoutez sa musique, {paliers}.",
-        "**Jauge de maîtrise** : le chemin parcouru vers le palier suivant, sans chiffre.",
+        f"**Couleur du nom** : le palier de maîtrise, qui monte quand vous écoutez sa musique, {paliers}.",
+        "**Jauge de maîtrise** : les points gagnés, écrits dans la couleur du palier suivant ; "
+        "elle se remplit jusqu'à lui.",
     ]
     lignes = "".join(f"<li>{_num(i)}<span>{_gras(t)}</span></li>" for i, t in enumerate(legendes, start=1))
     plafond = PALIERS[conf["pre_maitrise_plafond"]]
@@ -377,14 +538,26 @@ def legende_raretes(ordre: list[str]) -> str:
     ) + "</div>"
 
 
+def legende_paliers(paliers: list[str]) -> str:
+    """Légende de l'écran collection : le nom de chaque palier écrit dans sa couleur, comme le nom d'une carte."""
+    noms = [(SANS_PALIER, "Sans palier"), *((p, PALIERS[p].split(" ", 1)[1]) for p in paliers)]
+    return '<div class="mt-legende mt-legende-paliers">' + "".join(
+        f'<span class="mt-p-{p}"><strong>{nom}</strong></span>' for p, nom in noms
+    ) + "</div>"
+
+
 def grille_html(
     cartes: list[Carte],
     exemplaires: dict | None = None,
     griser_absentes: bool = False,
     premiers: set | None = None,
     maitrises: dict | None = None,
+    phares: dict | None = None,
+    reglages: dict | None = None,
 ) -> str:
-    exemplaires, premiers, maitrises = exemplaires or {}, premiers or set(), maitrises or {}
+    """`phares` : album et morceau phares des cartes artistes (`collection.phares_des_artistes`), montrés
+    seulement sur les cartes du joueur."""
+    exemplaires, premiers, maitrises, phares = exemplaires or {}, premiers or set(), maitrises or {}, phares or {}
     return '<div class="mt-grille">' + "".join(
         carte_html(
             carte,
@@ -393,6 +566,8 @@ def grille_html(
             exemplaires=exemplaires.get(carte.id, 1),
             maitrise=maitrises.get(carte.id),
             progression=progression_maitrise(maitrises.get(carte.id)),
+            phares=phares.get(carte.id) if carte.id in exemplaires else None,
+            reglages=reglages,
         )
         for carte in cartes
     ) + "</div>"

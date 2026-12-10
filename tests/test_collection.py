@@ -7,12 +7,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from interface import carte_inconnue_html
-from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
+from musytaste.catalogue import Carte, Entite, cartes, lot_depuis_ecoutes
 from musytaste.collection import (
     MASQUE,
     TOUS,
     TOUTES,
     Compteurs,
+    Phares,
     compter,
     filtrer,
     inconnues,
@@ -20,7 +21,11 @@ from musytaste.collection import (
     masquer,
     options_rarete,
     options_type,
+    palier_des_points,
+    palier_du_nom,
+    phares_des_artistes,
     possedees,
+    pourcentage,
 )
 from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, EcouteHistorique, MorceauSource
 from musytaste.maitrise import Maitrise, calculer, plafond_pre_maitrise
@@ -73,11 +78,11 @@ def test_aucun_vrai_nom_dans_une_carte_masquee():
     assert {i.carte.categorie for i in choisies} == {"artiste", "album", "morceau"}
     for inconnue in choisies:
         masquee = inconnue.carte
-        textes = [str(getattr(masquee, f.name)) for f in fields(masquee)] + [carte_inconnue_html(inconnue)]
+        textes = [str(getattr(masquee, f.name)) for f in fields(masquee)] + [carte_inconnue_html(inconnue, REGLAGES)]
         for texte in textes:
             assert not any(secret in texte for secret in NOMS_SECRETS), texte
         assert masquee.nom == MASQUE
-        assert "title=" not in carte_inconnue_html(inconnue)  # pas d'info-bulle
+        assert "title=" not in carte_inconnue_html(inconnue, REGLAGES)  # pas d'info-bulle
 
 
 def test_album_et_artiste_masques_seulement_s_ils_existent():
@@ -131,13 +136,63 @@ def test_jauge_bornee_et_pleine_au_plafond():
     assert inconnues([c], {}, {c.id: au_dela}, REGLAGES, "x-")[0].progression == 1.0
 
 
-def test_jauge_sans_chiffre_de_points():
+def test_jauge_d_une_carte_inconnue_en_pourcentage_sans_nombre_de_points():
     c = carte("morceau:a")
     inconnue = inconnues([c], {}, {c.id: pre(1)}, REGLAGES, "x-")[0]  # 1 pt sur 20 : jauge au minimum
-    code = carte_inconnue_html(inconnue)
-    # Largeur par dixièmes, et aucun texte de points (« 3 pts », « ⏳ ») sur la carte.
+    code = carte_inconnue_html(inconnue, REGLAGES)
+    # Largeur par dixièmes ; le texte est la part du plafond déjà atteinte, jamais un nombre de points.
     assert 'class="mt-jauge"' in code and "pts" not in code and "⏳" not in code
-    assert "width:10%" in code
+    assert "width:10%" in code and "5\u202f%" in code
+
+
+def test_pourcentage_de_la_jauge():
+    assert pourcentage(0) == 0
+    assert pourcentage(0.001) == 1    # jamais 0 % dès le premier point
+    assert pourcentage(0.456) == 46
+    assert pourcentage(0.999) == 99   # 100 % seulement au plafond
+    assert pourcentage(1.0) == 100
+
+
+# --- Palier : couleur du nom et des points ---
+
+
+def obtenue(palier: str, points: int = 0) -> Maitrise:
+    paliers = REGLAGES["maitrise"]["paliers"]
+    rang = paliers.index(palier)
+    suivant = paliers[rang + 1] if rang + 1 < len(paliers) else None
+    return Maitrise(points, palier, 999 if suivant else None, suivant)
+
+
+def test_couleur_du_nom_selon_le_palier():
+    assert palier_du_nom(None) is None                # sans palier
+    assert palier_du_nom(pre(12)) is None             # pas encore obtenue, même avec des points
+    for palier in REGLAGES["maitrise"]["paliers"]:
+        assert palier_du_nom(obtenue(palier)) == palier
+
+
+def test_couleur_des_points_celle_du_palier_suivant():
+    paliers = REGLAGES["maitrise"]["paliers"]
+    assert palier_des_points(None, REGLAGES) == paliers[0]       # sans palier : vers le premier (Bronze)
+    assert palier_des_points(pre(12), REGLAGES) == paliers[0]
+    for rang, palier in enumerate(paliers[:-1]):
+        assert palier_des_points(obtenue(palier), REGLAGES) == paliers[rang + 1]
+    assert palier_des_points(obtenue(paliers[-1]), REGLAGES) == paliers[-1]  # maximum : Holo
+
+
+def test_couleur_du_nom_et_des_points_sur_la_carte():
+    from interface import SANS_PALIER, carte_html
+
+    paliers = REGLAGES["maitrise"]["paliers"]
+    c = carte("morceau:a")
+    sans = carte_html(c, possedee=False)
+    assert f'class="mt-nom mt-p-{SANS_PALIER}"' in sans and "mt-jauge" not in sans
+    for rang, palier in enumerate(paliers):
+        code = carte_html(c, maitrise=obtenue(palier, 15), progression=0.5, reglages=REGLAGES)
+        vise = paliers[min(rang + 1, len(paliers) - 1)]
+        assert f'class="mt-nom mt-p-{palier}"' in code
+        assert f'<b class="mt-p-{vise}">15 pts</b>' in code
+    # Au-delà de 9 999 points, le nombre est abrégé pour tenir sur une carte étroite.
+    assert ">12,3 k pts<" in carte_html(c, maitrise=obtenue(paliers[-1], 12_345), progression=1, reglages=REGLAGES)
 
 
 def test_cles_opaques_uniques():
@@ -180,12 +235,10 @@ def test_meme_jauge_pour_une_carte_possedee_et_une_carte_a_obtenir():
     from interface import carte_html, jauge_html
 
     c = carte("morceau:a")
-    possedee = carte_html(c, progression=0.5)
-    a_obtenir = carte_inconnue_html(inconnues([c], {}, {c.id: pre(10)}, REGLAGES, "x-")[0])
-    jauge = jauge_html(0.5, "#7d8590")
-    assert jauge and jauge in possedee
-    assert 'class="mt-jauge"' in a_obtenir
-    assert "pts" not in possedee  # une progression, jamais un nombre de points
+    possedee = carte_html(c, maitrise=Maitrise(10, "argent", 20, "or"), progression=0.5, reglages=REGLAGES)
+    a_obtenir = carte_inconnue_html(inconnues([c], {}, {c.id: pre(10)}, REGLAGES, "x-")[0], REGLAGES)
+    assert jauge_html(0.5, "10 pts", "or") in possedee  # points accumulés, couleur du palier suivant
+    assert jauge_html(0.5, "50\u202f%", "bronze") in a_obtenir  # part du plafond (10 pts sur 20)
 
 
 # --- Filtres Type et Rareté (écran Collection) ---
@@ -260,3 +313,95 @@ def test_compteurs_par_type_et_par_rarete_font_le_total():
         assert sum(p.possedees for p in parts) == tout.possedees
         assert sum(p.total for p in parts) == tout.total
         assert all(p.possedees <= p.total for p in parts)
+
+
+# --- Album et morceau phares d'un artiste ---
+
+
+def entite(categorie: str, id_: str, nom: str, rarete: str = "commune", artistes=("a1",), album_id=None) -> Entite:
+    return Entite(categorie, id_, nom, rarete, artistes=artistes if categorie != "artiste" else (), album_id=album_id)
+
+
+def phares_de(entites, points: dict[str, int], possedees_ids=None) -> dict:
+    possedees_ids = set(points) if possedees_ids is None else possedees_ids
+    exemplaires = {i: 1 for i in possedees_ids}
+    maitrises = {i: Maitrise(p, "bronze", 99, "argent") if i in possedees_ids else pre(p) for i, p in points.items()}
+    return phares_des_artistes(entites, exemplaires, maitrises, REGLAGES)
+
+
+def test_phares_cas_normal():
+    entites = [
+        entite("artiste", "a1", "Artiste"),
+        entite("album", "al1", "Petit album"), entite("album", "al2", "Grand album"),
+        entite("morceau", "m1", "Tube", album_id="al2"), entite("morceau", "m2", "Face B", album_id="al2"),
+    ]
+    phares = phares_de(entites, {"album:al1": 2, "album:al2": 7, "morceau:m1": 9, "morceau:m2": 3})
+    assert phares == {"artiste:a1": Phares("Grand album", "Tube")}
+
+
+def test_phares_egalite_rarete_puis_nom():
+    entites = [
+        entite("album", "al1", "Zèbre", "commune"), entite("album", "al2", "Ours", "rare"),
+        entite("morceau", "m1", "banane"), entite("morceau", "m2", "Abricot"),
+    ]
+    phares = phares_de(entites, {"album:al1": 5, "album:al2": 5, "morceau:m1": 4, "morceau:m2": 4})
+    # Albums à égalité : le plus rare ; morceaux à égalité et même rareté : ordre alphabétique, sans casse.
+    assert phares["artiste:a1"] == Phares("Ours", "Abricot")
+
+
+def test_phares_sans_point_ligne_absente():
+    entites = [entite("album", "al1", "Album"), entite("morceau", "m1", "Morceau", album_id="al1")]
+    # Cartes obtenues dans un booster sans avoir été écoutées : 0 point, pas de phare.
+    assert phares_de(entites, {"album:al1": 0, "morceau:m1": 0}) == {}
+    assert phares_de(entites, {"album:al1": 0, "morceau:m1": 2}) == {"artiste:a1": Phares(None, "Morceau")}
+
+
+def test_phares_artiste_sans_album():
+    entites = [entite("artiste", "a1", "Artiste"), entite("morceau", "m1", "Single")]
+    assert phares_de(entites, {"morceau:m1": 3}) == {"artiste:a1": Phares(None, "Single")}
+
+
+def test_phares_featuring_compte_pour_l_artiste_invite():
+    entites = [entite("morceau", "m1", "Duo", artistes=("a1", "a2"))]
+    phares = phares_de(entites, {"morceau:m1": 3})
+    assert phares["artiste:a1"] == phares["artiste:a2"] == Phares(None, "Duo")
+
+
+def test_phares_ignorent_les_cartes_non_possedees():
+    # Pré-maîtrise d'une carte non possédée : son nom est masqué ailleurs, il ne doit pas apparaître ici.
+    entites = [entite("album", "al1", "Nom Secret Album"), entite("morceau", "m1", "Morceau connu")]
+    phares = phares_de(entites, {"album:al1": 50, "morceau:m1": 1}, possedees_ids={"morceau:m1"})
+    assert phares == {"artiste:a1": Phares(None, "Morceau connu")}
+
+
+def test_phares_affiches_sur_la_carte_artiste_et_tronques():
+    from interface import STYLE, carte_html
+
+    artiste = Carte("artiste:a1", "Artiste", "artiste", "Artiste", "commune")
+    code = carte_html(artiste, phares=Phares("Un album au nom très très long", "Tube"))
+    assert code.index("mt-nom") < code.index("mt-phare-album") < code.index("mt-phare-morceau")
+    assert "Un album au nom très très long" in code
+    # Une ligne chacun, puis « … » (style des liens) ; ils restent visibles sur une carte étroite.
+    assert ".mt-lien { font-size: 0.68rem; opacity: 0.8; max-width: 100%; white-space: nowrap; overflow: hidden; " \
+           "text-overflow: ellipsis; }" in STYLE
+    assert "mt-phare" not in STYLE.split("@container (max-width: 719px)")[1].split("}")[0]
+    assert "mt-phare" not in carte_html(artiste)  # aucun phare : aucune ligne
+
+
+def test_phares_un_seul_calcul_pour_toute_la_grille():
+    # Une seule passe sur le catalogue : le calcul ne lit que ses arguments, sans accès à la base.
+    entites = [entite("artiste", f"a{i}", f"A{i}") for i in range(200)]
+    entites += [entite("morceau", f"m{i}", f"M{i}", artistes=(f"a{i}",)) for i in range(200)]
+    phares = phares_de(entites, {f"morceau:m{i}": i + 1 for i in range(200)})
+    assert len(phares) == 200 and phares["artiste:a42"] == Phares(None, "M42")
+
+
+def test_carte_inconnue_ne_devoile_rien():
+    from interface import SANS_PALIER
+
+    du_jeu, maitrises = catalogue_et_maitrises(30)
+    for inconnue in inconnues(du_jeu, {}, maitrises, REGLAGES, "x-"):
+        code = carte_inconnue_html(inconnue, REGLAGES)
+        assert f'class="mt-nom mt-p-{SANS_PALIER}">{MASQUE}<' in code  # nom masqué, blanc-gris
+        assert "mt-phare" not in code and "pts" not in code             # ni phares, ni nombre de points
+        assert not any(secret in code for secret in NOMS_SECRETS)

@@ -77,16 +77,6 @@ def test_aide_des_paliers_reprend_les_reglages():
     assert PALIERS[conf["pre_maitrise_plafond"]] in aide
 
 
-def test_badge_de_maitrise():
-    from interface import badge_maitrise
-    from musytaste.maitrise import Maitrise
-
-    assert "Argent" in badge_maitrise(Maitrise(5, "argent", 20, "or"))
-    assert "⏳ 3 pts" in badge_maitrise(Maitrise(3, None, None, None, en_attente=3))
-    assert badge_maitrise(Maitrise(0, None, None, None)) == ""
-    assert badge_maitrise(None) == ""
-
-
 def contraste(couleur: str, fond: str) -> float:
     def luminance(hexa: str) -> float:
         canaux = [int(hexa[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -118,12 +108,110 @@ def test_legende_des_raretes_dans_l_ordre():
     assert all(COULEURS[r] in legende for r in ordre)
 
 
-def test_badge_compact_emoji_puis_nom_masquable():
-    from interface import badge_maitrise
+# --- Couleurs des paliers de maîtrise ---
+
+
+def melange(dessus: str, dessous: str, alpha: float) -> str:
+    """Couleur `dessus` posée avec l'opacité `alpha` sur `dessous` (« #rrggbb »)."""
+    a, b = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (dessus, dessous))
+    return "#" + "".join(f"{round(x * alpha + y * (1 - alpha)):02x}" for x, y in zip(a, b))
+
+
+def couleurs_du_palier(palier: str, theme: str) -> list[str]:
+    from interface import couleur_palier, couleurs_holo
+
+    return couleurs_holo(theme) if palier == "holo" else [couleur_palier(palier, theme)]
+
+
+THEMES = ("clair", "sombre")
+
+
+def test_une_couleur_par_palier_dans_une_palette_a_part():
+    from interface import PALETTE_PALIERS, SANS_PALIER, STYLE, ecart_oklab
+
+    paliers = REGLAGES["maitrise"]["paliers"]
+    assert set(PALETTE_PALIERS) | {"holo"} == {SANS_PALIER, *paliers}
+    for palier in [SANS_PALIER, *paliers]:
+        assert f".mt-p-{palier} {{" in STYLE, palier
+    for theme in THEMES:
+        uniques = [couleurs_du_palier(p, theme)[0] for p in [SANS_PALIER, *paliers[:-1]]]  # Holo : un dégradé
+        for i, c1 in enumerate(uniques):
+            for c2 in uniques[i + 1:]:
+                assert ecart_oklab(c1, c2) >= 0.08, (theme, c1, c2)  # deux paliers se distinguent
+
+
+def test_nom_lisible_en_theme_clair_et_sombre():
+    from interface import COULEURS, FOND_DU_THEME, PALETTE_PALIERS
+
+    for theme in THEMES:
+        for rarete, couleur in COULEURS.items():
+            fond_carte = melange(couleur, FOND_DU_THEME[theme], 0x1a / 255)  # fond teinté par la rareté
+            for palier in [*PALETTE_PALIERS, "holo"]:
+                for c in couleurs_du_palier(palier, theme):
+                    assert contraste(c, fond_carte) >= 4.5, (theme, rarete, palier, c)
+
+
+def test_couleurs_des_paliers_distinctes_de_celles_des_raretes():
+    from interface import COULEURS, PALETTE_PALIERS, ecart_oklab
+
+    for theme in THEMES:
+        for palier in [*PALETTE_PALIERS, "holo"]:
+            for c in couleurs_du_palier(palier, theme):
+                for rarete, couleur in COULEURS.items():
+                    assert ecart_oklab(c, couleur) >= 0.1, (theme, palier, rarete)
+
+
+def test_couleur_adaptee_au_theme_par_la_couleur_du_texte():
+    from interface import TEXTE_DU_THEME, STYLE, couleur_palier, luminosite_oklch
+
+    # Sombre sur fond clair, claire sur fond sombre : le CSS déduit la luminosité de currentColor.
+    assert luminosite_oklch(couleur_palier("or", "clair")) < 0.5 < luminosite_oklch(couleur_palier("or", "sombre"))
+    assert "oklch(from currentColor calc(" in STYLE
+    assert luminosite_oklch(TEXTE_DU_THEME["clair"]) < luminosite_oklch(TEXTE_DU_THEME["sombre"])
+
+
+def test_jauge_lisible_quelle_que_soit_la_largeur_remplie():
+    from interface import COULEURS, FOND_DU_THEME, OPACITE_JAUGE, PISTE_JAUGE
+
+    for theme in THEMES:
+        for rarete, couleur in COULEURS.items():
+            fond_carte = melange(couleur, FOND_DU_THEME[theme], 0x1a / 255)
+            piste = melange(PISTE_JAUGE[:7], fond_carte, int(PISTE_JAUGE[7:], 16) / 255)
+            for palier in REGLAGES["maitrise"]["paliers"]:  # le texte de la jauge vise toujours un palier
+                for c in couleurs_du_palier(palier, theme):
+                    rempli = melange(c, piste, OPACITE_JAUGE)
+                    assert contraste(c, piste) >= 4.5, (theme, rarete, palier, "partie vide")
+                    assert contraste(c, rempli) >= 4.5, (theme, rarete, palier, "partie remplie")
+
+
+def test_holo_irise_et_discret():
+    from interface import STYLE
+
+    assert ".mt-p-holo {" in STYLE and "background-clip: text" in STYLE
+    assert "@media (prefers-reduced-motion: reduce) { .mt-p-holo { animation: none; } }" in STYLE
+
+
+def test_plus_de_medaille_sur_les_cartes():
+    import interface
+    from interface import carte_html
+    from musytaste.catalogue import Carte
     from musytaste.maitrise import Maitrise
 
-    badge = badge_maitrise(Maitrise(60, "or", 150, "platine"))
-    assert badge.index("🥇") < badge.index('class="mt-palier-nom"') < badge.rindex("Or")
+    carte = Carte("morceau:x", "Titre", "morceau", "Morceau", "rare", "Artiste", "Album")
+    code = carte_html(carte, maitrise=Maitrise(60, "or", 150, "platine"), progression=0.4, reglages=REGLAGES)
+    assert not hasattr(interface, "badge_maitrise")
+    assert "🥇" not in code and "mt-maitrise" not in code and "mt-palier-nom" not in code
+    assert 'class="mt-nom mt-p-or"' in code
+
+
+def test_legende_des_paliers_dans_l_ordre():
+    from interface import SANS_PALIER, legende_paliers
+
+    paliers = REGLAGES["maitrise"]["paliers"]
+    legende = legende_paliers(paliers)
+    positions = [legende.index(f'class="mt-p-{p}"') for p in [SANS_PALIER, *paliers]]
+    assert positions == sorted(positions)
+    assert "Sans palier" in legende and "Holo" in legende
 
 
 def test_carte_de_collection_hierarchie_des_informations():
@@ -133,8 +221,8 @@ def test_carte_de_collection_hierarchie_des_informations():
     carte = Carte("morceau:x", "Titre", "morceau", "Morceau", "rare", "Artiste", "Album")
     code = carte_html(carte, exemplaires=2)
     assert 'mt-lien-album' in code and 'mt-lien-artiste' in code and "mt-exemplaires" in code
-    # Sur une carte étroite, l'album, la rareté écrite et le nom du palier passent dans la fiche.
-    assert ".mt-collection .mt-lien-album, .mt-collection .mt-rarete, .mt-collection .mt-palier-nom { display: none; }" in STYLE
+    # Sur une carte étroite, l'album et la rareté écrite passent dans la fiche.
+    assert ".mt-collection .mt-lien-album, .mt-collection .mt-rarete { display: none; }" in STYLE
     assert "repeat(4, minmax(0, 1fr))" in STYLE and "repeat(8, minmax(0, 1fr))" in STYLE
 
 

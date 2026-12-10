@@ -175,8 +175,11 @@ def test_carte_annotee_complete():
     code = carte_annotee_html(exemple.carte, exemple.maitrise, exemple.progression, REGLAGES)
     assert exemple.maitrise.palier == REGLAGES["parcours"]["carte_exemple"]["palier"]
     for texte in (exemple.carte.nom, exemple.carte.album, exemple.carte.sous_titre, "Contour et couleur",
-                  "Palier de maîtrise", "Jauge de maîtrise", 'class="mt-jauge"', "Album lié", "Artiste lié"):
+                  "Couleur du nom", "Jauge de maîtrise", 'class="mt-jauge"', "Album lié", "Artiste lié"):
         assert texte in code, texte
+    # Plus de médaille : le palier se lit dans la couleur du nom, les points dans la jauge.
+    assert f'class="mt-nom mt-p-{exemple.maitrise.palier}"' in code
+    assert f"{exemple.maitrise.points} pts" in code and "mt-badge-palier" not in code
     assert len(re.findall(r'class="mt-num[ "]', code)) == 16  # 8 numéros sur la carte, 8 dans la légende
 
 

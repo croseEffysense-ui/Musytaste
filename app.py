@@ -33,6 +33,7 @@ from interface import (
     donnees_bandeau,
     echapper_markdown,
     grille_html,
+    legende_paliers,
     legende_raretes,
     nombre,
     provenance,
@@ -244,6 +245,20 @@ def maitrises_du_joueur(joueur_id: str | None) -> dict:
     return LECTURES["maitrises"]
 
 
+def phares_du_joueur(joueur_id: str | None) -> dict:
+    """Album et morceau phares de chaque artiste, calculés une seule fois par affichage, pour toute la grille."""
+    if joueur_id is None:
+        return {}
+    if "phares" not in LECTURES:
+        try:
+            LECTURES["phares"] = collection.phares_des_artistes(
+                entites_du_catalogue(), collection_du_joueur(joueur_id)[0], maitrises_du_joueur(joueur_id), REGLAGES
+            )
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            LECTURES["phares"] = {}
+    return LECTURES["phares"]
+
+
 def afficher_cartes(
     cartes, exemplaires: dict, cle: str, classe: str = "mt-grille", inconnues: list = ()
 ) -> str | None:
@@ -252,14 +267,16 @@ def afficher_cartes(
 
     `inconnues` (déjà masquées, `musytaste.collection`) suivent sous leur clé opaque : un toucher rend
     leur vrai identifiant, qui n'est jamais envoyé au navigateur."""
-    maitrises = maitrises_du_joueur(st.session_state.get("joueur_id"))
+    joueur_id = st.session_state.get("joueur_id")
+    maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
     touchee = composant_grille.grille_cliquable(
         [
             (c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1),
                               maitrise=maitrises.get(c.id),
-                              progression=collection.progression_maitrise(maitrises.get(c.id))))
+                              progression=collection.progression_maitrise(maitrises.get(c.id)),
+                              phares=phares.get(c.id) if c.id in exemplaires else None, reglages=REGLAGES))
             for c in cartes
-        ] + [(i.carte.id, carte_inconnue_html(i)) for i in inconnues],
+        ] + [(i.carte.id, carte_inconnue_html(i, REGLAGES)) for i in inconnues],
         cle,
         classe,
     )
@@ -293,7 +310,7 @@ def fiche_inconnue(carte, maitrise) -> None:
     """Fiche d'une carte que le joueur n'a pas : rareté, type et pré-maîtrise, mais ni nom, ni liens,
     ni provenance."""
     inconnue = collection.masquer_cartes([carte], {carte.id: maitrise} if maitrise else {}, REGLAGES, "fiche-")[0]
-    st.markdown(f'<div class="mt-grille mt-seule">{carte_inconnue_html(inconnue)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="mt-grille mt-seule">{carte_inconnue_html(inconnue, REGLAGES)}</div>', unsafe_allow_html=True)
     st.caption(f"{carte.categorie_label} · {LIBELLES[carte.rarete]}")
     st.markdown("Pas encore dans votre collection : obtenez-la dans un booster pour la découvrir.")
     section_maitrise(carte, maitrise)
@@ -337,7 +354,8 @@ def detail_carte(exemplaires: dict) -> None:
         fiche_inconnue(carte, maitrises.get(carte.id))
         return
     st.markdown(
-        grille_html([carte], exemplaires, griser_absentes=True, maitrises=maitrises).replace("mt-grille", "mt-grille mt-seule"),
+        grille_html([carte], exemplaires, griser_absentes=True, maitrises=maitrises, phares=phares_du_joueur(joueur_id),
+                    reglages=REGLAGES).replace("mt-grille", "mt-grille mt-seule"),
         unsafe_allow_html=True,
     )
     entites = {e.carte_id: e for e in entites_du_catalogue()}
@@ -1056,8 +1074,9 @@ def cartes_du_booster(joueur_id: str | None) -> None:
     if not booster:
         return
     premiers = premiers_tirages(joueur_id)
-    maitrises = maitrises_du_joueur(joueur_id)
-    faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id)) for c in booster]
+    maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
+    faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id), phares=phares.get(c.id),
+                        reglages=REGLAGES) for c in booster]
     dos, libelles, xp, nouvelles = [], [], None, None
     # Joueur connecté : une 7e carte, face cachée comme les autres, montre les Vinyles gagnés.
     if (mouvements := getattr(booster, "vinyles", None)) is not None:
@@ -1374,7 +1393,7 @@ def onglet_collection(v: parcours.Visibles) -> None:
 def montrer_en_grand(zone, inconnue: collection.CarteInconnue) -> None:
     """Parcours d'arrivée : la carte touchée, en grand et masquée, sous la fenêtre explicative."""
     carte = inconnue.carte
-    zone.markdown(f'<div class="mt-grille mt-seule">{carte_inconnue_html(inconnue)}</div>', unsafe_allow_html=True)
+    zone.markdown(f'<div class="mt-grille mt-seule">{carte_inconnue_html(inconnue, REGLAGES)}</div>', unsafe_allow_html=True)
     nature = "Carte d'exemple" if demo.est_exemple(inconnue.carte_id) else "Pas encore dans votre collection"
     zone.caption(f"{carte.categorie_label} · {LIBELLES[carte.rarete]} · {nature}")
 
@@ -1411,10 +1430,14 @@ def fenetre_explicative() -> None:
 def section_aides() -> None:
     """Tout en bas de la collection, fermée : légende des raretés, détail d'une carte et paliers de maîtrise."""
     with st.expander("Aides", expanded=False, key="aides"):
-        st.markdown("**Raretés**")
+        st.markdown("**Raretés** (contour et icône de la carte)")
         st.html(legende_raretes(REGLAGES["raretes"]["ordre"]))
+        st.markdown("**Paliers de maîtrise** (couleur du nom de la carte)")
+        st.html(legende_paliers(REGLAGES["maitrise"]["paliers"]))
+        st.caption("La jauge montre les points gagnés, dans la couleur du palier suivant ; sur une carte pas "
+                   "encore obtenue, le pourcentage déjà atteint des points gardés.")
         st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
-        st.markdown("**Paliers de maîtrise**")
+        st.markdown("**Points à atteindre**")
         st.markdown(aide_paliers(REGLAGES))
 
 

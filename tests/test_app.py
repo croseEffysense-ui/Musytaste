@@ -471,8 +471,20 @@ def test_cartes_de_ma_collection_ont_la_meme_jauge_que_les_cartes_a_obtenir():
     app = ouvrir(joueur_qui_a_ecoute())
     miennes = cartes_affichees(expander(app, "Ma collection"))
     assert miennes
-    assert any('class="mt-jauge"' in c for c in miennes)
-    assert all("pts" not in c for c in miennes)  # une progression, jamais un nombre de points
+    # Cartes possédées : les points accumulés ; cartes à obtenir : un pourcentage, jamais de points.
+    assert any('class="mt-jauge"' in c and " pts</b>" in c for c in miennes)
+    assert all("pts" not in c for c in cartes_affichees(expander(app, "À obtenir")))
+
+
+def test_phares_seulement_sur_les_cartes_artistes_du_joueur():
+    # Les règles des phares sont testées dans test_collection ; ici, leur place dans l'app. Le contenu
+    # du booster est aléatoire : on ne suppose pas qu'il contient un artiste avec son album ou son morceau.
+    app = ouvrir(joueur_qui_a_ecoute())
+    miennes = cartes_affichees(expander(app, "Ma collection"))
+    assert all('class="mt-nom mt-p-' in c for c in miennes)
+    # Albums et morceaux (ils ont un artiste lié) : jamais de phares.
+    assert all("mt-phare" not in c for c in miennes if "mt-lien-artiste" in c)
+    assert all("mt-phare" not in c for c in cartes_affichees(expander(app, "À obtenir")))
 
 
 def test_aucun_nom_de_carte_inconnue_envoye_au_navigateur(noms_du_catalogue):
@@ -661,6 +673,7 @@ def test_aides_tout_en_bas_fermee():
     assert any(h.proto.body.startswith('<div class="mt-legende"') for h in aides.get("html"))
     assert any("Touchez une carte" in c.value for c in aides.caption)
     assert any("Paliers de maîtrise" in m.value for m in aides.markdown)
+    assert any(h.proto.body.startswith('<div class="mt-legende mt-legende-paliers"') for h in aides.get("html"))
     assert any("🌈 Holo" in m.value and "| Points |" in m.value for m in aides.markdown)
     # Plus rien de tout cela au-dessus des sections : la légende n'est que dans « Aides ».
     legendes = [h for h in app.get("html") if h.proto.body.startswith('<div class="mt-legende"')]
@@ -679,7 +692,9 @@ def test_cartes_ecoutees_montrent_leur_pre_maitrise_puis_leur_palier():
     assert any('class="mt-jauge"' in c and "mt-inconnue" in c for c in inconnues)
     ouvrir(app)
     tirees = [c for c in booster(app)["cartes"] if "mt-carte-vinyles" not in c]  # sans la carte des Vinyles
-    assert all('class="mt-badge mt-maitrise"' in c for c in tirees)  # palier des cartes obtenues
+    # Palier des cartes obtenues : couleur du nom (Bronze au moins), plus de médaille.
+    assert all('class="mt-nom mt-p-' in c and 'mt-p-sans"' not in c for c in tirees)
+    assert not any("mt-maitrise" in c for c in tirees)
 
 
 def test_compte_affiche_l_historique():

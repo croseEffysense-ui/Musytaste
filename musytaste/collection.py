@@ -5,11 +5,14 @@ donné des points de pré-maîtrise. Elle est montrée masquée : sa catégorie 
 ses noms (carte, album, artiste) sont remplacés par `MASQUE` et son identifiant, qui contient celui de la
 source d'écoute, par une clé opaque. Le masquage se fait ici, avant tout affichage : la vraie carte ne
 quitte jamais Python.
+
+Ce module donne aussi ce que la grille affiche de la maîtrise : palier qui colore le nom, palier qui
+colore la jauge, pourcentage d'une carte inconnue, et album et morceau phares de chaque artiste.
 """
 
 from dataclasses import dataclass, replace
 
-from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte
+from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, Entite, id_carte
 from musytaste.maitrise import Maitrise, plafond_pre_maitrise
 
 MASQUE = "???"
@@ -50,6 +53,28 @@ def progression_maitrise(maitrise: Maitrise | None) -> float:
     if maitrise.seuil_suivant is None:
         return 1.0
     return min(1.0, maitrise.points / maitrise.seuil_suivant)
+
+
+def palier_du_nom(maitrise: Maitrise | None) -> str | None:
+    """Palier qui colore le nom de la carte ; None : carte pas encore obtenue (« sans palier »)."""
+    return maitrise.palier if maitrise is not None and maitrise.obtenue else None
+
+
+def palier_des_points(maitrise: Maitrise | None, reglages: dict) -> str:
+    """Palier qui colore la jauge et son texte : le palier visé. Le premier palier pour une carte pas
+    encore obtenue, le suivant pour une carte obtenue, le dernier quand il est atteint."""
+    if maitrise is None or not maitrise.obtenue:
+        return reglages["maitrise"]["paliers"][0]
+    return maitrise.palier_suivant or maitrise.palier  # pas de palier suivant : le dernier est atteint
+
+
+def pourcentage(progression: float) -> int:
+    """Texte de la jauge d'une carte inconnue : 1 % dès le premier point, 100 % seulement au plafond."""
+    if progression <= 0:
+        return 0
+    if progression >= 1:
+        return 100
+    return min(99, max(1, round(progression * 100)))
 
 
 def progression_pre_maitrise(carte: Carte, maitrise: Maitrise | None, reglages: dict) -> float:
@@ -140,3 +165,42 @@ def liees_pour_joueur(
     a_lui = [c for c in cartes if c.id in exemplaires]
     autres = [c for c in cartes if c.id not in exemplaires]
     return a_lui, masquer_cartes(autres, maitrises, reglages, prefixe)
+
+
+@dataclass(frozen=True)
+class Phares:
+    """Album et morceau d'un artiste qui ont le plus de points de maîtrise dans la collection du joueur."""
+
+    album: str | None = None
+    morceau: str | None = None
+
+
+def phares_des_artistes(
+    entites: list[Entite], exemplaires: dict, maitrises: dict[str, Maitrise], reglages: dict
+) -> dict[str, Phares]:
+    """Album et morceau phares de chaque artiste, en un seul passage sur le catalogue, pour toute la grille.
+
+    Seules comptent les cartes que le joueur possède, avec au moins un point : la pré-maîtrise d'une
+    carte non possédée dévoilerait le nom d'une carte masquée ailleurs. Un album compte pour chaque
+    artiste crédité sur l'album, un morceau pour chaque artiste crédité, featurings compris.
+    Égalité : la carte la plus rare, puis le nom (ordre alphabétique), puis l'identifiant.
+    Résultat indexé par identifiant de carte artiste ; un artiste sans phare n'y est pas.
+    """
+    ordre = reglages["raretes"]["ordre"]
+    meilleurs: dict[tuple[str, str], tuple[tuple, str]] = {}  # (artiste, catégorie) → (clé de tri, nom)
+    for entite in entites:
+        if entite.categorie not in ("album", "morceau") or entite.carte_id not in exemplaires:
+            continue
+        maitrise = maitrises.get(entite.carte_id)
+        points = maitrise.points if maitrise is not None and maitrise.obtenue else 0
+        if points <= 0:
+            continue
+        cle = (-points, -ordre.index(entite.rarete), entite.nom.casefold(), entite.carte_id)
+        for artiste in dict.fromkeys(entite.artistes):
+            place = (id_carte("artiste", artiste), entite.categorie)
+            if place not in meilleurs or cle < meilleurs[place][0]:
+                meilleurs[place] = (cle, entite.nom)
+    phares: dict[str, Phares] = {}
+    for (artiste, categorie), (_, nom) in meilleurs.items():
+        phares[artiste] = replace(phares.get(artiste, Phares()), **{categorie: nom})
+    return phares

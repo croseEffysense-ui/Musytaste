@@ -21,6 +21,7 @@ from musytaste.collection import (
     pourcentage,
     progression_maitrise,
 )
+from musytaste.deblocages import Deblocage
 from musytaste.maitrise import Maitrise, seuils
 from musytaste.progression import etat_niveau, seuils_des_niveaux
 from musytaste.vinyles import MouvementVinyles
@@ -612,6 +613,20 @@ def provenance(
 def nombre(n: int) -> str:
     """12345 → « 12 345 » (espace fine insécable, à la française)."""
     return f"{n:,}".replace(",", " ")
+
+
+def messages_deblocages(nouveaux: list[Deblocage], noms: dict[str, str]) -> list[str]:
+    """Un message par niveau franchi : « Niveau 5 débloqué : Échanges entre amis ». `nouveaux` vient de
+    `deblocages.nouveaux_deblocages` ; `noms` donne l'intitulé de chaque fonctionnalité."""
+    par_niveau: dict[int, list[str]] = {}
+    for d in nouveaux:
+        par_niveau.setdefault(d.niveau, []).append(noms.get(d.fonction, d.fonction))
+    return [f"Niveau {niveau} débloqué : {_liste_lisible(intitules)}" for niveau, intitules in par_niveau.items()]
+
+
+def _liste_lisible(elements: list[str]) -> str:
+    """["a", "b", "c"] → « a, b et c »."""
+    return elements[0] if len(elements) == 1 else f"{', '.join(elements[:-1])} et {elements[-1]}"
 
 
 def nombre_court(n: int) -> str:

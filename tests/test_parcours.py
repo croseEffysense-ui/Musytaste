@@ -548,6 +548,7 @@ def test_parcours_complet(base, monkeypatch):
     xp = REGLAGES["progression"]["xp"]["tutoriel"]
     assert base[0].xp_joueur(joueur) == xp and base[0].etape_parcours(joueur) == C3
     assert any("boosters du jour sont débloqués" in s.value for s in app.success)
+    assert not app.toast  # ce message annonce déjà le niveau : pas de « Niveau N débloqué » en double
     bandeau = composants(app, "musytaste_bandeau")[0]
     assert bandeau["gain"]["montant"] == xp and bandeau["niveau"] == NIVEAU_BOOSTER  # « +N XP » animé
     assert [e.label for e in app.expander][0].startswith("Boosters (1)")

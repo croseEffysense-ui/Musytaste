@@ -35,6 +35,7 @@ from interface import (
     grille_html,
     legende_paliers,
     legende_raretes,
+    messages_deblocages,
     nombre,
     provenance,
 )
@@ -716,6 +717,26 @@ def nombre_de_cartes(joueur_id: str) -> int:
     return max(0, compte[1] - len(cachees))
 
 
+NOMS_FONCTIONNALITES = admin.charger_presentation()["noms"]  # intitulés, partagés avec « Réglages du jeu »
+
+
+def annoncer_deblocages(joueur_id: str, xp: int, depuis_xp: int | None = None) -> None:
+    """Annonce ce que la dernière montée de niveau débloque (« Niveau 5 débloqué : Échanges entre amis »).
+    Le niveau de départ est le dernier niveau vu dans cette session, ou celui de `depuis_xp` ; au premier
+    affichage d'une session, rien n'est annoncé (ce qui était déjà débloqué n'est pas nouveau)."""
+    niveau = progression.etat_niveau(xp, REGLAGES).niveau
+    vu = st.session_state.get("niveau_vu")
+    if vu is not None and vu[0] == joueur_id:
+        avant = vu[1]
+    elif depuis_xp is not None:
+        avant = progression.etat_niveau(depuis_xp, REGLAGES).niveau
+    else:
+        avant = niveau
+    st.session_state["niveau_vu"] = (joueur_id, niveau)
+    for message in messages_deblocages(deblocages.nouveaux_deblocages(avant, niveau, REGLAGES), NOMS_FONCTIONNALITES):
+        st.toast(message, icon="🔓", duration="long")
+
+
 def bandeau_joueur() -> None:
     """Pseudo, niveau, cartes, Vinyles et barre d'XP, en haut de tous les écrans. Le pseudo ouvre l'écran Compte.
     Toute XP gagnée depuis le dernier affichage est animée (« +N XP ») ; celle des cartes du booster l'est
@@ -733,6 +754,9 @@ def bandeau_joueur() -> None:
     xp_avant = vu[1] if vu is not None and vu[0] == joueur_id else None
     if (rattrapee := st.session_state.pop("xp_rattrapee", 0)) and xp_avant is None:
         xp_avant = xp - rattrapee  # XP des cartes jamais retournées, donnée au chargement : on l'anime aussi
+        annoncer_deblocages(joueur_id, xp, depuis_xp=xp_avant)
+    else:
+        annoncer_deblocages(joueur_id, xp)
     st.session_state["xp_affichee"] = (joueur_id, xp)
     vus = st.session_state.get("vinyles_vus")
     gagnes = vus is not None and vus[0] == joueur_id and vus[1] < vinyles
@@ -1006,6 +1030,7 @@ def crediter_retournees(joueur_id: str, booster: BoosterOuvert, positions: list)
     except Exception:  # noqa: BLE001 — base injoignable : l'XP reste de côté
         return
     creditees |= a_crediter
+    annoncer_deblocages(joueur_id, total)  # le fragment ne réaffiche pas le bandeau : l'annonce part d'ici
     st.session_state["xp_affichee"] = (joueur_id, total)  # déjà montrée par le bandeau : pas de « +N » en double
 
 
@@ -1355,6 +1380,7 @@ def fermer_la_fenetre() -> None:
     except Exception:  # noqa: BLE001 — base injoignable : la fenêtre se rouvrira au prochain toucher
         return
     niveau = progression.etat_niveau(apres, REGLAGES).niveau
+    st.session_state["niveau_vu"] = (joueur_id, niveau)  # le message ci-dessous annonce déjà ce niveau
     message = f"+{nombre(apres - avant)} XP : niveau {niveau} ! " if apres > avant else ""
     if deblocages.est_debloque("booster_quotidien", niveau, REGLAGES):
         message += ("🎉 Les boosters du jour sont débloqués : chaque jour, choisissez « Mon catalogue » ou "

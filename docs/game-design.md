@@ -383,6 +383,7 @@ Table unique dans `progression.deblocages` de `config/reglages.json` (clé de fo
 - **Vérifié dans la logique de jeu**, pas seulement masqué dans l'interface : ouvrir un booster du jour sous le niveau requis est refusé. Un booster offert par l'administrateur et le booster de test de l'aperçu s'ouvrent à tout niveau.
 - **Niveau et parcours d'arrivée** : le parcours (section 6.5) peut seulement masquer en plus, pendant la découverte de l'interface, ce que le niveau débloque ; il ne débloque jamais ce que le niveau refuse. « À obtenir » et « Ma collection » suivent le parcours (la collection est au niveau 1).
 - Les fonctionnalités pas encore codées ont déjà leur clé et leur niveau.
+- **Annonce** : à chaque montée de niveau, un message par niveau franchi, « Niveau 5 débloqué : Échanges entre amis » (intitulés de `noms` dans `config/reglages_admin.json`, les mêmes que dans « Réglages du jeu »), y compris pour les fonctionnalités pas encore codées. Rien n'est annoncé au premier affichage d'une session ni quand le niveau baisse (outil d'aperçu) ; la fenêtre explicative du parcours garde son propre message pour les boosters du jour, sans doublon.
 
 ### 6.5 Parcours d'arrivée
 

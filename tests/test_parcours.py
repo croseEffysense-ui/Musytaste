@@ -158,8 +158,8 @@ def test_booster_de_demo_sans_aucun_effet_en_base():
 
     cartes = demo.jeu_de_demo(REGLAGES)
     for graine in range(200):  # « à l'infini » : chaque ouverture est un tirage pur
-        tirees = tirer_booster("quotidien", cartes, REGLAGES, random.Random(graine))
-        assert len(tirees) == len(REGLAGES["boosters"]["quotidien"]["emplacements"])
+        tirees = tirer_booster("demo", cartes, REGLAGES, random.Random(graine))
+        assert len(tirees) == len(REGLAGES["boosters"]["demo"]["emplacements"])
         assert all(t in cartes and t.tirages == 0 for t in tirees)  # tirage pur : aucun dépôt en jeu
 
 
@@ -451,7 +451,7 @@ def test_visiteur_booster_de_demo_a_l_infini_sans_rien_ecrire(base):
     avant = etat(base[0])
     for _ in range(5):
         ouvrir(app)
-        assert len(booster(app)["cartes"]) == len(REGLAGES["boosters"]["quotidien"]["emplacements"])
+        assert len(booster(app)["cartes"]) == len(REGLAGES["boosters"]["demo"]["emplacements"])
         assert all(c.id.split(":", 1)[1].startswith("demo:") for c in app.session_state["booster"])
         next(b for b in app.button if b.label == "Nouveau booster (démo)").click().run()
     assert etat(base[0]) == avant  # ni joueur, ni booster, ni XP, ni Vinyles, ni compteur de tirages
@@ -604,7 +604,7 @@ def test_parcours_complet(base, monkeypatch):
     next(b for b in app.button if b.label == "J'ai compris").click().run()
     xp = REGLAGES["progression"]["xp"]["tutoriel"]
     assert base[0].xp_joueur(joueur) == xp and base[0].etape_parcours(joueur) == C3
-    assert any("booster quotidien est débloqué" in s.value for s in app.success)
+    assert any("boosters du jour sont débloqués" in s.value for s in app.success)
     bandeau = composants(app, "musytaste_bandeau")[0]
     assert bandeau["gain"]["montant"] == xp and bandeau["niveau"] == NIVEAU_BOOSTER  # « +N XP » animé
     assert [e.label for e in app.expander][0].startswith("Boosters (1)")

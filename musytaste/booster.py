@@ -1,10 +1,16 @@
 """Tirage d'un booster : une rareté par emplacement, puis une carte de cette rareté.
 
-Démo : les réserves liées à l'écoute (Ton écoute, Affinité, Écoute ami, Découverte)
-ne sont pas encore branchées ; la carte est tirée dans tout le catalogue dynamique.
+Périmètre : un booster peut ne tirer que dans une partie du catalogue (« Mon catalogue » : les cartes
+que le joueur a écoutées). Les réserves liées à l'écoute (Ton écoute, Affinité, Écoute ami, Découverte),
+pas encore branchées, se calculeront à l'intérieur de ce périmètre ; d'ici là, la carte est tirée dans
+tout le périmètre.
 
-Repli : si le catalogue n'a aucune carte de la rareté tirée, la carte est tirée dans tout
-le catalogue. Un catalogue vide donne un booster vide.
+Repli, sans jamais réduire la rareté tant que le catalogue en a de quoi (`reserve_de_repli`) :
+1. le périmètre, à la rareté tirée ;
+2. tout le catalogue, à la rareté tirée ;
+3. tout le catalogue, à la rareté supérieure la plus proche qui a des cartes ;
+4. dernier recours (catalogue sans cette rareté ni mieux) : tout le catalogue.
+Un catalogue vide donne un booster vide.
 
 Usure : à l'intérieur de sa rareté, une carte souvent tirée (tous joueurs confondus) pèse moins.
 Pitié : chaque booster sans carte de la rareté visée (Épique) augmente un peu ses chances au suivant.
@@ -77,19 +83,42 @@ def taux_avec_pitie(taux: dict, bonus: float, reglages: dict) -> dict:
     return {r: ajuste[r] for r in taux}
 
 
-def tirer_booster(
-    type_booster: str, catalogue: list[Carte], reglages: dict, rng: random.Random, bonus: float = 0
+def par_rarete(cartes: list[Carte]) -> dict[str, list[Carte]]:
+    groupes: dict[str, list[Carte]] = {}
+    for carte in cartes:
+        groupes.setdefault(carte.rarete, []).append(carte)
+    return groupes
+
+
+def reserve_de_repli(
+    rarete: str, perimetre: dict[str, list[Carte]], catalogue: dict[str, list[Carte]], tout: list[Carte],
+    reglages: dict,
 ) -> list[Carte]:
-    """`bonus` : points de pitié du joueur (voir `bonus_pitie`) ; 0 pour le booster de démonstration."""
+    """Cartes parmi lesquelles tirer une carte de cette rareté (ordre du repli : voir le haut du module).
+    `perimetre` et `catalogue` : cartes groupées par rareté ; `tout` : le catalogue entier."""
+    if perimetre.get(rarete):
+        return perimetre[rarete]
+    ordre = reglages["raretes"]["ordre"]
+    for superieure in ordre[ordre.index(rarete):]:
+        if catalogue.get(superieure):
+            return catalogue[superieure]
+    return tout
+
+
+def tirer_booster(
+    type_booster: str, catalogue: list[Carte], reglages: dict, rng: random.Random, bonus: float = 0,
+    perimetre: set[str] | None = None,
+) -> list[Carte]:
+    """`bonus` : points de pitié du joueur (voir `bonus_pitie`) ; 0 pour le booster de démonstration.
+    `perimetre` : identifiants des cartes où tirer d'abord ; None : tout le catalogue."""
     if not catalogue:
         return []
-    par_rarete: dict[str, list[Carte]] = {}
-    for carte in catalogue:
-        par_rarete.setdefault(carte.rarete, []).append(carte)
+    groupes = par_rarete(catalogue)
+    dans_perimetre = groupes if perimetre is None else par_rarete([c for c in catalogue if c.id in perimetre])
 
     cartes = []
     for emplacement in reglages["boosters"][type_booster]["emplacements"]:
         rarete = tirer_rarete(taux_avec_pitie(taux_emplacement(emplacement, reglages), bonus, reglages), rng)
-        reserve = par_rarete.get(rarete) or catalogue
+        reserve = reserve_de_repli(rarete, dans_perimetre, groupes, catalogue, reglages)
         cartes.append(rng.choices(reserve, weights=[poids_carte(c, reglages) for c in reserve], k=1)[0])
     return cartes

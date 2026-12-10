@@ -34,8 +34,8 @@ def test_aucune_incoherence_dans_reglages_json():
 
 @pytest.mark.parametrize("reglages,attendu", [
     (modifie(raretes__taux_standard__commune=61), "Taux standard : les taux totalisent 99 %"),
-    (modifie(boosters__quotidien__emplacements__4__taux={"rare": 50, "epique": 49}), "emplacement 5"),
-    (modifie(boosters__quotidien__emplacements__0__taux={"mythique": 100}), "rareté inconnue"),
+    (modifie(boosters__catalogue_commun__emplacements__4__taux={"rare": 50, "epique": 49}), "emplacement 5"),
+    (modifie(boosters__catalogue_commun__emplacements__0__taux={"mythique": 100}), "rareté inconnue"),
     (modifie(catalogue__rarete_creation__morceau__rare=20), "Rareté à la création (morceau)"),
 ])
 def test_taux_a_100(reglages, attendu):
@@ -48,9 +48,9 @@ def test_taux_decimaux_acceptes():
 
 
 def test_cartes_egal_au_nombre_d_emplacements():
-    reglages = modifie(boosters__quotidien__cartes=7)
-    assert "7 cartes annoncées pour 6 emplacements" in coherence.emplacements_des_boosters(reglages)[0]
-    reglages["boosters"]["quotidien"]["emplacements"].append({"taux": "standard"})
+    reglages = modifie(boosters__catalogue_commun__cartes=9)
+    assert "9 cartes annoncées pour 8 emplacements" in coherence.emplacements_des_boosters(reglages)[0]
+    reglages["boosters"]["catalogue_commun"]["emplacements"].append({"taux": "standard"})
     assert coherence.emplacements_des_boosters(reglages) == []
     assert "au moins un emplacement" in coherence.emplacements_des_boosters(
         modifie(boosters__ecoute__emplacements=[], boosters__ecoute__cartes=0)
@@ -86,7 +86,7 @@ def test_reglages_d_xp():
 
 def test_doublon_rapporte_moins_que_la_fabrication():
     assert "commune" in coherence.vinyles(modifie(raretes__vinyles_doublon__commune=40))[0]
-    assert coherence.vinyles(modifie(vinyles__bonus_booster__quotidien__probabilite_pct=120))
+    assert coherence.vinyles(modifie(vinyles__bonus_booster__catalogue_commun__probabilite_pct=120))
 
 
 def test_chaque_type_de_booster_a_son_bonus():

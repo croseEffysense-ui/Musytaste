@@ -119,11 +119,11 @@ def test_un_mouvement_porte_ce_qu_il_faut_pour_l_audit():
 
 
 def test_bonus_jamais_a_zero_pour_cent():
-    assert all(vinyles.tirer_bonus("quotidien", sans_bonus(), random.Random(i)) == 0 for i in range(200))
+    assert all(vinyles.tirer_bonus("catalogue_commun", sans_bonus(), random.Random(i)) == 0 for i in range(200))
 
 
 def test_bonus_toujours_a_cent_pour_cent_et_montant_des_reglages():
-    for type_booster in ("quotidien", "ecoute"):
+    for type_booster in ("mon_catalogue", "catalogue_commun", "ecoute"):
         montants = {int(m) for m in BONUS[type_booster]["montants"]}
         tirages = {vinyles.tirer_bonus(type_booster, avec_bonus_certain(), random.Random(i)) for i in range(500)}
         assert tirages == montants
@@ -131,7 +131,7 @@ def test_bonus_toujours_a_cent_pour_cent_et_montant_des_reglages():
 
 def test_frequence_et_moyenne_du_bonus_sur_100_000_boosters():
     rng = random.Random(11)
-    for type_booster in ("quotidien", "ecoute"):
+    for type_booster in ("mon_catalogue", "catalogue_commun", "ecoute"):
         conf = BONUS[type_booster]
         tirages = [vinyles.tirer_bonus(type_booster, REGLAGES, rng) for _ in range(100_000)]
         part = sum(t > 0 for t in tirages) / len(tirages) * 100
@@ -145,7 +145,7 @@ def test_frequence_et_moyenne_du_bonus_sur_100_000_boosters():
 def test_le_bonus_ne_prend_pas_la_place_d_une_carte():
     depot, joueur = nouveau_joueur()
     booster = ouvrir_booster_quotidien(depot, joueur, [COMMUNE, RARE], avec_bonus_certain(), random.Random(1), MAINTENANT)
-    assert len(booster) == len(REGLAGES["boosters"]["quotidien"]["emplacements"])
+    assert len(booster) == len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"])
     assert all(isinstance(c, Carte) for c in booster)
     assert [m.source for m in booster.vinyles][-1] == "bonus_booster"
 
@@ -194,7 +194,7 @@ def test_boosters_de_test_ont_chacun_leur_cle():
     depot, joueur = nouveau_joueur()
     for _ in range(2):
         ouvrir_booster_quotidien(depot, joueur, [COMMUNE], sans_bonus(), random.Random(1), MAINTENANT, ignorer_limite=True)
-    assert depot.vinyles_joueur(joueur) == (2 * len(REGLAGES["boosters"]["quotidien"]["emplacements"]) - 1) * 5
+    assert depot.vinyles_joueur(joueur) == (2 * len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"]) - 1) * 5
 
 
 def test_un_seul_booster_a_la_fois():
@@ -329,7 +329,7 @@ def simuler(profil: dict, taille_catalogue: int, rng: random.Random) -> list[int
     gains = []
     for _ in range(REGLAGES["vinyles"]["simulation"]["jours"]):
         jour = 0
-        for type_booster in ["quotidien"] + ["ecoute"] * ecoute_par_jour:
+        for type_booster in ["catalogue_commun"] + ["ecoute"] * ecoute_par_jour:
             for emplacement in boosters[type_booster]["emplacements"]:
                 rarete = tirer_rarete(taux_emplacement(emplacement, REGLAGES), rng)
                 carte = rng.choice(par_rarete[rarete])

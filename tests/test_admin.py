@@ -33,7 +33,7 @@ def enregistrer(depot, brouillon: dict, joueur: str = ADMIN, admin_id: str = ADM
 
 def test_charger_reste_le_fichier_seul_et_toujours_le_meme():
     assert charger() is charger()  # mis en cache : les tests et simulations lisent reglages.json seul
-    assert charger()["boosters"]["quotidien"]["par_jour"] == 1
+    assert charger()["boosters"]["catalogue_commun"]["cartes"] == 8
 
 
 def test_appliquer_ecrit_au_chemin_sans_toucher_aux_valeurs_par_defaut():
@@ -56,9 +56,9 @@ def test_effectifs_sans_modification_rend_le_fichier():
 
 def test_effectifs_applique_les_valeurs_modifiees():
     depot = depot_admin()
-    enregistrer(depot, {"boosters.quotidien.filet_legendaire_apres": 30})
+    enregistrer(depot, {"boosters.catalogue_commun.filet_legendaire_apres": 30})
     reglages, alerte = effectifs(depot)
-    assert reglages["boosters"]["quotidien"]["filet_legendaire_apres"] == 30 and alerte is None
+    assert reglages["boosters"]["catalogue_commun"]["filet_legendaire_apres"] == 30 and alerte is None
 
 
 def test_effectifs_retombe_sur_le_fichier_si_la_base_est_injoignable():
@@ -89,7 +89,7 @@ def test_effectifs_ignore_un_reglage_disparu_du_fichier():
 
 
 def test_les_chiffres_du_jeu_sont_modifiables():
-    for chemin in ("boosters.quotidien.par_jour", "boosters.quotidien.emplacements", "boosters.ecoute.minutes_par_booster",
+    for chemin in ("boosters.mon_catalogue.cartes_min", "boosters.catalogue_commun.emplacements", "boosters.ecoute.minutes_par_booster",
                    "raretes.taux_standard.legendaire", "tirage.reserves.ecoute_ami", "tirage.usure.plancher",
                    "tirage.pitie.max_pct", "maitrise.seuils.artiste", "maitrise.points.morceau_par_ecoute",
                    "progression.xp.booster_quotidien", "progression.xp.nouvelle_carte.rare",
@@ -106,15 +106,15 @@ def test_identifiants_textes_et_simulations_exclus():
 
 
 def test_genre_type_et_bornes():
-    assert CHAMPS["boosters.quotidien.par_jour"].genre == "nombre" and not CHAMPS["boosters.quotidien.par_jour"].decimal
+    assert CHAMPS["boosters.mon_catalogue.cartes_min"].genre == "nombre" and not CHAMPS["boosters.mon_catalogue.cartes_min"].decimal
     assert CHAMPS["raretes.taux_standard.commune"].decimal  # taux : décimaux même si la valeur par défaut est entière
     assert CHAMPS["raretes.taux_standard.commune"].max == 100
-    assert CHAMPS["vinyles.bonus_booster.quotidien.probabilite_pct"].max == 100  # tout « _pct » plafonné à 100
+    assert CHAMPS["vinyles.bonus_booster.catalogue_commun.probabilite_pct"].max == 100  # tout « _pct » plafonné à 100
     assert CHAMPS["tirage.usure.plancher"].max == 1
     assert CHAMPS["echanges.meme_rarete"].genre == "booleen"
     assert CHAMPS["tirage.pitie.rarete_visee"].choix == tuple(REGLAGES["raretes"]["ordre"])
     assert CHAMPS["maitrise.seuils.artiste"].elements == ("Bronze", "Argent", "Or", "Platine", "Holo")
-    assert CHAMPS["boosters.quotidien.cartes"].lecture_seule  # suit le nombre d'emplacements
+    assert CHAMPS["boosters.catalogue_commun.cartes"].lecture_seule  # suit le nombre d'emplacements
     assert all(c.min is not None and c.min >= 0 for c in CHAMPS.values() if c.genre in ("nombre", "liste"))
 
 
@@ -136,19 +136,19 @@ def test_chaque_reglage_a_une_section_connue():
 
 def test_un_nouveau_parametre_apparait_sans_changer_le_code():
     reglages = copy.deepcopy(REGLAGES)
-    reglages["boosters"]["quotidien"]["pause_minutes"] = 5
+    reglages["boosters"]["catalogue_commun"]["pause_minutes"] = 5
     reglages["saisons"] = {"bonus_xp_pct": 10}
     champs = {c.chemin: c for c in admin.champs(reglages)}
     # Sans section dans config/reglages_admin.json : « Autres », modifiable tout de suite.
-    assert champs["boosters.quotidien.pause_minutes"].section == admin.SECTION_AUTRES
-    assert champs["boosters.quotidien.pause_minutes"].groupe == "Booster quotidien"
+    assert champs["boosters.catalogue_commun.pause_minutes"].section == admin.SECTION_AUTRES
+    assert champs["boosters.catalogue_commun.pause_minutes"].groupe == "Booster « Catalogue commun »"
     assert champs["saisons.bonus_xp_pct"].section == admin.SECTION_AUTRES
     assert champs["saisons.bonus_xp_pct"].libelle == "Bonus xp pct" and champs["saisons.bonus_xp_pct"].max == 100
 
 
 def test_motifs():
-    assert admin.correspond("boosters.*.cartes", "boosters.quotidien.cartes")
-    assert not admin.correspond("boosters.*.cartes", "boosters.quotidien.emplacements")
+    assert admin.correspond("boosters.*.cartes", "boosters.catalogue_commun.cartes")
+    assert not admin.correspond("boosters.*.cartes", "boosters.catalogue_commun.emplacements")
     assert admin.correspond("**.explication", "vinyles.bonus_booster.explication")
     assert admin.correspond("maitrise.**", "maitrise") and admin.correspond("tirage.poids_*", "tirage.poids_souhait_ami")
 
@@ -157,18 +157,19 @@ def test_motifs():
 
 
 @pytest.mark.parametrize("chemin,valeur,raison", [
-    ("boosters.quotidien.par_jour", -1, "sous le minimum"),
-    ("boosters.quotidien.par_jour", 1.5, "entier"),
-    ("boosters.quotidien.par_jour", True, "nombre"),
-    ("boosters.quotidien.par_jour", "2", "nombre"),
-    ("vinyles.bonus_booster.quotidien.probabilite_pct", 120, "dépasse le maximum"),
+    ("boosters.mon_catalogue.cartes_min", -1, "sous le minimum"),
+    ("boosters.mon_catalogue.cartes_min", 1.5, "entier"),
+    ("boosters.catalogue_commun.stickers", 7, "dépasse le maximum"),
+    ("boosters.mon_catalogue.cartes_min", True, "nombre"),
+    ("boosters.mon_catalogue.cartes_min", "2", "nombre"),
+    ("vinyles.bonus_booster.catalogue_commun.probabilite_pct", 120, "dépasse le maximum"),
     ("echanges.meme_rarete", 1, "oui ou non"),
     ("tirage.pitie.rarete_visee", "mythique", "choix possible"),
     ("maitrise.seuils.morceau", [0, 5, 20], "5 valeurs"),
     ("maitrise.seuils.morceau", [0, 5, 20, 50, 100.5], "entier"),
-    ("boosters.quotidien.emplacements", [], "au moins 1"),
-    ("boosters.quotidien.emplacements", [{"taux": "standard"}] * 13, "au plus 12"),
-    ("boosters.quotidien.emplacements", [{"taux": {"rare": 120}}], "entre 0 et 100"),
+    ("boosters.catalogue_commun.emplacements", [], "au moins 1"),
+    ("boosters.catalogue_commun.emplacements", [{"taux": "standard"}] * 13, "au plus 12"),
+    ("boosters.catalogue_commun.emplacements", [{"taux": {"rare": 120}}], "entre 0 et 100"),
     ("tirage.inconnu", 3, "pas un réglage modifiable"),
     ("raretes.ordre", ["a"], "pas un réglage modifiable"),
 ])
@@ -189,9 +190,9 @@ def test_ecoute_ami_reste_superieure_a_decouverte():
 
 
 def test_emplacement_ajoute_valide_si_cartes_suit():
-    emplacements = REGLAGES["boosters"]["quotidien"]["emplacements"] + [{"taux": {"epique": 90, "legendaire": 10}}]
-    assert any("7 emplacements" in r for r in admin.valider(REGLAGES, {"boosters.quotidien.emplacements": emplacements}))
-    assert admin.valider(REGLAGES, {"boosters.quotidien.emplacements": emplacements, "boosters.quotidien.cartes": 7}) == []
+    emplacements = REGLAGES["boosters"]["catalogue_commun"]["emplacements"] + [{"taux": {"epique": 90, "legendaire": 10}}]
+    assert any("9 emplacements" in r for r in admin.valider(REGLAGES, {"boosters.catalogue_commun.emplacements": emplacements}))
+    assert admin.valider(REGLAGES, {"boosters.catalogue_commun.emplacements": emplacements, "boosters.catalogue_commun.cartes": 9}) == []
 
 
 # --- Brouillon, accès et historique ---
@@ -278,12 +279,12 @@ def test_emplacement_ajoute_change_le_booster():
     from musytaste.catalogue import Carte
 
     depot = depot_admin()
-    emplacements = REGLAGES["boosters"]["quotidien"]["emplacements"] + [{"taux": {"legendaire": 100}}]
-    enregistrer(depot, {"boosters.quotidien.emplacements": emplacements, "boosters.quotidien.cartes": 7})
+    emplacements = REGLAGES["boosters"]["catalogue_commun"]["emplacements"] + [{"taux": {"legendaire": 100}}]
+    enregistrer(depot, {"boosters.catalogue_commun.emplacements": emplacements, "boosters.catalogue_commun.cartes": 9})
     reglages, _ = effectifs(depot)
     catalogue = [Carte(f"t:{r}", r, "morceau", "Morceau", r) for r in REGLAGES["raretes"]["ordre"]]
-    tirees = tirer_booster("quotidien", catalogue, reglages, random.Random(1))
-    assert len(tirees) == 7 and tirees[-1].rarete == "legendaire"
+    tirees = tirer_booster("catalogue_commun", catalogue, reglages, random.Random(1))
+    assert len(tirees) == 9 and tirees[-1].rarete == "legendaire"
 
 
 # --- Les deux dépôts ---

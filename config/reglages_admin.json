@@ -9,8 +9,9 @@
   ],
 
   "sections": [
-    { "titre": "Boosters", "aide": "Nombre de boosters, recharge et réserve.",
-      "motifs": ["boosters.*.cartes", "boosters.*.par_jour", "boosters.ecoute.minutes_par_booster",
+    { "titre": "Boosters", "aide": "Chaque jour, le joueur choisit UN booster : « Mon catalogue » (cartes qu'il a écoutées) ou « Catalogue commun » (tout le catalogue). Recharge et réserve du booster d'écoute, stickers des emballages.",
+      "motifs": ["boosters.*.cartes", "boosters.*.par_jour", "boosters.*.cartes_min", "boosters.*.stickers",
+                 "boosters.ecoute.minutes_par_booster",
                  "boosters.ecoute.plein_rendement_par_jour", "boosters.ecoute.minutes_par_booster_au_dela",
                  "boosters.ecoute.max_par_jour", "boosters.ecoute.reserve_max_non_reclames"] },
     { "titre": "Taux de rareté et garanties", "aide": "Chaque emplacement d'un booster tire une rareté : ses taux totalisent 100 %. Le nombre d'emplacements donne le nombre de cartes.",
@@ -22,7 +23,7 @@
       "motifs": ["tirage.usure.**", "tirage.pitie.**"] },
     { "titre": "Maîtrise", "aide": "Points gagnés par l'écoute et points nécessaires pour chaque palier.",
       "motifs": ["maitrise.**", "doublons.bonus_maitrise_pct_seuil_suivant", "doublons.bonus_hors_plafond_quotidien"] },
-    { "titre": "Parcours d'arrivée", "aide": "Déblocage du booster quotidien, XP de la fenêtre explicative, jeu de démo et cartes d'exemple. L'XP de tutoriel doit faire atteindre le niveau du booster quotidien.",
+    { "titre": "Parcours d'arrivée", "aide": "Déblocage des boosters du jour (choix entre « Mon catalogue » et « Catalogue commun »), XP de la fenêtre explicative, jeu de démo et cartes d'exemple. L'XP de tutoriel doit faire atteindre le niveau du booster quotidien.",
       "motifs": ["progression.niveau_booster_quotidien", "progression.xp.tutoriel", "parcours.**"] },
     { "titre": "XP et niveaux", "aide": "Gains d'XP (boosters, cartes, paliers, missions) et courbe des niveaux.",
       "motifs": ["progression.**"] },
@@ -39,7 +40,8 @@
   "noms": {
     "commune": "Commune", "peu_commune": "Peu commune", "rare": "Rare", "epique": "Épique", "legendaire": "Légendaire",
     "bronze": "Bronze", "argent": "Argent", "or": "Or", "platine": "Platine", "holo": "Holo",
-    "quotidien": "Booster quotidien", "ecoute": "Booster d'écoute",
+    "mon_catalogue": "Booster « Mon catalogue »", "catalogue_commun": "Booster « Catalogue commun »",
+    "demo": "Booster de démo", "quotidien": "Booster quotidien", "ecoute": "Booster d'écoute",
     "morceau": "Morceau", "artiste": "Artiste", "album": "Album", "album_label_genre_producteur": "Album, label, genre, producteur",
     "ton_ecoute": "Ton écoute", "affinite": "Affinité", "ecoute_ami": "Écoute ami", "decouverte": "Découverte",
     "haute": "Confiance haute", "moyenne": "Confiance moyenne", "historique": "Historique importé"
@@ -57,6 +59,10 @@
       "aide": "Une carte par emplacement. « Taux standard » reprend les taux standard ; sinon, taux propres à l'emplacement." },
     { "motif": "boosters.*.filet_legendaire_apres", "libelle": "Légendaire garantie après (boosters)", "min": 1 },
     { "motif": "boosters.ecoute.minutes_par_booster", "libelle": "Minutes d'écoute par booster", "min": 1 },
+    { "motif": "boosters.*.cartes_min", "libelle": "Cartes écoutées nécessaires", "min": 1,
+      "aide": "En dessous, le booster « Mon catalogue » est indisponible et l'app explique pourquoi." },
+    { "motif": "boosters.*.stickers", "libelle": "Stickers sur l'emballage", "max": 6,
+      "aide": "Artistes, albums ou morceaux pris au hasard dans le périmètre du booster ; ils ne disent rien des cartes tirées." },
     { "motif": "boosters.ecoute.plein_rendement_par_jour", "libelle": "Boosters à plein rendement par jour" },
     { "motif": "boosters.ecoute.minutes_par_booster_au_dela", "libelle": "Minutes par booster au-delà", "min": 1 },
     { "motif": "boosters.ecoute.max_par_jour", "libelle": "Maximum par jour" },

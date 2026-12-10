@@ -119,11 +119,17 @@ def inconnues(
     cartes: list[Carte], exemplaires: dict, maitrises: dict[str, Maitrise], reglages: dict, prefixe: str
 ) -> list[CarteInconnue]:
     """Cartes non possédées sur lesquelles le joueur a déjà des points ; une carte sans point n'y est pas."""
-    choisies = [
-        c for c in cartes
+    a_obtenir = ids_a_obtenir(cartes, exemplaires, maitrises)
+    return masquer_cartes([c for c in cartes if c.id in a_obtenir], maitrises, reglages, prefixe)
+
+
+def ids_a_obtenir(cartes: list[Carte], exemplaires: dict, maitrises: dict[str, Maitrise]) -> set[str]:
+    """Identifiants des cartes « à obtenir » : non possédées, avec des points de pré-maîtrise. Leur nom
+    est caché partout (collection, fiches, stickers des boosters)."""
+    return {
+        c.id for c in cartes
         if c.id not in exemplaires and (m := maitrises.get(c.id)) is not None and m.en_attente > 0
-    ]
-    return masquer_cartes(choisies, maitrises, reglages, prefixe)
+    }
 
 
 def liees_pour_joueur(

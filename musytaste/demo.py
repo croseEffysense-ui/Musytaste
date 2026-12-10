@@ -7,8 +7,10 @@ aucune écoute, et à la carte annotée de la fenêtre explicative. Noms invent�
 
 import random
 from dataclasses import dataclass
+from datetime import date
 
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, id_carte
+from musytaste import stickers
 from musytaste.collection import CarteInconnue, masquer, progression_maitrise
 from musytaste.ecoutes import MOTS_A, MOTS_B
 from musytaste.maitrise import Maitrise, seuils
@@ -88,3 +90,9 @@ def carte_exemple(reglages: dict) -> CarteExemple:
     points = valeurs[rang] + round((suivant - valeurs[rang]) * part) if suivant else valeurs[rang]
     maitrise = Maitrise(points, paliers[rang], suivant, paliers[rang + 1] if suivant else None)
     return CarteExemple(carte, maitrise, progression_maitrise(maitrise))
+
+
+def stickers_de_demo(reglages: dict, jour: date) -> list[stickers.Sticker]:
+    """Stickers du booster de démo : pris dans le jeu fictif, les mêmes toute la journée."""
+    return stickers.choisir(jeu_de_demo(reglages), {}, reglages["boosters"]["demo"]["stickers"],
+                            f"stickers:demo:{jour.isoformat()}")

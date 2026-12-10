@@ -1,9 +1,11 @@
-"""Démo Musytaste : booster quotidien, collection et compte Spotify.
+"""Démo Musytaste : boosters du jour (au choix), collection et compte Spotify.
 
 L'interface se dévoile au fil du parcours d'arrivée (`musytaste.parcours`) : chaque écran demande
 seulement à `parcours.visibles` ce qu'il doit montrer.
 """
 
+import hashlib
+import json
 import random
 import uuid
 from datetime import datetime, timezone
@@ -44,9 +46,9 @@ from musytaste.jeu import (
     BoosterDejaOuvert,
     BoosterEnCours,
     BoosterOuvert,
+    CatalogueTropPetit,
     CatalogueVide,
     CompteNonValide,
-    booster_quotidien_disponible,
     choisir_pseudo,
     crediter_cartes_retournees,
     crediter_vinyles_apercu,
@@ -67,6 +69,13 @@ from musytaste.reglages import charger as charger_defauts, effectifs
 st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout="centered")
 
 MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écoutes des joueurs."
+# Apparence de chaque booster dans le composant : titre, logo et thème (couleur de l'emballage).
+PRESENTATION_BOOSTERS = {
+    jeu.MON_CATALOGUE: {"titre": "Mon catalogue", "logo": "🎧", "theme": "mon_catalogue"},
+    jeu.CATALOGUE_COMMUN: {"titre": "Catalogue commun", "logo": "🌍", "theme": "commun"},
+    jeu.ANCIEN_QUOTIDIEN: {"titre": "Booster du jour", "logo": "🎴", "theme": "commun"},
+    "demo": {"titre": "Booster démo", "logo": "🎴", "theme": "demo"},
+}
 
 # Onglets de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
 # L'écran « compte » n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau.
@@ -1064,28 +1073,40 @@ def cartes_du_booster(joueur_id: str | None) -> None:
     )
     if suivi and positions:
         crediter_retournees(joueur_id, booster, positions)
+    if hors := len(getattr(booster, "hors_perimetre", ())):
+        st.caption(f"{hors} carte{'s' if hors > 1 else ''} tirée{'s' if hors > 1 else ''} hors de votre catalogue : "
+                   "il n'avait pas encore de carte de cette rareté.")
 
 
-def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> None:
+def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime, type_booster: str) -> None:
     """Déclenché par le glissement sur le paquet ou par le bouton « Ouvrir sans glisser »."""
     if joueur_id is None:
         # Mode démo (jeu fictif de musytaste.demo) : rien n'est lu ni écrit dans la base, ni XP, ni Vinyles,
         # ni compteur de tirages, ni « premier tirage ».
-        garder_booster(tirer_booster("quotidien", cartes_du_jeu, REGLAGES, random.Random()))
+        garder_booster(tirer_booster("demo", cartes_du_jeu, REGLAGES, random.Random()))
         st.rerun()
+    st.session_state.pop("choix_booster", None)  # ouvert ou refusé : le choix est à refaire ou terminé
     try:
         garder_booster(ouvrir_booster_quotidien(
-            depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, entites=entites_du_catalogue()
+            depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, entites=entites_du_catalogue(),
+            type_booster=type_booster,
         ))
         demander_synchro_xp()  # paliers atteints à l'obtention (pré-maîtrise)
         premier_booster_ouvert(joueur_id)
         st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
     except BoosterDejaOuvert:
-        st.warning("Booster déjà ouvert aujourd'hui.")
+        st.warning("Vous avez déjà ouvert votre booster du jour.")
     except BoosterEnCours:
         st.warning("Un booster est déjà en cours d'ouverture.")
+    except CatalogueTropPetit as erreur:
+        st.warning(message_catalogue_trop_petit(erreur.ecoutees, erreur.minimum))
     except CatalogueVide:
         st.info(MESSAGE_CATALOGUE_VIDE)
+
+
+def message_catalogue_trop_petit(ecoutees: int, minimum: int) -> str:
+    return (f"{ecoutees} / {minimum} cartes écoutées : écoutez encore un peu de musique pour ouvrir "
+            "« Mon catalogue ».")
 
 
 def premier_booster_ouvert(joueur_id: str) -> None:
@@ -1100,11 +1121,48 @@ def premier_booster_ouvert(joueur_id: str) -> None:
         pass
 
 
-def booster_disponible(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> bool:
+def booster_disponible(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> tuple[bool, str | None]:
+    """(un booster à ouvrir, type du booster du jour déjà ouvert aujourd'hui)."""
     if joueur_id is None:
         # En démo, on peut toujours ouvrir un nouveau paquet ; le dernier booster reste affiché jusque-là.
-        return bool(cartes_du_jeu) and not st.session_state.get("booster")
-    return bool(cartes_du_jeu) and booster_quotidien_disponible(depot(), joueur_id, maintenant, REGLAGES)
+        return bool(cartes_du_jeu) and not st.session_state.get("booster"), None
+    choix = jeu.choix_du_jour(depot(), joueur_id, maintenant, REGLAGES)
+    return bool(cartes_du_jeu) and choix is None, choix
+
+
+def options_du_jour(joueur_id: str, cartes_du_jeu: list, maintenant: datetime) -> list[dict]:
+    """Les deux boosters du jour pour le composant : apparence, nombre de cartes, stickers et disponibilité."""
+    try:
+        perimetre = jeu.perimetre_mon_catalogue(depot(), joueur_id, cartes_du_jeu, entites_du_catalogue(), REGLAGES)
+    except Exception:  # noqa: BLE001 — base injoignable : « Mon catalogue » indisponible, le commun reste proposé
+        perimetre = {}
+    possedees, maitrises = collection_du_joueur(joueur_id)[0], maitrises_du_joueur(joueur_id)
+    minimum = REGLAGES["boosters"][jeu.MON_CATALOGUE]["cartes_min"]
+    options = []
+    for type_booster in jeu.TYPES_QUOTIDIENS:
+        manque = jeu.cartes_manquantes(perimetre, REGLAGES) if type_booster == jeu.MON_CATALOGUE else 0
+        stickers = jeu.stickers_du_jour(type_booster, joueur_id, cartes_du_jeu, perimetre, possedees, maitrises,
+                                        maintenant, REGLAGES)
+        options.append({
+            "type": type_booster, **PRESENTATION_BOOSTERS[type_booster],
+            "nombre": len(REGLAGES["boosters"][type_booster]["emplacements"]),
+            "stickers": composant_booster.donnees_stickers(stickers),
+            "disponible": not manque,
+            "raison": f"{len(perimetre)} / {minimum} cartes écoutées" if manque else "",
+        })
+    return options
+
+
+def paquet_a_ouvrir(joueur_id: str | None, type_booster: str, cartes_du_jeu: list, maintenant: datetime,
+                    stickers: list[dict]) -> None:
+    """Le paquet choisi, à déchirer ; l'animation d'ouverture est celle du composant."""
+    presentation = PRESENTATION_BOOSTERS[type_booster]
+    nombre = len(REGLAGES["boosters"][type_booster]["emplacements"])
+    dechire = composant_booster.paquet_ferme(
+        presentation["titre"], nombre, presentation["theme"], presentation["logo"], stickers, vue=type_booster
+    )
+    if dechire or st.button("Ouvrir sans glisser", type="tertiary"):
+        ouvrir_booster(joueur_id, cartes_du_jeu, maintenant, type_booster)
 
 
 LARGEUR_BOOSTER = 704  # px : le booster garde sa taille de page étroite dans la collection, affichée en large
@@ -1115,23 +1173,37 @@ def section_boosters(joueur_id: str | None, cartes_du_jeu: list) -> None:
     pendant l'attente du suivant. Sa clé suit cet état : le choix du joueur (replier, déplier) est gardé
     tant que l'état ne change pas, puis la section reprend son état par défaut."""
     maintenant = datetime.now(timezone.utc)
-    disponible = booster_disponible(joueur_id, cartes_du_jeu, maintenant)
+    disponible, choix = booster_disponible(joueur_id, cartes_du_jeu, maintenant)
     etat = "a_ouvrir" if disponible else "ouvert" if st.session_state.get("booster") else "attente"
     titre = f"Boosters ({int(disponible)})" if joueur_id else "Booster démo"
     with st.expander(titre, expanded=etat != "attente", key=f"boosters_{etat}"):
         with st.container(width=LARGEUR_BOOSTER):
-            contenu_boosters(joueur_id, cartes_du_jeu, maintenant, disponible)
+            contenu_boosters(joueur_id, cartes_du_jeu, maintenant, disponible, choix)
 
 
-def contenu_boosters(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime, disponible: bool) -> None:
-    """Paquet à ouvrir, cartes à retourner ou compte à rebours, et l'outil de debug de l'aperçu."""
+def contenu_boosters(
+    joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime, disponible: bool, choix: str | None = None
+) -> None:
+    """Choix du booster du jour, paquet à ouvrir, cartes à retourner ou compte à rebours, et l'outil de
+    debug de l'aperçu. `choix` : type du booster du jour déjà ouvert aujourd'hui."""
     booster = st.session_state.get("booster")
+    if disponible and joueur_id is None:
+        stickers = composant_booster.donnees_stickers(demo.stickers_de_demo(REGLAGES, jeu.jour_de_jeu(maintenant, REGLAGES)))
+        paquet_a_ouvrir(None, "demo", cartes_du_jeu, maintenant, stickers)
+        return
     if disponible:
-        nombre = len(REGLAGES["boosters"]["quotidien"]["emplacements"])
-        titre = "Booster du jour" if joueur_id else "Booster démo"
-        dechire = composant_booster.paquet_ferme(titre, nombre)
-        if dechire or st.button("Ouvrir sans glisser", type="tertiary"):
-            ouvrir_booster(joueur_id, cartes_du_jeu, maintenant)
+        options = options_du_jour(joueur_id, cartes_du_jeu, maintenant)
+        choisi = next((o for o in options if o["type"] == st.session_state.get("choix_booster") and o["disponible"]), None)
+        if choisi is None:
+            vue = hashlib.sha1(json.dumps(options, sort_keys=True).encode()).hexdigest()[:12]
+            if type_choisi := composant_booster.choix_boosters(options, vue):
+                st.session_state["choix_booster"] = type_choisi
+                st.rerun()
+            return
+        if st.button("← Changer de booster", type="tertiary"):
+            st.session_state.pop("choix_booster", None)
+            st.rerun()
+        paquet_a_ouvrir(joueur_id, choisi["type"], cartes_du_jeu, maintenant, choisi["stickers"])
         return
 
     if booster:
@@ -1141,18 +1213,25 @@ def contenu_boosters(joueur_id: str | None, cartes_du_jeu: list, maintenant: dat
             st.rerun()
     elif joueur_id and cartes_du_jeu:
         secondes = (prochain_booster_quotidien(maintenant, REGLAGES) - maintenant).total_seconds()
-        if composant_booster.paquet_vide(max(0, round(secondes))):
+        presentation = PRESENTATION_BOOSTERS.get(choix or "", {})
+        if composant_booster.paquet_vide(max(0, round(secondes)), presentation.get("titre", ""),
+                                         presentation.get("theme", ""), presentation.get("logo", "🎴")):
             st.rerun()
 
     # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU), pour l'administrateur s'il est désigné.
+    # Il ouvre un booster du même type que le choix du jour (catalogue commun s'il n'y en a pas encore).
+    type_debug = choix if choix in jeu.TYPES_QUOTIDIENS else jeu.CATALOGUE_COMMUN
     if joueur_id and cartes_du_jeu and outils_de_test() and st.button("🛠️ Debug : ouvrir un autre booster"):
         try:
             garder_booster(ouvrir_booster_quotidien(
                 depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, ignorer_limite=True,
-                entites=entites_du_catalogue(),
+                entites=entites_du_catalogue(), type_booster=type_debug,
             ))
         except BoosterEnCours:
             st.warning("Un booster est déjà en cours d'ouverture.")
+            return
+        except CatalogueTropPetit as erreur:
+            st.warning(message_catalogue_trop_petit(erreur.ecoutees, erreur.minimum))
             return
         demander_synchro_xp()
         premier_booster_ouvert(joueur_id)
@@ -1288,7 +1367,8 @@ def fermer_la_fenetre() -> None:
     niveau = progression.etat_niveau(apres, REGLAGES).niveau
     message = f"+{nombre(apres - avant)} XP : niveau {niveau} ! " if apres > avant else ""
     if niveau >= REGLAGES["progression"]["niveau_booster_quotidien"]:
-        message += "🎉 Le booster quotidien est débloqué : il vous attend en haut de la Collection, dans « Boosters »."
+        message += ("🎉 Les boosters du jour sont débloqués : chaque jour, choisissez « Mon catalogue » ou "
+                    "« Catalogue commun », en haut de la Collection, dans « Boosters ».")
     if message:
         st.session_state["message_parcours"] = message
 

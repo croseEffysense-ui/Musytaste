@@ -46,10 +46,25 @@
   },
 
   "boosters": {
-    "quotidien": {
-      "cartes": 6,
-      "par_jour": 1,
+    "mon_catalogue": {
+      "cartes": 5,
+      "cartes_min": 5,
+      "stickers": 3,
       "emplacements": [
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
+        { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
+      ],
+      "filet_legendaire_apres": 25
+    },
+    "catalogue_commun": {
+      "cartes": 8,
+      "stickers": 4,
+      "emplacements": [
+        { "taux": "standard" },
+        { "taux": "standard" },
         { "taux": "standard" },
         { "taux": "standard" },
         { "taux": "standard" },
@@ -58,6 +73,18 @@
         { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
       ],
       "filet_legendaire_apres": 25
+    },
+    "demo": {
+      "cartes": 6,
+      "stickers": 4,
+      "emplacements": [
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": "standard" },
+        { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
+        { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
+      ]
     },
     "ecoute": {
       "cartes": 2,
@@ -97,7 +124,8 @@
   "vinyles": {
     "bonus_booster": {
       "explication": "Récompense directe en Vinyles, en plus des cartes (aucune carte n'est remplacée). probabilite_pct : chance qu'un booster en contienne une ; montants : Vinyles -> poids du tirage.",
-      "quotidien": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 } },
+      "mon_catalogue": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 } },
+      "catalogue_commun": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 } },
       "ecoute": { "probabilite_pct": 25, "montants": { "5": 80, "15": 18, "50": 2 } }
     },
     "simulation": {

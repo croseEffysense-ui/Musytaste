@@ -92,6 +92,24 @@ def points_gagnes(
     return gains
 
 
+def cartes_ecoutees(historique: list[EcouteHistorique], entites: list[Entite], reglages: dict) -> dict[str, int]:
+    """Cartes que le joueur a écoutées (périmètre du booster « Mon catalogue ») et leur nombre d'écoutes
+    valides : le morceau, son album et tous ses artistes, featurings compris, quelle que soit la part écoutée."""
+    seuil_valide = reglages["anti_triche"]["ecoute_valide_secondes"]
+    morceaux = {e.id: e for e in entites if e.categorie == "morceau"}
+    ecoutes: dict[str, int] = {}
+    for ecoute in historique:
+        morceau = morceaux.get(ecoute.morceau_id)
+        if morceau is None or ecoute.duree_ecoutee_s < seuil_valide:
+            continue
+        ids = [morceau.carte_id, *(id_carte("artiste", a) for a in dict.fromkeys(morceau.artistes))]
+        if morceau.album_id:
+            ids.append(id_carte("album", morceau.album_id))
+        for carte_id in ids:
+            ecoutes[carte_id] = ecoutes.get(carte_id, 0) + 1
+    return ecoutes
+
+
 def calculer(
     historique: list[EcouteHistorique],
     entites: list[Entite],

@@ -21,10 +21,12 @@ create table if not exists collection (
     primary key (joueur_id, carte_id)
 );
 
+-- type : mon_catalogue ou catalogue_commun (boosters du jour, un seul des deux par jour : même clé
+-- 'quotidien:<jour>', voir plus bas), ecoute, ou quotidien (ancien booster unique, gardé pour l'historique).
 create table if not exists boosters (
     id bigint generated always as identity primary key,
     joueur_id uuid not null references joueurs(id) on delete cascade,
-    type text not null check (type in ('quotidien', 'ecoute')),
+    type text not null check (type in ('quotidien', 'ecoute', 'mon_catalogue', 'catalogue_commun')),
     cartes text[] not null,
     ouvert_le timestamptz not null default now()
 );

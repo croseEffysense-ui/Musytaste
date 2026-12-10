@@ -76,7 +76,19 @@ def booster(app: AppTest) -> dict:
     return composants(app, "musytaste_booster")[0]
 
 
-def ouvrir(app: AppTest) -> AppTest:
+def choisir(app: AppTest, type_booster: str = "catalogue_commun") -> AppTest:
+    """Touche un des deux boosters du jour : AppTest ne sait pas toucher le composant, on pose donc
+    en session le choix que son toucher enregistre."""
+    app.session_state["choix_booster"] = type_booster
+    app.run()
+    assert not app.exception
+    return app
+
+
+def ouvrir(app: AppTest, type_booster: str = "catalogue_commun") -> AppTest:
+    """Ouvre le booster affiché ; pour un joueur connecté, choisit d'abord un des deux boosters du jour."""
+    if not any(b.label == BOUTON_OUVRIR for b in app.button) and booster(app)["etat"] == "choix":
+        choisir(app, type_booster)
     next(b for b in app.button if b.label == BOUTON_OUVRIR).click().run()
     assert not app.exception
     return app
@@ -145,9 +157,11 @@ def test_simulation_construit_le_catalogue():
     app = remplir_catalogue()
     assert "joueur_id" in app.session_state  # un joueur fictif est créé et connecté
     assert any("écoutes fictives simulées" in s.value for s in app.success)
-    assert booster(app)["titre"] == "Booster du jour"
+    choix = booster(app)
+    assert choix["etat"] == "choix"
+    assert [o["titre"] for o in choix["options"]] == ["Mon catalogue", "Catalogue commun"]
     ouvrir(app)
-    assert len(app.session_state["booster"]) == 6
+    assert len(app.session_state["booster"]) == REGLAGES["boosters"]["catalogue_commun"]["cartes"]
     assert any("1er tirage du jeu" in c for c in booster(app)["cartes"])
     assert cartes_affichees(aller(app, "collection"))
 
@@ -155,7 +169,10 @@ def test_simulation_construit_le_catalogue():
 def test_l_app_affiche_six_cartes_apres_ouverture():
     remplir_catalogue()
     app = AppTest.from_file("../app.py").run()
-    assert booster(app) == {"etat": "ferme", "titre": "Booster démo", "nombre": 6}
+    paquet = booster(app)
+    assert {k: paquet[k] for k in ("etat", "titre", "nombre", "theme")} == {
+        "etat": "ferme", "titre": "Booster démo", "nombre": 6, "theme": "demo"}
+    assert len(paquet["stickers"]) == REGLAGES["boosters"]["demo"]["stickers"]  # stickers du jeu fictif
     ouvrir(app)
     contenu = booster(app)
     assert contenu["etat"] == "ouvert"
@@ -178,7 +195,7 @@ def test_joueur_connecte_un_seul_booster_par_jour():
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
-    assert booster(app)["etat"] == "ferme"
+    assert booster(app)["etat"] == "choix"
     ouvrir(app)
     assert booster(app)["etat"] == "ouvert"
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
@@ -699,7 +716,7 @@ def test_import_automatique_avec_l_acces_garde(monkeypatch):
     assert not app.exception
     assert any("Écoutes Spotify importées" in s.value for s in app.success)
     assert app.session_state["spotify_jeton"] == "t2"
-    assert booster(app)["etat"] == "ferme"  # le catalogue s'est rempli
+    assert booster(app)["etat"] == "choix"  # le catalogue s'est rempli : choix du booster du jour
 
 
 def test_acces_spotify_refuse_est_oublie(monkeypatch):
@@ -910,7 +927,7 @@ def test_bandeau_affiche_le_solde_de_vinyles():
 def test_booster_d_un_joueur_connecte_a_une_7e_carte_des_vinyles():
     app = ouvrir_booster_du_jour(mode_apercu=False)
     contenu = booster(app)
-    tirees = len(REGLAGES["boosters"]["quotidien"]["emplacements"])
+    tirees = len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"])
     assert len(contenu["cartes"]) == tirees + 1
     assert "mt-carte-vinyles" in contenu["cartes"][-1]  # face cachée comme les autres, en dernier
     assert contenu["dos"][-1].startswith("<svg") and contenu["dos"][0] == "🎴"
@@ -1012,8 +1029,8 @@ def test_valeur_refusee_affiche_la_raison_et_n_enregistre_rien():
 def test_modification_enregistree_appliquee_tout_de_suite_et_historisee():
     remplir_catalogue()
     app = section(ecran_admin(), "Taux de rareté et garanties")
-    app.button(key="admin:boosters.quotidien.emplacements:ajouter:0").click().run()
-    assert app.session_state["admin_brouillon"]["boosters.quotidien.cartes"] == 7  # suit les emplacements
+    app.button(key="admin:boosters.demo.emplacements:ajouter:0").click().run()
+    assert app.session_state["admin_brouillon"]["boosters.demo.cartes"] == 7  # suit les emplacements
     assert app.button(key="admin_enregistrer").label == "Enregistrer (2)"
     app.button(key="admin_enregistrer").click().run()
     assert not app.exception
@@ -1048,8 +1065,8 @@ def test_annuler_puis_tout_remettre_par_defaut():
 def test_section_boosters_ouverte_avec_un_booster_puis_fermee_en_attente():
     app = joueur_connecte()
     premiere = next(e for e in app.expander if not e.label.startswith("🛠️"))
-    assert premiere.label == "Boosters (1)" and premiere.proto.expanded
-    assert booster(app)["etat"] == "ferme"
+    assert premiere.label == "Boosters (1)" and premiere.proto.expanded  # un booster à ouvrir : l'un des deux
+    assert booster(app)["etat"] == "choix"
     ouvrir(app)
     # Cartes à retourner : la section reste ouverte, il n'y a plus de booster à ouvrir.
     assert expander(app, "Boosters").label == "Boosters (0)" and expander(app, "Boosters").proto.expanded
@@ -1061,6 +1078,54 @@ def test_section_boosters_ouverte_avec_un_booster_puis_fermee_en_attente():
     section = expander(retour, "Boosters")
     assert section.label == "Boosters (0)" and not section.proto.expanded
     assert booster(retour)["etat"] == "vide"  # le compte à rebours reste dans la section
+
+
+# --- Choix entre les deux boosters du jour ---
+
+
+def test_choix_des_deux_boosters_du_jour_avec_leurs_cartes_et_stickers():
+    app = remplir_catalogue()  # joueur fictif : ses écoutes simulées remplissent « Mon catalogue »
+    choix = booster(app)
+    assert choix["etat"] == "choix"
+    options = {o["type"]: o for o in choix["options"]}
+    for type_booster in ("mon_catalogue", "catalogue_commun"):
+        conf = REGLAGES["boosters"][type_booster]
+        assert options[type_booster]["nombre"] == conf["cartes"] and options[type_booster]["disponible"]
+        assert 0 < len(options[type_booster]["stickers"]) <= conf["stickers"]
+        # Un sticker ne porte jamais d'identifiant de carte (ni donc de la source d'écoute).
+        assert all(set(s) == {"categorie", "nom", "masque", "rotation", "couleur", "icone"}
+                   for s in options[type_booster]["stickers"])
+    assert options["mon_catalogue"]["theme"] != options["catalogue_commun"]["theme"]
+
+
+def test_mon_catalogue_indisponible_sans_ecoute_avec_explication():
+    app = joueur_connecte()  # aucune écoute : « Mon catalogue » est vide
+    options = {o["type"]: o for o in booster(app)["options"]}
+    minimum = REGLAGES["boosters"]["mon_catalogue"]["cartes_min"]
+    assert not options["mon_catalogue"]["disponible"] and options["mon_catalogue"]["raison"] == f"0 / {minimum} cartes écoutées"
+    assert options["catalogue_commun"]["disponible"]
+    # Même forcé (choix posé en session), le paquet indisponible n'est pas proposé : retour au choix.
+    choisir(app, "mon_catalogue")
+    assert booster(app)["etat"] == "choix"
+
+
+def test_choisir_mon_catalogue_changer_d_avis_puis_ouvrir():
+    app = remplir_catalogue()
+    choisir(app, "mon_catalogue")
+    paquet = booster(app)
+    assert (paquet["etat"], paquet["titre"], paquet["theme"]) == ("ferme", "Mon catalogue", "mon_catalogue")
+    assert paquet["nombre"] == REGLAGES["boosters"]["mon_catalogue"]["cartes"] and paquet["stickers"]
+    next(b for b in app.button if b.label == "← Changer de booster").click().run()
+    assert booster(app)["etat"] == "choix"
+    ouvrir(app, "mon_catalogue")
+    assert len(app.session_state["booster"]) == REGLAGES["boosters"]["mon_catalogue"]["cartes"]
+    # Nouvelle visite le même jour : l'autre booster n'est plus proposé ; le paquet ouvert rappelle le choix.
+    retour = AppTest.from_file("../app.py")
+    retour.session_state["joueur_id"] = app.session_state["joueur_id"]
+    retour.run()
+    vide = booster(retour)
+    assert vide["etat"] == "vide" and vide["choix"] == "Mon catalogue" and vide["theme"] == "mon_catalogue"
+    assert not any(b.label == BOUTON_OUVRIR for b in retour.button)
 
 
 def test_ouverture_complete_depuis_la_collection(retournees):

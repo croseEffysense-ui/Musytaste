@@ -8,6 +8,8 @@ Chaque règle rend la liste de ses problèmes, en français (vide si tout va bie
 import re
 
 TOLERANCE = 1e-6  # écart toléré sur un total de 100 % (taux décimaux)
+BOOSTERS_DU_JOUR = ("mon_catalogue", "catalogue_commun")  # les mêmes que jeu.TYPES_QUOTIDIENS
+BOOSTERS_SANS_VINYLES = ("demo",)  # le booster de démo ne rapporte rien
 
 
 def _pct(valeur: float) -> str:
@@ -118,6 +120,8 @@ def vinyles(r: dict) -> list[str]:
             if not 0 < raretes["vinyles_doublon"][rarete] < raretes["cout_fabrication"][rarete]:
                 problemes.append(f"Vinyles ({rarete}) : un doublon rapporte plus de 0 et moins que le coût de fabrication.")
     for type_booster in r["boosters"]:
+        if type_booster in BOOSTERS_SANS_VINYLES:
+            continue
         conf = r["vinyles"]["bonus_booster"].get(type_booster)
         if conf is None:
             problemes.append(f"Vinyles : le booster {type_booster} n'a pas de bonus.")
@@ -126,6 +130,18 @@ def vinyles(r: dict) -> list[str]:
             problemes.append(f"Vinyles ({type_booster}) : la probabilité de bonus est entre 0 et 100 %.")
         if not conf["montants"] or not all(int(m) > 0 and p > 0 for m, p in conf["montants"].items()):
             problemes.append(f"Vinyles ({type_booster}) : les montants et leurs poids sont positifs.")
+    return problemes
+
+
+def boosters_du_jour(r: dict) -> list[str]:
+    """Les deux boosters du jour existent ; « Mon catalogue » demande au moins une carte écoutée ;
+    le nombre de stickers de chaque booster est positif ou nul."""
+    problemes = [f"Booster {t} : absent des réglages." for t in BOOSTERS_DU_JOUR if t not in r["boosters"]]
+    if "mon_catalogue" in r["boosters"] and r["boosters"]["mon_catalogue"].get("cartes_min", 0) < 1:
+        problemes.append("Booster mon_catalogue : il faut au moins 1 carte écoutée pour l'ouvrir.")
+    for type_booster, booster in r["boosters"].items():
+        if booster.get("stickers", 0) < 0:
+            problemes.append(f"Booster {type_booster} : le nombre de stickers est positif ou nul.")
     return problemes
 
 
@@ -204,7 +220,7 @@ def parcours(r: dict) -> list[str]:
 
 
 REGLES = (taux_a_100, emplacements_des_boosters, reserves_de_tirage, maitrise, xp, vinyles,
-          boosters_d_ecoute, tirage, pseudo, parcours)
+          boosters_du_jour, boosters_d_ecoute, tirage, pseudo, parcours)
 
 
 def incoherences(reglages: dict) -> list[str]:

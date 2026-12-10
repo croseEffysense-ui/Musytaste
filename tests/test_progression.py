@@ -244,7 +244,7 @@ def simuler(profil: dict, rng: random.Random) -> dict[int, int]:
     possedees: set[int] = set()
     xp, jours, niveau = 0, {}, 1
     for jour in range(1, conf["jours_max"] + 1):
-        tirages = ["quotidien"] + ["ecoute"] * ecoute_par_jour
+        tirages = ["catalogue_commun"] + ["ecoute"] * ecoute_par_jour
         nouvelles = {}
         for type_booster in tirages:
             for emplacement in boosters[type_booster]["emplacements"]:

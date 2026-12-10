@@ -4,16 +4,23 @@ Composant Streamlit (st.components.v2) écrit dans le code : HTML, CSS et JS, sa
 Le geste ne fait qu'envoyer un signal à Python : le tirage et la limite d'un booster par jour
 restent dans `musytaste/`.
 
-Trois états, choisis par `app.py` :
+Quatre états, choisis par `app.py` :
+- « choix » : les deux boosters du jour côte à côte (même sur téléphone) ; un toucher en choisit un ;
 - « ferme » : le paquet scellé, à déchirer en glissant le long des pointillés ;
 - « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes d'un coup ;
   la dernière peut être la carte des Vinyles gagnés, avec son propre dos. Chaque retournement envoie
   à Python la liste des cartes retournées (pour créditer leur XP mise de côté à l'ouverture) et
   prévient le bandeau (composant_bandeau, événement « musytaste-xp ») pour qu'il anime l'XP tout de suite ;
 - « vide » : le paquet déjà ouvert et le compte à rebours jusqu'au prochain booster.
+
+Chaque paquet a un thème (couleur) et des stickers collés sur son emballage, dessinés ici à partir des
+données de `musytaste.stickers` : forme selon le type, icône du type, nom, couleur de la rareté, rotation.
 """
 
 import streamlit as st
+
+from interface import COULEURS, icone_svg
+from musytaste.stickers import Sticker
 
 # Préfixe « mb- » : le composant n'isole pas ses styles (la face des cartes reprend ceux de interface.py).
 CSS = """
@@ -59,6 +66,44 @@ CSS = """
 .mb-vide { cursor: default; filter: grayscale(1) opacity(0.5); }
 .mb-vide .mb-corps::after { display: none; }
 
+/* Thèmes : seul le dégradé change (taille et position restent celles de .mb-haut et .mb-corps, pour que
+   le haut détaché prolonge le corps). « commun » et « demo » gardent le dégradé d'origine. */
+.mb-theme-mon_catalogue .mb-haut, .mb-theme-mon_catalogue .mb-corps {
+  background-image: linear-gradient(160deg, #b8195a 0%, #e0582a 55%, #f0a41c 100%); }
+
+/* Stickers : posés en absolu sur le corps, sous le reflet (.mb-corps::after, dessiné après eux).
+   Un liseré blanc (bordure) découpe l'autocollant ; l'anneau intérieur (ombre « inset ») prend la
+   couleur de la rareté (--c) ; --r est l'inclinaison propre à chaque sticker. */
+.mb-sticker { position: absolute; display: inline-flex; align-items: center; gap: 3px; max-width: 46%;
+  box-sizing: border-box; padding: 2px 7px 2px 4px; font-size: 0.62rem; font-weight: 700; line-height: 1.3;
+  color: #1d1d1f; background: #fffdf7; border: 2px solid #fff; transform: rotate(var(--r));
+  box-shadow: inset 0 0 0 1.5px var(--c), 0 2px 4px rgba(0, 0, 0, 0.35); }
+.mb-sticker svg { width: 1.2em; height: 1.2em; flex: none; color: var(--c); fill: currentColor; }
+.mb-sticker-nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Une forme par type : rond (artiste), carré (album), étiquette aux coins alternés (morceau). */
+.mb-sticker-artiste { border-radius: 999px; }
+.mb-sticker-album { border-radius: 3px; }
+.mb-sticker-morceau { border-radius: 9px 2px 9px 2px; }
+/* Carte « à obtenir » : nom caché, fond rayé comme dans la collection. */
+.mb-sticker-masque { background: repeating-linear-gradient(135deg, #fffdf7 0 4px, #ece8df 4px 8px); }
+
+/* Choix des deux boosters du jour : côte à côte, même sur téléphone (flex, pas de colonnes Streamlit). */
+.mb-choix { display: flex; justify-content: center; align-items: flex-start; gap: 12px; width: 100%; }
+.mb-option { flex: 1 1 0; max-width: 200px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 4px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; }
+.mb-option:focus-visible { outline: 3px solid #d4a017; outline-offset: 2px; border-radius: 12px; }
+.mb-option:disabled { cursor: default; }
+.mb-option:disabled .mb-paquet { filter: grayscale(1) opacity(0.5); }
+.mb-option-nombre { font-weight: 700; font-size: 0.9rem; }
+.mb-option-raison { font-size: 0.75rem; opacity: 0.8; text-align: center; }
+/* Paquet réduit du choix : textes plus petits, pour laisser la place aux stickers en haut et en bas. */
+.mb-mini { width: 100%; cursor: inherit; }
+.mb-mini .mb-logo { font-size: 1.6rem; }
+.mb-mini .mb-titre { font-size: 0.72rem; }
+.mb-mini .mb-sous-titre { font-size: 0.68rem; font-weight: 700; }
+.mb-mini .mb-sticker { font-size: 0.55rem; }
+
 /* Cartes face cachée : dos et face superposés dans la même case de grille, retournés en 3D. */
 .mb-entete { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .mb-tout { font: inherit; font-size: 0.85rem; padding: 4px 10px; border-radius: 8px; cursor: pointer;
@@ -87,18 +132,58 @@ function texte(valeur) {
   return div.innerHTML;
 }
 
+// Emplacements des stickers sur le corps du paquet (gauche %, haut %) : coins d'abord, puis bords,
+// pour laisser lisibles le logo et le titre au centre.
+const PLACES = [[4, 4], [52, 8], [5, 83], [50, 80], [2, 44], [62, 48]];
+
+function stickersHtml(stickers) {
+  return (stickers || []).slice(0, PLACES.length).map((s, i) => `
+    <span class="mb-sticker mb-sticker-${texte(s.categorie)}${s.masque ? " mb-sticker-masque" : ""}" aria-hidden="true"
+          style="--r: ${Number(s.rotation) || 0}deg; --c: ${texte(s.couleur)}; left: ${PLACES[i][0]}%; top: ${PLACES[i][1]}%">
+      ${s.icone}<span class="mb-sticker-nom">${texte(s.nom)}</span>
+    </span>`).join("");
+}
+
+// Le corps du paquet : stickers, logo, titre ; `nombre` est omis dans le choix (écrit sous le paquet).
+function corpsHtml(data, nombre) {
+  return `
+    <div class="mb-corps">
+      ${stickersHtml(data.stickers)}
+      <div class="mb-logo">${texte(data.logo || "🎴")}</div>
+      <div class="mb-titre">MUSYTASTE</div>
+      <div class="mb-sous-titre">${texte(data.titre)}</div>
+      ${nombre ? `<div class="mb-nombre">${texte(data.nombre)} cartes</div>` : ""}
+    </div>`;
+}
+
+function choix(racine, data, setTriggerValue) {
+  racine.innerHTML = `
+    <div class="mb-scene">
+      <div class="mb-aide">Choisissez votre booster du jour : l'autre attendra demain.</div>
+      <div class="mb-choix">${data.options.map((o, i) => `
+        <button class="mb-option" type="button" data-i="${i}" ${o.disponible ? "" : "disabled"}
+                aria-label="${texte(`${o.titre}, ${o.nombre} cartes${o.disponible ? "" : `, indisponible : ${o.raison}`}`)}">
+          <div class="mb-paquet mb-mini mb-theme-${texte(o.theme)}" aria-hidden="true">
+            <div class="mb-haut"></div>
+            ${corpsHtml(o, false)}
+          </div>
+          <span class="mb-option-nombre">${texte(o.nombre)} cartes</span>
+          ${o.disponible ? "" : `<span class="mb-option-raison">${texte(o.raison)}</span>`}
+        </button>`).join("")}
+      </div>
+    </div>`;
+  racine.querySelectorAll(".mb-option:not(:disabled)").forEach((bouton) => {
+    bouton.addEventListener("click", () => setTriggerValue("choisi", data.options[Number(bouton.dataset.i)].type));
+  });
+}
+
 function paquetFerme(racine, data, setTriggerValue) {
   racine.innerHTML = `
     <div class="mb-scene">
-      <div class="mb-paquet" role="button" tabindex="0" aria-label="Ouvrir le booster : glissez le long des pointillés">
+      <div class="mb-paquet mb-theme-${texte(data.theme || "")}" role="button" tabindex="0" aria-label="Ouvrir le booster : glissez le long des pointillés">
         <div class="mb-haut"></div>
         <div class="mb-decoupe"><div class="mb-progression"></div></div>
-        <div class="mb-corps">
-          <div class="mb-logo">🎴</div>
-          <div class="mb-titre">MUSYTASTE</div>
-          <div class="mb-sous-titre">${texte(data.titre)}</div>
-          <div class="mb-nombre">${texte(data.nombre)} cartes</div>
-        </div>
+        ${corpsHtml(data, true)}
       </div>
       <div class="mb-aide">Glissez le long des pointillés →</div>
     </div>`;
@@ -151,13 +236,14 @@ function duree(secondes) {
 function paquetVide(racine, data, setTriggerValue) {
   racine.innerHTML = `
     <div class="mb-scene">
-      <div class="mb-paquet mb-vide" aria-hidden="true">
+      <div class="mb-paquet mb-vide mb-theme-${texte(data.theme || "")}" aria-hidden="true">
         <div class="mb-corps">
-          <div class="mb-logo">🎴</div>
+          <div class="mb-logo">${texte(data.logo || "🎴")}</div>
           <div class="mb-titre">MUSYTASTE</div>
           <div class="mb-sous-titre">Déjà ouvert</div>
         </div>
       </div>
+      ${data.choix ? `<div class="mb-aide">Booster du jour : <b>${texte(data.choix)}</b></div>` : ""}
       <div class="mb-aide">Prochain booster dans <b class="mb-compte"></b></div>
     </div>`;
   const compte = racine.querySelector(".mb-compte");
@@ -235,10 +321,11 @@ export default function (composant) {
     parentElement.appendChild(racine);
   }
   // Même état qu'à l'affichage précédent : on ne touche à rien (animation ou cartes retournées en cours).
-  const cle = `${data.etat}:${data.booster_id || ""}`;
+  const cle = `${data.etat}:${data.booster_id || ""}:${data.vue || ""}`;
   if (racine.dataset.cle === cle) return;
   racine.dataset.cle = cle;
-  if (data.etat === "ferme") paquetFerme(racine, data, setTriggerValue);
+  if (data.etat === "choix") choix(racine, data, setTriggerValue);
+  else if (data.etat === "ferme") paquetFerme(racine, data, setTriggerValue);
   else if (data.etat === "vide") paquetVide(racine, data, setTriggerValue);
   else cartesARetourner(racine, data, setStateValue);
 }
@@ -248,22 +335,43 @@ _booster = st.components.v2.component("musytaste_booster", css=CSS, js=JS, isola
 
 
 def _monter(data: dict, cle: str = "booster_paquet"):
-    # Les rappels vides déclarent les signaux que le JS peut envoyer : « ouvert » et « disponible »
-    # (déclencheurs), « retournees » (état gardé : les cartes retournées du booster affiché).
+    # Les rappels vides déclarent les signaux que le JS peut envoyer : « ouvert », « disponible » et
+    # « choisi » (déclencheurs), « retournees » (état gardé : les cartes retournées du booster affiché).
     return _booster(
         data=data, key=cle, on_ouvert_change=lambda: None, on_disponible_change=lambda: None,
-        on_retournees_change=lambda: None,
+        on_choisi_change=lambda: None, on_retournees_change=lambda: None,
     )
 
 
-def paquet_ferme(titre: str, nombre: int) -> bool:
+def donnees_stickers(stickers: list[Sticker]) -> list[dict]:
+    """Ce que le navigateur reçoit d'un sticker : jamais d'identifiant de carte, seulement de quoi le dessiner."""
+    return [
+        {"categorie": s.categorie, "nom": s.nom, "masque": s.masque, "rotation": s.rotation,
+         "couleur": COULEURS[s.rarete], "icone": icone_svg(s.categorie, "mb-sticker-icone")}
+        for s in stickers
+    ]
+
+
+def choix_boosters(options: list[dict], vue: str) -> str | None:
+    """Les boosters du jour côte à côte ; rend le type choisi au toucher, sinon None.
+    `options` : {type, titre, logo, theme, nombre, stickers (donnees_stickers), disponible, raison}.
+    `vue` : change quand les options changent (sinon le navigateur garde l'affichage)."""
+    return _monter({"etat": "choix", "options": options, "vue": vue}).choisi or None
+
+
+def paquet_ferme(
+    titre: str, nombre: int, theme: str = "", logo: str = "🎴", stickers: list[dict] = (), vue: str = ""
+) -> bool:
     """Le paquet scellé ; vrai quand le joueur vient de le déchirer."""
-    return bool(_monter({"etat": "ferme", "titre": titre, "nombre": nombre}).ouvert)
+    return bool(_monter({"etat": "ferme", "titre": titre, "nombre": nombre, "theme": theme, "logo": logo,
+                         "stickers": list(stickers), "vue": vue}).ouvert)
 
 
-def paquet_vide(secondes: int) -> bool:
-    """Le paquet déjà ouvert et le compte à rebours ; vrai quand le compte à rebours arrive à zéro."""
-    return bool(_monter({"etat": "vide", "secondes": secondes}).disponible)
+def paquet_vide(secondes: int, choix: str = "", theme: str = "", logo: str = "🎴") -> bool:
+    """Le paquet déjà ouvert (le booster choisi aujourd'hui) et le compte à rebours ; vrai quand le compte
+    à rebours arrive à zéro."""
+    return bool(_monter({"etat": "vide", "secondes": secondes, "choix": choix, "theme": theme, "logo": logo,
+                         "vue": choix}).disponible)
 
 
 def cartes_a_retourner(

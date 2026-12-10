@@ -34,6 +34,7 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 Version Streamlit, dans l'ordre de la section 9 de `docs/game-design.md`.
 - Fait : étape 1 (catalogue dynamique, booster quotidien, collection, Supabase, connexion Spotify avec import à chaque visite).
 - Fait : écran « Réglages du jeu » (modification en direct des réglages par l'administrateur, avec historique).
+- Fait : deux boosters du jour au choix, « Mon catalogue » (cartes écoutées) et « Catalogue commun », avec stickers sur l'emballage (sections 3, 4.1 et 4.4 de `docs/game-design.md`).
 - Fait : parcours d'arrivée (booster de démo, demande de compte validée par l'administrateur, interface dévoilée étape par étape ; section 6.5 de `docs/game-design.md`).
 - En cours : étape 3, maîtrise liée à l'écoute, pré-maîtrise, XP, niveaux, pseudo et Vinyles (doublons, bonus de booster) faits ; restent le bonus de maîtrise des doublons et la fabrication.
 - Ensuite : étape 2 (outils de test manquants : avancer le temps, forcer un tirage), puis remise en ordre du dépôt (fusion dans `main`, contrôles automatiques).

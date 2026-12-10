@@ -40,7 +40,7 @@ def test_ecoute_ami_superieur_a_decouverte():
 
 
 def test_catalogue_vide_donne_un_booster_vide():
-    assert tirer_booster("quotidien", [], REGLAGES, random.Random(1)) == []
+    assert tirer_booster("catalogue_commun", [], REGLAGES, random.Random(1)) == []
 
 
 def test_repli_rarete_absente_vers_tout_le_catalogue():
@@ -48,34 +48,36 @@ def test_repli_rarete_absente_vers_tout_le_catalogue():
     communes = [c for c in CATALOGUE if c.rarete == "commune"]
     rng = random.Random(3)
     for _ in range(200):
-        booster = tirer_booster("quotidien", communes, REGLAGES, rng)
-        assert len(booster) == REGLAGES["boosters"]["quotidien"]["cartes"]
+        booster = tirer_booster("catalogue_commun", communes, REGLAGES, rng)
+        assert len(booster) == REGLAGES["boosters"]["catalogue_commun"]["cartes"]
         assert all(c in communes for c in booster)
 
 
 def test_la_rarete_tiree_est_respectee_quand_elle_existe():
-    # Communes et rares seulement. Emplacement 6 : rare tirée dans 80 % des cas → carte rare ;
-    # épique ou légendaire tirée (20 %) → repli sur tout le catalogue.
+    # Communes et rares seulement. Dernier emplacement : rare tirée dans 80 % des cas → carte rare ;
+    # épique ou légendaire tirée (20 %) → ni épique ni mieux : dernier recours, tout le catalogue.
     catalogue = [c for c in CATALOGUE if c.rarete in ("commune", "rare")]
     rng = random.Random(5)
     n = 5000
-    rares = sum(tirer_booster("quotidien", catalogue, REGLAGES, rng)[5].rarete == "rare" for _ in range(n))
-    part_rare = REGLAGES["boosters"]["quotidien"]["emplacements"][5]["taux"]["rare"]
+    rares = sum(tirer_booster("catalogue_commun", catalogue, REGLAGES, rng)[-1].rarete == "rare" for _ in range(n))
+    part_rare = REGLAGES["boosters"]["catalogue_commun"]["emplacements"][-1]["taux"]["rare"]
     assert 100 * rares / n >= part_rare - 2
 
 
-@pytest.mark.parametrize("type_booster", ["quotidien", "ecoute"])
+@pytest.mark.parametrize("type_booster", ["mon_catalogue", "catalogue_commun", "demo", "ecoute"])
 def test_nombre_de_cartes(type_booster):
     attendu = REGLAGES["boosters"][type_booster]["cartes"]
     assert len(tirer_booster(type_booster, CATALOGUE, REGLAGES, random.Random(1))) == attendu
 
 
-def test_garanties_du_booster_quotidien():
+@pytest.mark.parametrize("type_booster", ["mon_catalogue", "catalogue_commun", "demo"])
+def test_garanties_des_boosters_du_jour(type_booster):
+    """Avant-dernière carte : Peu commune ou mieux ; dernière : Rare ou mieux."""
     rng = random.Random(7)
     for _ in range(2000):
-        booster = tirer_booster("quotidien", CATALOGUE, REGLAGES, rng)
-        assert ORDRE.index(booster[4].rarete) >= ORDRE.index("peu_commune")
-        assert ORDRE.index(booster[5].rarete) >= ORDRE.index("rare")
+        booster = tirer_booster(type_booster, CATALOGUE, REGLAGES, rng)
+        assert ORDRE.index(booster[-2].rarete) >= ORDRE.index("peu_commune")
+        assert ORDRE.index(booster[-1].rarete) >= ORDRE.index("rare")
 
 
 def test_simulation_des_taux_standard():
@@ -120,7 +122,7 @@ def test_l_usure_ne_change_pas_la_rarete_tiree():
     usees = [replace(c, tirages=10**6) if c.rarete == "commune" else c for c in CATALOGUE]
     n = 20_000
     rng = random.Random(11)
-    communes = sum(tirer_booster("quotidien", usees, REGLAGES, rng)[0].rarete == "commune" for _ in range(n))
+    communes = sum(tirer_booster("catalogue_commun", usees, REGLAGES, rng)[0].rarete == "commune" for _ in range(n))
     assert 100 * communes / n == pytest.approx(REGLAGES["raretes"]["taux_standard"]["commune"], abs=1.5)
 
 
@@ -132,7 +134,7 @@ def test_simulation_effet_du_compteur_sur_la_repartition():
     rng = random.Random(21)
     vus = {c.id: 0 for c in catalogue}
     for _ in range(100_000):
-        for carte in tirer_booster("quotidien", catalogue, REGLAGES, rng):
+        for carte in tirer_booster("catalogue_commun", catalogue, REGLAGES, rng):
             vus[carte.id] += 1
     total, poids_total = sum(vus.values()), sum(facteur_usure(n, REGLAGES) for n in compteurs)
     print("\nRépartition selon le compteur (tirages : observé / attendu)")
@@ -181,9 +183,9 @@ def test_sans_bonus_les_taux_ne_changent_pas():
 def test_garanties_conservees_avec_pitie_maximale():
     rng = random.Random(8)
     for _ in range(2000):
-        booster = tirer_booster("quotidien", CATALOGUE, REGLAGES, rng, PITIE["max_pct"])
-        assert ORDRE.index(booster[4].rarete) >= ORDRE.index("peu_commune")
-        assert ORDRE.index(booster[5].rarete) >= ORDRE.index("rare")
+        booster = tirer_booster("catalogue_commun", CATALOGUE, REGLAGES, rng, PITIE["max_pct"])
+        assert ORDRE.index(booster[-2].rarete) >= ORDRE.index("peu_commune")
+        assert ORDRE.index(booster[-1].rarete) >= ORDRE.index("rare")
 
 
 def simuler_joueur(n: int, pitie: bool, graine: int) -> tuple[dict, float]:
@@ -192,7 +194,7 @@ def simuler_joueur(n: int, pitie: bool, graine: int) -> tuple[dict, float]:
     rng = random.Random(graine)
     rates, vus, reussis = 0, {r: 0 for r in ORDRE}, 0
     for _ in range(n):
-        booster = tirer_booster("quotidien", CATALOGUE, REGLAGES, rng, bonus_pitie(rates, REGLAGES) if pitie else 0)
+        booster = tirer_booster("catalogue_commun", CATALOGUE, REGLAGES, rng, bonus_pitie(rates, REGLAGES) if pitie else 0)
         for carte in booster:
             vus[carte.rarete] += 1
         if any(atteint_rarete_visee(c.rarete, REGLAGES) for c in booster):

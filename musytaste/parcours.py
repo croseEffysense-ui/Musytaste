@@ -15,7 +15,7 @@ VISITEUR = "visiteur"                      # 0 : booster de démo et « Créer u
 DEMANDE_EN_ATTENTE = "demande_en_attente"  # 1 : demande envoyée, pas encore validée
 COMPTE_VALIDE = "compte_valide"            # 2 : compte créé ; « À obtenir » seul
 CARTE_EXPLIQUEE = "carte_expliquee"        # 3 : fenêtre explicative fermée, XP de tutoriel reçue
-TERMINE = "termine"                        # 4 : premier booster quotidien ouvert ; tout est visible
+TERMINE = "termine"                        # 4 : premier booster du jour ouvert ; tout est visible
 
 ETAPES = (VISITEUR, DEMANDE_EN_ATTENTE, COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)
 ETAPES_JOUEUR = (COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)  # celles qu'on enregistre sur un joueur
@@ -77,7 +77,7 @@ class Visibles:
     a_obtenir: bool        # section « À obtenir »
     exemples: bool         # cartes d'exemple quand « À obtenir » est vide
     tutoriel: bool         # toucher une carte ouvre la fenêtre explicative
-    boosters: bool         # section Boosters (booster quotidien)
+    boosters: bool         # section Boosters (choix entre les deux boosters du jour)
     aides: bool            # section « Aides »
     ma_collection: bool    # section « Ma collection », filtres et « À découvrir »
 

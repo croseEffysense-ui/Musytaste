@@ -4,7 +4,7 @@
   "exclus": [
     "version", "source", "**.explication", "**.simulation", "**.simulation.**",
     "temps", "temps.**", "categories", "categories.**",
-    "raretes.ordre", "maitrise.paliers", "progression.paliers", "progression.formule_xp_totale",
+    "raretes.ordre", "maitrise.paliers", "progression.formule_xp_totale",
     "tirage.regle", "tirage.ordre_repli", "anti_triche.confiance.*.sources", "parcours.demo.graine"
   ],
 
@@ -23,8 +23,10 @@
       "motifs": ["tirage.usure.**", "tirage.pitie.**"] },
     { "titre": "Maîtrise", "aide": "Points gagnés par l'écoute et points nécessaires pour chaque palier.",
       "motifs": ["maitrise.**", "doublons.bonus_maitrise_pct_seuil_suivant", "doublons.bonus_hors_plafond_quotidien"] },
-    { "titre": "Parcours d'arrivée", "aide": "Déblocage des boosters du jour (choix entre « Mon catalogue » et « Catalogue commun »), XP de la fenêtre explicative, jeu de démo et cartes d'exemple. L'XP de tutoriel doit faire atteindre le niveau du booster quotidien.",
-      "motifs": ["progression.niveau_booster_quotidien", "progression.xp.tutoriel", "parcours.**"] },
+    { "titre": "Parcours d'arrivée", "aide": "XP de la fenêtre explicative, jeu de démo et cartes d'exemple. L'XP de tutoriel doit faire atteindre le niveau du booster quotidien (section Déblocages par niveau).",
+      "motifs": ["progression.xp.tutoriel", "parcours.**"] },
+    { "titre": "Déblocages par niveau", "aide": "Niveau requis pour chaque fonctionnalité (section 6.3), entre 1 et le niveau maximum. Les fonctionnalités pas encore codées ont déjà leur niveau.",
+      "motifs": ["progression.deblocages.**"] },
     { "titre": "XP et niveaux", "aide": "Gains d'XP (boosters, cartes, paliers, missions) et courbe des niveaux.",
       "motifs": ["progression.**"] },
     { "titre": "Vinyles et doublons", "aide": "Valeur des doublons, coût de fabrication et bonus des boosters.",
@@ -44,7 +46,24 @@
     "demo": "Booster de démo", "quotidien": "Booster quotidien", "ecoute": "Booster d'écoute",
     "morceau": "Morceau", "artiste": "Artiste", "album": "Album", "album_label_genre_producteur": "Album, label, genre, producteur",
     "ton_ecoute": "Ton écoute", "affinite": "Affinité", "ecoute_ami": "Écoute ami", "decouverte": "Découverte",
-    "haute": "Confiance haute", "moyenne": "Confiance moyenne", "historique": "Historique importé"
+    "haute": "Confiance haute", "moyenne": "Confiance moyenne", "historique": "Historique importé",
+
+    "collection": "Collection", "maitrise": "Maîtrise", "amis": "Ajout d'amis",
+    "booster_quotidien": "Boosters du jour", "booster_ecoute": "Booster d'écoute",
+    "sets_decouverte": "Sets découverte", "liste_souhaits": "Liste de souhaits",
+    "echanges": "Échanges entre amis",
+    "mission_1_par_jour": "1 mission d'écoute par jour",
+    "missions_3_par_jour": "3 missions par jour", "mission_sociale": "Mission sociale",
+    "fabrication_commune": "Fabrication de communes", "fabrication_peu_commune": "Fabrication de peu communes",
+    "sets_personnels": "Sets personnels",
+    "theme_emplacement_quotidien": "Thème d'un emplacement du booster quotidien",
+    "fabrication_rare": "Fabrication de rares",
+    "vitrine": "Vitrine", "classements_saison": "Classements de saison entre amis",
+    "echanges_multiples": "Échanges plusieurs contre plusieurs",
+    "sets_saisonniers": "Sets saisonniers", "missions_hebdomadaires": "Missions hebdomadaires",
+    "fabrication_epique": "Fabrication d'épiques",
+    "reserve_moments_historiques": "Réserve « Moments historiques » renforcée",
+    "prestige_holo_prisme": "Prestige : finition Holo prisme et titre"
   },
 
   "champs": [
@@ -115,8 +134,9 @@
       "aide": "XP totale du niveau N = coefficient × (N − 1) ^ exposant." },
     { "motif": "progression.exposant", "libelle": "Courbe : exposant", "decimal": true, "min": 0.1 },
     { "motif": "progression.niveau_max", "libelle": "Niveau maximum", "min": 1, "max": 1000 },
-    { "motif": "progression.niveau_booster_quotidien", "libelle": "Niveau qui débloque le booster quotidien", "min": 1,
-      "aide": "Atteint grâce à l'XP de tutoriel, à la fin de la fenêtre explicative." },
+    { "motif": "progression.deblocages", "libelle": "Niveau requis" },
+    { "motif": "progression.deblocages.*", "min": 1 },
+    { "motif": "progression.deblocages.booster_quotidien", "aide": "Atteint grâce à l'XP de tutoriel, à la fin de la fenêtre explicative." },
     { "motif": "progression.xp.tutoriel", "libelle": "XP de tutoriel (fenêtre explicative)", "min": 1,
       "aide": "Donnée une seule fois ; doit suffire pour atteindre le niveau du booster quotidien." },
     { "motif": "parcours.demo", "libelle": "Booster de démo" },
@@ -152,7 +172,6 @@
     { "motif": "doublons.stock_max_par_carte", "libelle": "Copies en stock au maximum par carte" },
     { "motif": "doublons.carte_recue_par_echange_donne_bonus", "libelle": "Une carte reçue par échange donne le bonus de doublon" },
 
-    { "motif": "echanges.niveau_requis", "libelle": "Niveau requis", "min": 1 },
     { "motif": "echanges.amitie_min_heures", "libelle": "Amitié depuis au moins (heures)" },
     { "motif": "echanges.par_jour", "libelle": "Échanges par jour" },
     { "motif": "echanges.legendaires_par_semaine", "libelle": "Légendaires échangées par semaine" },
@@ -160,7 +179,6 @@
     { "motif": "echanges.dernier_exemplaire_echangeable", "libelle": "Dernier exemplaire échangeable" },
     { "motif": "echanges.xp_par_echange", "libelle": "XP par échange" },
     { "motif": "echanges.liste_souhaits_max", "libelle": "Cartes dans la liste de souhaits au maximum" },
-    { "motif": "echanges.niveau_echanges_multiples", "libelle": "Niveau des échanges multiples", "min": 1 },
 
     { "motif": "anti_triche.ecoute_valide_secondes", "libelle": "Écoute valide à partir de (secondes)" },
     { "motif": "anti_triche.morceau_max_par_heure", "libelle": "Écoutes d'un même morceau comptées par heure" },

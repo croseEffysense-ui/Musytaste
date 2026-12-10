@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import collection, maitrise, parcours, progression, stickers, vinyles
+from musytaste import collection, deblocages, maitrise, parcours, progression, stickers, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
@@ -150,6 +150,10 @@ def offrir_booster_a_tous(depot, joueur_id: str | None, admin_id: str | None, ma
     return depot.offrir_booster_a_tous(joueur_id, maintenant)
 
 
+def niveau_du_joueur(depot, joueur_id: str, reglages: dict) -> int:
+    return progression.etat_niveau(depot.xp_joueur(joueur_id), reglages).niveau
+
+
 def booster_quotidien_disponible(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> bool:
     """Vrai tant qu'aucun des deux boosters du jour n'a été ouvert aujourd'hui."""
     return choix_du_jour(depot, joueur_id, maintenant, reglages) is None
@@ -237,6 +241,8 @@ def ouvrir_booster_quotidien(
     (`crediter_cartes_retournees`), ou plus tard s'il ne la retourne pas (`crediter_xp_en_attente`).
     Sans `entites`, les paliers atteints à l'obtention sont donnés par `synchroniser_xp`.
     Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
+    Sous le niveau du booster quotidien (`deblocages`), lève deblocages.NiveauInsuffisant et rien n'est ouvert ;
+    un booster offert et un booster de test (`ignorer_limite`) s'ouvrent à tout niveau.
     `ignorer_limite` sert uniquement aux outils de test de l'aperçu.
     `offert` : identifiant d'un booster offert par l'administrateur (`depot.boosters_offerts`). Il s'ouvre
     en plus du booster du jour, sans le consommer ni changer son compte à rebours, et sans l'XP du booster
@@ -244,6 +250,8 @@ def ouvrir_booster_quotidien(
     """
     if type_booster not in TYPES_QUOTIDIENS:
         raise TypeDeBoosterInconnu(f"Booster du jour inconnu : {type_booster!r}.")
+    if offert is None and not ignorer_limite:
+        deblocages.exiger("booster_quotidien", niveau_du_joueur(depot, joueur_id, reglages), reglages)
     if not catalogue:
         raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
     if offert is not None and offert not in depot.boosters_offerts(joueur_id):
@@ -422,6 +430,15 @@ def terminer_tutoriel(depot, joueur_id: str, reglages: dict, maintenant: datetim
     apres = depot.gagner_xp(joueur_id, [progression.gain_tutoriel(reglages)], maintenant)
     avancer_parcours(depot, joueur_id, parcours.FENETRE_FERMEE)
     return avant, apres
+
+
+def rattraper_xp_tutoriel(depot, joueur_id: str, reglages: dict, maintenant: datetime) -> int:
+    """Donne l'XP de tutoriel à un joueur qui a passé la fenêtre explicative sans la recevoir (joueurs placés
+    à l'étape finale par la migration du parcours) : sans elle, il resterait sous le niveau du booster
+    quotidien. Une seule fois (clé unique). Rend l'XP totale."""
+    if parcours.rang(depot.etape_parcours(joueur_id)) < parcours.rang(parcours.CARTE_EXPLIQUEE):
+        return depot.xp_joueur(joueur_id)
+    return depot.gagner_xp(joueur_id, [progression.gain_tutoriel(reglages)], maintenant)
 
 
 def joueur_depuis_spotify(depot, spotify_id: str, nom: str | None) -> str:

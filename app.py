@@ -38,7 +38,7 @@ from interface import (
     nombre,
     provenance,
 )
-from musytaste import admin, collection, demo, jeu, parcours, progression, sessions, spotify
+from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -686,6 +686,7 @@ def synchro_xp() -> None:
     if joueur_id is None or st.session_state.get("xp_synchronisee_pour") == joueur_id:
         return
     try:
+        jeu.rattraper_xp_tutoriel(depot(), joueur_id, REGLAGES, datetime.now(timezone.utc))
         synchroniser_xp(
             depot(), joueur_id, entites_du_catalogue(), REGLAGES, datetime.now(timezone.utc),
             maitrises_du_joueur(joueur_id),
@@ -1066,6 +1067,9 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.warning(message_catalogue_trop_petit(erreur.ecoutees, erreur.minimum))
     except CatalogueVide:
         st.info(MESSAGE_CATALOGUE_VIDE)
+    except deblocages.NiveauInsuffisant as erreur:
+        st.warning(f"Les boosters du jour se débloquent au niveau {erreur.niveau_requis} "
+                   f"(vous êtes niveau {erreur.niveau}).")
 
 
 def message_catalogue_trop_petit(ecoutees: int, minimum: int) -> str:
@@ -1352,7 +1356,7 @@ def fermer_la_fenetre() -> None:
         return
     niveau = progression.etat_niveau(apres, REGLAGES).niveau
     message = f"+{nombre(apres - avant)} XP : niveau {niveau} ! " if apres > avant else ""
-    if niveau >= REGLAGES["progression"]["niveau_booster_quotidien"]:
+    if deblocages.est_debloque("booster_quotidien", niveau, REGLAGES):
         message += ("🎉 Les boosters du jour sont débloqués : chaque jour, choisissez « Mon catalogue » ou "
                     "« Catalogue commun », en haut de la Collection, dans « Boosters ».")
     if message:

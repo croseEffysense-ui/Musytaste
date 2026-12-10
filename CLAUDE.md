@@ -18,11 +18,12 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 ## Règles de travail
 1. Ne jamais travailler sur `main` : créer une branche `feature/<sujet>` ou `fix/<sujet>`, puis ouvrir une demande de fusion.
 2. Tout chiffre d'équilibrage se lit dans `config/reglages.json`. Aucun nombre de règle de jeu écrit en dur dans le code. Dans l'app, les réglages viennent de `musytaste.reglages.effectifs` (fichier + valeurs de l'administrateur) ; les tests utilisent `charger()` (fichier seul). Une règle de cohérence entre réglages va dans `musytaste/coherence.py` (utilisée par les tests et par l'écran d'administration) ; un nouveau paramètre reçoit son libellé et ses bornes dans `config/reglages_admin.json`.
-3. Chaque règle de jeu ajoutée ou modifiée a un test. `pytest` doit passer avant de pousser.
-4. Quand une règle change, mettre à jour `docs/game-design.md` dans la même demande de fusion.
-5. Pousser le travail sur GitHub à la fin de chaque tâche.
-6. Décrire chaque demande de fusion avec `.github/pull_request_template.md`, en indiquant quoi vérifier sur l'app Streamlit depuis un téléphone.
-7. Mettre à jour `requirements.txt` quand une dépendance est ajoutée.
+3. Toute condition de niveau (interface comme logique de jeu) passe par `musytaste/deblocages.py` (`est_debloque(fonction, niveau, reglages)`, `exiger` pour refuser une action), jamais par une comparaison de niveau écrite à la main. Les niveaux sont dans la table `progression.deblocages` de `config/reglages.json`, qui doit dire la même chose que la section 6.3 de `docs/game-design.md` (test de cohérence). Une nouvelle fonctionnalité y reçoit sa clé et, dans `config/reglages_admin.json`, son libellé (`noms`). Le parcours d'arrivée peut seulement masquer en plus ce que le niveau débloque, jamais débloquer.
+4. Chaque règle de jeu ajoutée ou modifiée a un test. `pytest` doit passer avant de pousser.
+5. Quand une règle change, mettre à jour `docs/game-design.md` dans la même demande de fusion.
+6. Pousser le travail sur GitHub à la fin de chaque tâche.
+7. Décrire chaque demande de fusion avec `.github/pull_request_template.md`, en indiquant quoi vérifier sur l'app Streamlit depuis un téléphone.
+8. Mettre à jour `requirements.txt` quand une dépendance est ajoutée.
 
 ## Interdits (le dépôt est public)
 - Ne jamais lire, afficher ni committer `.env`, `.streamlit/secrets.toml`, des clés ou des jetons. Les secrets vivent dans `secrets.toml` (local) et dans les secrets de l'app Streamlit.
@@ -37,5 +38,6 @@ Version Streamlit, dans l'ordre de la section 9 de `docs/game-design.md`.
 - Fait : deux boosters du jour au choix, « Mon catalogue » (cartes écoutées) et « Catalogue commun », avec stickers sur l'emballage (sections 3, 4.1 et 4.4 de `docs/game-design.md`).
 - Fait : parcours d'arrivée (booster de démo, compte créé à la première connexion Spotify d'un joueur invité chez Spotify, sans demande de compte ; interface dévoilée étape par étape ; section 6.5 de `docs/game-design.md`).
 - Fait : design des cartes (palier lu dans la couleur du nom, jauge avec les points ou un pourcentage, album et morceau phares des artistes ; section 2.3 de `docs/game-design.md`).
+- Fait : déblocages par niveau (`musytaste/deblocages.py`, table `progression.deblocages`, section 6.3 de `docs/game-design.md`).
 - En cours : étape 3, maîtrise liée à l'écoute, pré-maîtrise, XP, niveaux, pseudo et Vinyles (doublons, bonus de booster) faits ; restent le bonus de maîtrise des doublons et la fabrication.
 - Ensuite : étape 2 (outils de test manquants : avancer le temps, forcer un tirage), puis remise en ordre du dépôt (fusion dans `main`, contrôles automatiques).

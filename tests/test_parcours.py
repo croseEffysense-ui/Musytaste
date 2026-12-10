@@ -65,14 +65,16 @@ def test_etape_inconnue_refusee():
         parcours.rang("milieu")
 
 
-NIVEAU_BOOSTER = REGLAGES["progression"]["niveau_booster_quotidien"]
+NIVEAU_BOOSTER = REGLAGES["progression"]["deblocages"]["booster_quotidien"]
 # (étape, niveau) → éléments visibles ; les autres sont cachés.
 VISIBLES = {
     (V, 1): {"demo", "relier_spotify"},
     (C2, 1): {"bandeau", "navigation", "a_obtenir", "exemples", "tutoriel"},
     (C3, NIVEAU_BOOSTER - 1): {"bandeau", "navigation", "a_obtenir", "aides"},
     (C3, NIVEAU_BOOSTER): {"bandeau", "navigation", "a_obtenir", "aides", "boosters"},
-    (F, 1): {"bandeau", "navigation", "a_obtenir", "aides", "boosters", "ma_collection"},
+    # Parcours terminé mais niveau trop bas (outil « Fixer le niveau ») : le parcours ne débloque pas les boosters.
+    (F, NIVEAU_BOOSTER - 1): {"bandeau", "navigation", "a_obtenir", "aides", "ma_collection"},
+    (F, NIVEAU_BOOSTER): {"bandeau", "navigation", "a_obtenir", "aides", "boosters", "ma_collection"},
 }
 
 
@@ -103,9 +105,8 @@ def test_xp_de_tutoriel_fait_passer_au_niveau_du_booster():
 
 @pytest.mark.parametrize("modif,attendu", [
     (lambda r: r["progression"]["xp"].update(tutoriel=1), "ne suffit pas"),
-    (lambda r: r["progression"].update(niveau_booster_quotidien=3), "ne suffit pas"),
-    (lambda r: r["progression"].update(niveau_booster_quotidien=0), "entre 1 et le niveau maximum"),
-    (lambda r: r["progression"]["paliers"][0]["debloque"].append("booster_quotidien"), "table des paliers"),
+    (lambda r: r["progression"]["deblocages"].update(booster_quotidien=3), "ne suffit pas"),
+    (lambda r: r["progression"]["deblocages"].update(booster_quotidien=0), "entre 1 et le niveau maximum"),
     (lambda r: r["parcours"]["demo"]["cartes_par_rarete"].pop("rare"), "par rareté"),
     (lambda r: r["parcours"].update(exemples_progression_pct=[0]), "entre 1 et 100"),
     (lambda r: r["parcours"]["carte_exemple"].update(palier="diamant"), "carte annotée"),
@@ -120,7 +121,7 @@ def test_reglages_du_parcours_dans_l_ecran_d_administration():
     from musytaste import admin
 
     chemins = {c.chemin: c.section for c in admin.champs(REGLAGES)}
-    assert chemins["progression.niveau_booster_quotidien"] == "Parcours d'arrivée"
+    assert chemins["progression.deblocages.booster_quotidien"] == "Déblocages par niveau"
     assert chemins["progression.xp.tutoriel"] == "Parcours d'arrivée"
 
 

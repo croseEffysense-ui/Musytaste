@@ -8,9 +8,14 @@ enregistrent l'étape d'un joueur.
 comptes Spotify ajoutés par l'administrateur chez Spotify (User Management) peuvent se connecter, et leur
 première connexion crée le joueur.
 Étapes 1 à 3 : gardées sur le joueur (`joueurs.etape_parcours`). Une étape atteinte ne se perd jamais.
+
+Le parcours peut seulement masquer en plus ce que le niveau débloque (`deblocages.est_debloque`) : il ne
+débloque jamais un élément que le niveau refuse, pour que l'interface et la logique de jeu disent la même chose.
 """
 
 from dataclasses import dataclass
+
+from musytaste.deblocages import est_debloque
 
 # Dans l'ordre du parcours.
 VISITEUR = "visiteur"                      # 0 : booster de démo et « Relier mon compte Spotify »
@@ -72,11 +77,10 @@ class Visibles:
 def visibles(etape: str, niveau: int, reglages: dict) -> Visibles:
     """Éléments visibles à l'étape `etape` pour un joueur de niveau `niveau`.
 
-    La section Boosters demande aussi le niveau du booster quotidien (`progression.niveau_booster_quotidien`),
-    sauf une fois le parcours terminé : un élément débloqué ne disparaît plus."""
+    La section Boosters demande aussi le niveau du booster quotidien (`deblocages`, clé `booster_quotidien`),
+    à toutes les étapes : l'XP ne baisse pas en jeu, seul l'outil d'aperçu « Fixer le niveau » la fait reculer."""
     n = rang(etape)
     joueur = n >= rang(COMPTE_VALIDE)
-    niveau_ok = niveau >= reglages["progression"]["niveau_booster_quotidien"]
     return Visibles(
         demo=not joueur,
         relier_spotify=etape == VISITEUR,
@@ -85,7 +89,7 @@ def visibles(etape: str, niveau: int, reglages: dict) -> Visibles:
         a_obtenir=joueur,
         exemples=etape == COMPTE_VALIDE,
         tutoriel=etape == COMPTE_VALIDE,
-        boosters=etape == TERMINE or (n >= rang(CARTE_EXPLIQUEE) and niveau_ok),
+        boosters=n >= rang(CARTE_EXPLIQUEE) and est_debloque("booster_quotidien", niveau, reglages),
         aides=n >= rang(CARTE_EXPLIQUEE),
         ma_collection=etape == TERMINE,
     )

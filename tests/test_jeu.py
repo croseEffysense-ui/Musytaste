@@ -18,6 +18,7 @@ from musytaste.jeu import (
     prochain_booster_quotidien,
 )
 from musytaste.reglages import charger
+from joueurs_de_test import debloquer_boosters
 
 REGLAGES = charger()
 UTC = timezone.utc
@@ -37,7 +38,7 @@ CATALOGUE = catalogue_fictif()
 
 def nouveau_joueur():
     depot = DepotMemoire()
-    return depot, depot.joueur_par_spotify("sp1", "Testeur")
+    return depot, debloquer_boosters(depot, depot.joueur_par_spotify("sp1", "Testeur"), REGLAGES)
 
 
 def test_le_meme_compte_spotify_donne_le_meme_joueur():

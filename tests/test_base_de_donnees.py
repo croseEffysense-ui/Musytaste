@@ -17,8 +17,10 @@ from musytaste.ecoutes import ecoutes_simulees
 from musytaste.jeu import importer_ecoutes, ouvrir_booster_quotidien
 from musytaste.progression import GainXP
 from musytaste.reglages import charger
+from joueurs_de_test import boosters_des_le_niveau_1
 
-REGLAGES = charger()
+# Ces tests comptent l'XP au point près, avec des joueurs neufs (niveau 1).
+REGLAGES = boosters_des_le_niveau_1(charger())
 UTC = timezone.utc
 MAINTENANT = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
 RACINE = Path(__file__).resolve().parent.parent

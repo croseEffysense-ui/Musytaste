@@ -21,8 +21,10 @@ from musytaste.jeu import (
 from musytaste.maitrise import Maitrise
 from musytaste.progression import GainXP, etat_niveau, xp_pour_niveau
 from musytaste.reglages import charger
+from joueurs_de_test import boosters_des_le_niveau_1
 
-REGLAGES = charger()
+# Ces tests comptent l'XP au point près, avec des joueurs neufs (niveau 1).
+REGLAGES = boosters_des_le_niveau_1(charger())
 PROG = REGLAGES["progression"]
 XP = PROG["xp"]
 MAX = PROG["niveau_max"]

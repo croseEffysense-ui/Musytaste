@@ -9,6 +9,7 @@ from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
 
 from interface import LIBELLES, nombre, nombre_court
+from musytaste import progression
 from musytaste.reglages import charger
 from musytaste.sessions import NOM_COOKIE
 
@@ -763,11 +764,17 @@ def joueur_connecte(mode_apercu: bool = False) -> AppTest:
     return app.run()
 
 
+# Un joueur connecté des tests n'a pas de fiche de parcours : il compte comme un joueur placé à l'étape finale
+# par la migration, et reçoit donc l'XP de tutoriel à sa première visite (`jeu.rattraper_xp_tutoriel`).
+TUTORIEL = REGLAGES["progression"]["xp"]["tutoriel"]
+NIVEAU_DEPART = progression.etat_niveau(TUTORIEL, REGLAGES).niveau
+
+
 def test_bandeau_sur_tous_les_ecrans():
     app = joueur_connecte()
     for ecran in ("collection", "compte"):
         aller(app, ecran)
-        assert bandeau(app)["niveau"] == 1 and bandeau(app)["seuils"][1] == REGLAGES["progression"]["coefficient"]
+        assert bandeau(app)["xp"] == TUTORIEL and bandeau(app)["niveau"] == NIVEAU_DEPART and bandeau(app)["seuils"][1] == REGLAGES["progression"]["coefficient"]
         assert pseudo_affiche(app) == REGLAGES["joueurs"]["pseudo"]["par_defaut"]  # sans nom Spotify
 
 
@@ -785,12 +792,12 @@ def test_toucher_le_pseudo_ouvre_le_compte():
 def test_xp_du_booster_du_jour_visible_tout_de_suite():
     """À l'ouverture : seule l'XP du booster du jour est donnée, avec son « +N XP » ; celle des cartes attend."""
     app = joueur_connecte()
-    assert bandeau(app)["xp_texte"] == "0/6" and bandeau(app)["gain"] is None
+    assert bandeau(app)["xp"] == TUTORIEL and bandeau(app)["gain"] is None
     ouvrir(app)
     attendu = REGLAGES["progression"]["xp"]["booster_quotidien"]
-    assert bandeau(app)["xp"] == attendu
-    assert bandeau(app)["gain"]["depuis"] == 0 and bandeau(app)["gain"]["montant"] == attendu
-    assert bandeau(app)["niveau"] > 1  # 0 XP → 50 : plusieurs niveaux d'un coup, animés par le bandeau
+    assert bandeau(app)["xp"] == TUTORIEL + attendu
+    assert bandeau(app)["gain"]["depuis"] == TUTORIEL and bandeau(app)["gain"]["montant"] == attendu
+    assert bandeau(app)["niveau"] > NIVEAU_DEPART  # montée de niveau animée par le bandeau
 
 
 def test_pseudo_par_defaut_le_nom_spotify(monkeypatch):
@@ -829,7 +836,7 @@ def test_outils_d_xp_caches_hors_apercu():
 def test_outils_d_xp_ajouter_et_fixer_le_niveau():
     app = joueur_connecte(mode_apercu=True)
     next(b for b in app.button if b.label == "🛠️ Ajouter l'XP").click().run()  # par défaut : de quoi monter d'un niveau
-    assert bandeau(app)["niveau"] == 2 and bandeau(app)["gain"]["montant"] > 0  # « +N XP » : toutes les sources
+    assert bandeau(app)["niveau"] == NIVEAU_DEPART + 1 and bandeau(app)["gain"]["montant"] > 0  # « +N XP » : toutes les sources
     next(n for n in app.number_input if n.label == "Niveau").set_value(REGLAGES["progression"]["niveau_max"]).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
     assert bandeau(app)["niveau"] == 50 and bandeau(app)["xp_texte"] == "MAX"
@@ -861,7 +868,7 @@ def retournees(monkeypatch) -> list:
 def test_retourner_les_cartes_credite_leur_xp_une_fois(retournees):
     app = ouvrir_booster_du_jour(mode_apercu=False)
     booster = app.session_state["booster"]
-    xp = REGLAGES["progression"]["xp"]["booster_quotidien"]
+    xp = TUTORIEL + REGLAGES["progression"]["xp"]["booster_quotidien"]
     assert booster.xp_par_carte == booster_contenu(app)["xp"][: len(booster)]  # montants calculés à l'ouverture
     cartes_avant = bandeau(app)["cartes"]
     retournees.append(0)
@@ -893,13 +900,13 @@ def test_xp_restante_creditee_au_rechargement(retournees):
     app.run()
     app.run()
     avant = bandeau(app)["xp"]
-    assert avant == REGLAGES["progression"]["xp"]["booster_quotidien"] + booster.xp_par_carte[0]
+    assert avant == TUTORIEL + REGLAGES["progression"]["xp"]["booster_quotidien"] + booster.xp_par_carte[0]
     retournees.clear()
     recharge = AppTest.from_file("../app.py")  # nouvelle session : le booster n'est plus affiché
     recharge.session_state["joueur_id"] = joueur
     recharge.run()
     assert not recharge.exception
-    total = REGLAGES["progression"]["xp"]["booster_quotidien"] + sum(booster.xp_par_carte)
+    total = TUTORIEL + REGLAGES["progression"]["xp"]["booster_quotidien"] + sum(booster.xp_par_carte)
     assert bandeau(recharge)["xp"] == total
     assert bandeau(recharge)["gain"]["depuis"] == avant  # « +N XP » pour le reste
     encore = AppTest.from_file("../app.py")

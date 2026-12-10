@@ -26,8 +26,10 @@ from musytaste.jeu import (
 )
 from musytaste.progression import GainXP, XPReservee, etat_niveau, xp_pour_niveau
 from musytaste.reglages import charger
+from joueurs_de_test import boosters_des_le_niveau_1
 
-REGLAGES = charger()
+# Ces tests comptent l'XP au point près, avec des joueurs neufs (niveau 1).
+REGLAGES = boosters_des_le_niveau_1(charger())
 XP = REGLAGES["progression"]["xp"]
 MAINTENANT = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
 RACINE = Path(__file__).resolve().parent.parent

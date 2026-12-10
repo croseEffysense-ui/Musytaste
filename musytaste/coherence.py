@@ -186,13 +186,24 @@ def pseudo(r: dict) -> list[str]:
     return problemes
 
 
+def deblocages(r: dict) -> list[str]:
+    """Table des déblocages (section 6.3) : chaque niveau requis est un entier entre 1 et le niveau maximum."""
+    maximum = r["progression"]["niveau_max"]
+    return [
+        f"Déblocages : le niveau de « {fonction} » ({niveau}) doit être un entier entre 1 et le niveau maximum ({maximum})."
+        for fonction, niveau in r["progression"]["deblocages"].items()
+        if not isinstance(niveau, int) or isinstance(niveau, bool) or not 1 <= niveau <= maximum
+    ]
+
+
 def parcours(r: dict) -> list[str]:
     """Parcours d'arrivée : l'XP de tutoriel fait atteindre le niveau du booster quotidien (le joueur n'a
-    pas encore d'XP à ce moment), ce niveau est celui de la table des paliers, et le jeu de démo existe."""
-    from musytaste.progression import xp_pour_niveau  # import local : progression.py ne dépend pas de ce module
+    pas encore d'XP à ce moment), et le jeu de démo existe."""
+    from musytaste.deblocages import niveau_requis  # imports locaux : ces modules ne dépendent pas de celui-ci
+    from musytaste.progression import xp_pour_niveau
 
     prog, conf, problemes = r["progression"], r["parcours"], []
-    niveau = prog["niveau_booster_quotidien"]
+    niveau = niveau_requis("booster_quotidien", r)
     if not 1 <= niveau <= prog["niveau_max"]:
         return ["Parcours : le niveau du booster quotidien est entre 1 et le niveau maximum."]
     if prog["xp"]["tutoriel"] < xp_pour_niveau(niveau, r):
@@ -200,9 +211,6 @@ def parcours(r: dict) -> list[str]:
             f"Parcours : l'XP de tutoriel ({prog['xp']['tutoriel']}) ne suffit pas pour atteindre le niveau "
             f"{niveau} du booster quotidien ({xp_pour_niveau(niveau, r)} XP)."
         )
-    paliers = [p["niveau"] for p in prog["paliers"] if "booster_quotidien" in p["debloque"]]
-    if paliers != [niveau]:
-        problemes.append("Parcours : la table des paliers doit débloquer le booster quotidien à son niveau réglé.")
     par_rarete = conf["demo"]["cartes_par_rarete"]
     if list(par_rarete) != r["raretes"]["ordre"] or any(n < 0 for n in par_rarete.values()):
         problemes.append("Parcours : il faut un nombre de cartes de démo (0 ou plus) par rareté.")
@@ -220,7 +228,7 @@ def parcours(r: dict) -> list[str]:
 
 
 REGLES = (taux_a_100, emplacements_des_boosters, reserves_de_tirage, maitrise, xp, vinyles,
-          boosters_du_jour, boosters_d_ecoute, tirage, pseudo, parcours)
+          boosters_du_jour, boosters_d_ecoute, tirage, pseudo, deblocages, parcours)
 
 
 def incoherences(reglages: dict) -> list[str]:

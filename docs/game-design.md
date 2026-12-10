@@ -358,24 +358,31 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
 
 ### 6.3 Paliers
 
-| Niveau | Débloque | Pourquoi à ce moment |
-| --- | --- | --- |
-| 1 | Collection, maîtrise, ajout d'amis | Cœur du jeu et invitation dès la première session |
-| 2 | Boosters du jour (au choix), booster d'écoute | Atteint dès la première minute grâce à l'XP du parcours d'arrivée (section 6.5) : le joueur découvre une carte avant d'en tirer |
-| 3 | Sets découverte, liste de souhaits | Assez de cartes pour savoir ce qui manque |
-| 5 | Échanges entre amis | Premiers doublons en stock vers le 2e jour |
-| 6 | 1 mission d'écoute par jour | Missions utiles avec une petite collection |
-| 8 | 3 missions par jour, dont une mission sociale | Ancre l'habitude, y compris sociale |
-| 10 | Fabrication de communes et peu communes | Débouché pour les Vinyles |
-| 12 | Sets personnels | La collection devient « la mienne » |
-| 15 | Choisir le thème d'un emplacement du booster quotidien | Relance vers 3 semaines de jeu |
-| 18 | Fabrication de rares | Nouveau débouché pour les Vinyles |
-| 20 | Vitrine, classements de saison entre amis | Des cartes Or ou Platine à montrer |
-| 25 | Échanges plusieurs contre plusieurs, rareté ±1 | Profondeur pour les joueurs installés |
-| 30 | Sets saisonniers, missions hebdomadaires | Contenu renouvelé |
-| 35 | Fabrication d'épiques | Objectif de long terme |
-| 40 | Réserve « Moments historiques » renforcée | Récompense les vétérans |
-| 50 | Prestige : finition Holo prisme et titre | Récompense ultime, sans avantage de jeu |
+Table unique dans `progression.deblocages` de `config/reglages.json` (clé de fonctionnalité → niveau requis), modifiable dans l'écran « Réglages du jeu » (section « Déblocages par niveau », niveaux entre 1 et le niveau maximum). La colonne « Clés » doit dire la même chose que ce fichier : un test le vérifie (`tests/test_deblocages.py`).
+
+| Niveau | Débloque | Clés | Pourquoi à ce moment |
+| --- | --- | --- | --- |
+| 1 | Collection, maîtrise, ajout d'amis | `collection`, `maitrise`, `amis` | Cœur du jeu et invitation dès la première session |
+| 2 | Boosters du jour (au choix), booster d'écoute | `booster_quotidien`, `booster_ecoute` | Atteint dès la première minute grâce à l'XP du parcours d'arrivée (section 6.5) : le joueur découvre une carte avant d'en tirer |
+| 3 | Sets découverte, liste de souhaits | `sets_decouverte`, `liste_souhaits` | Assez de cartes pour savoir ce qui manque |
+| 5 | Échanges entre amis | `echanges` | Premiers doublons en stock vers le 2e jour |
+| 6 | 1 mission d'écoute par jour | `mission_1_par_jour` | Missions utiles avec une petite collection |
+| 8 | 3 missions par jour, dont une mission sociale | `missions_3_par_jour`, `mission_sociale` | Ancre l'habitude, y compris sociale |
+| 10 | Fabrication de communes et peu communes | `fabrication_commune`, `fabrication_peu_commune` | Débouché pour les Vinyles |
+| 12 | Sets personnels | `sets_personnels` | La collection devient « la mienne » |
+| 15 | Choisir le thème d'un emplacement du booster quotidien | `theme_emplacement_quotidien` | Relance vers 3 semaines de jeu |
+| 18 | Fabrication de rares | `fabrication_rare` | Nouveau débouché pour les Vinyles |
+| 20 | Vitrine, classements de saison entre amis | `vitrine`, `classements_saison` | Des cartes Or ou Platine à montrer |
+| 25 | Échanges plusieurs contre plusieurs, rareté ±1 | `echanges_multiples` | Profondeur pour les joueurs installés |
+| 30 | Sets saisonniers, missions hebdomadaires | `sets_saisonniers`, `missions_hebdomadaires` | Contenu renouvelé |
+| 35 | Fabrication d'épiques | `fabrication_epique` | Objectif de long terme |
+| 40 | Réserve « Moments historiques » renforcée | `reserve_moments_historiques` | Récompense les vétérans |
+| 50 | Prestige : finition Holo prisme et titre | `prestige_holo_prisme` | Récompense ultime, sans avantage de jeu |
+
+- **Point d'entrée unique** : toute condition de niveau passe par `musytaste/deblocages.py` : `est_debloque(fonction, niveau, reglages)` (une clé inconnue lève une erreur, jamais `False` en silence), `exiger` (lève `NiveauInsuffisant`), `etat_deblocages` (débloqué et à venir, avec le niveau requis) et `nouveaux_deblocages` (ce qu'un passage du niveau N au niveau M débloque).
+- **Vérifié dans la logique de jeu**, pas seulement masqué dans l'interface : ouvrir un booster du jour sous le niveau requis est refusé. Un booster offert par l'administrateur et le booster de test de l'aperçu s'ouvrent à tout niveau.
+- **Niveau et parcours d'arrivée** : le parcours (section 6.5) peut seulement masquer en plus, pendant la découverte de l'interface, ce que le niveau débloque ; il ne débloque jamais ce que le niveau refuse. « À obtenir » et « Ma collection » suivent le parcours (la collection est au niveau 1).
+- Les fonctionnalités pas encore codées ont déjà leur clé et leur niveau.
 
 ### 6.5 Parcours d'arrivée
 
@@ -385,7 +392,7 @@ L'interface se dévoile étape par étape. L'étape atteinte est gardée en base
 | --- | --- | --- |
 | 0. Visiteur | Pas encore de compte | Booster de démo (à l'infini, mêmes animations, cartes fictives, rien n'est écrit en base : ni XP, ni Vinyles, ni compteur de tirages), « Relier mon compte Spotify » |
 | 1. Compte validé | Première connexion Spotify d'un compte invité | Écran Compte (message de bienvenue), bandeau, onglet Collection avec « À obtenir » seule, ouverte |
-| 2. Carte expliquée | Fenêtre « Comment lire une carte » fermée | + Aides ; + Boosters (choix entre les deux boosters du jour) dès le niveau `progression.niveau_booster_quotidien` (2), atteint grâce à l'XP de tutoriel |
+| 2. Carte expliquée | Fenêtre « Comment lire une carte » fermée | + Aides ; + Boosters (choix entre les deux boosters du jour) dès le niveau du booster quotidien (`progression.deblocages.booster_quotidien`, 2), atteint grâce à l'XP de tutoriel ; à toutes les étapes, sous ce niveau, la section est masquée |
 | 3. Terminé | Premier booster du jour ouvert (l'un ou l'autre) | + Ma collection (cartes possédées, filtres, « À découvrir ») : interface complète |
 
 - **Pas de demande de compte** (phase de test, public restreint) : l'app ne collecte aucune demande ni aucune adresse e-mail. Spotify, en mode développement, n'accepte que les comptes ajoutés un par un par l'administrateur dans son tableau de bord (User Management, section 7.1) : c'est le seul filtre d'accès. L'écran « Réglages du jeu » le rappelle (« Inviter un joueur »).
@@ -393,8 +400,8 @@ L'interface se dévoile étape par étape. L'étape atteinte est gardée en base
 - **Ancienne version** : la demande de compte (adresse e-mail, validation par l'administrateur) était retrouvée par un cookie de l'appareil ; un visiteur validé qui revenait sur un autre appareil tournait en boucle. Elle a été retirée, avec sa table (migration `20261218090000_sans_demandes_compte.sql`).
 - **Étape 1 sans écoutes** : si « À obtenir » est vide, elle montre des cartes d'exemple masquées (fictives) pour que l'étape reste faisable.
 - **Étape 2** : toucher une carte de « À obtenir » l'affiche en grand, masquée, et ouvre une fenêtre avec une carte fictive complète dont chaque élément est numéroté et expliqué : nom, type, rareté (contour, couleur et icône), album et artiste liés, couleur du nom (palier de maîtrise), jauge en pourcentage. La fermer (bouton ou croix) donne l'XP de tutoriel avec le « +N XP » du bandeau, une seule fois, et un message annonce les boosters du jour débloqués : chaque jour, « Mon catalogue » ou « Catalogue commun ». Un joueur qui n'a pas encore 5 cartes écoutées voit « Mon catalogue » grisé avec son explication et peut ouvrir le catalogue commun.
-- **Réglages** : `progression.niveau_booster_quotidien`, `progression.xp.tutoriel` et le bloc `parcours` (jeu de démo, cartes d'exemple, carte annotée), modifiables dans l'écran de l'administrateur. Règle de cohérence : l'XP de tutoriel suffit pour atteindre le niveau du booster, et la table des paliers le place à ce niveau.
-- **Joueurs existants** : la migration les place à l'étape finale.
+- **Réglages** : `progression.deblocages.booster_quotidien` (table des déblocages, section 6.3), `progression.xp.tutoriel` et le bloc `parcours` (jeu de démo, cartes d'exemple, carte annotée), modifiables dans l'écran de l'administrateur. Règle de cohérence : l'XP de tutoriel suffit pour atteindre le niveau du booster.
+- **Joueurs existants** : la migration les place à l'étape finale. Un joueur qui a passé la fenêtre explicative sans recevoir l'XP de tutoriel la reçoit à sa visite suivante (une seule fois), pour atteindre le niveau du booster quotidien.
 - **Outils de l'aperçu** : créer un joueur fictif au début du parcours, placer le joueur à une étape, ou réinitialiser son parcours (l'XP de tutoriel déjà reçue n'est pas redonnée).
 
 ## 7. Données d'écoute

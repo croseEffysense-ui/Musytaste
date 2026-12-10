@@ -20,6 +20,7 @@ from musytaste.jeu import (
     ouvrir_booster_quotidien,
 )
 from musytaste.reglages import charger
+from joueurs_de_test import debloquer_boosters
 from musytaste.vinyles import MouvementVinyles, SoldeInsuffisant
 
 REGLAGES = charger()
@@ -44,7 +45,7 @@ def avec_bonus_certain() -> dict:
 
 def nouveau_joueur():
     depot = DepotMemoire()
-    return depot, depot.joueur_par_spotify("sp1", "Testeur")
+    return depot, debloquer_boosters(depot, depot.joueur_par_spotify("sp1", "Testeur"), REGLAGES)
 
 
 def ouvrir(depot, joueur, cle, cartes, bonus=0, moment=MAINTENANT):

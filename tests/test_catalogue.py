@@ -8,6 +8,7 @@ from musytaste.depot import DepotMemoire
 from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, MorceauSource, ecoutes_simulees
 from musytaste.jeu import CatalogueVide, catalogue_du_jeu, importer_ecoutes, ouvrir_booster_quotidien
 from musytaste.reglages import charger
+from joueurs_de_test import debloquer_boosters
 
 REGLAGES = charger()
 SEUIL = REGLAGES["anti_triche"]["ecoute_valide_secondes"]
@@ -118,7 +119,8 @@ def test_compteur_de_tirages_a_zero_a_la_creation():
 
 def nouveau_depot():
     depot = DepotMemoire()
-    return depot, depot.joueur_par_spotify("sp1", "Alice"), depot.joueur_par_spotify("sp2", "Bob")
+    alice, bob = depot.joueur_par_spotify("sp1", "Alice"), depot.joueur_par_spotify("sp2", "Bob")
+    return depot, debloquer_boosters(depot, alice, REGLAGES), debloquer_boosters(depot, bob, REGLAGES)
 
 
 def par_cle(depot):

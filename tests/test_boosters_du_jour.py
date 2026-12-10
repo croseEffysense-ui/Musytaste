@@ -26,6 +26,7 @@ from musytaste.jeu import (
 )
 from musytaste.maitrise import cartes_ecoutees
 from musytaste.reglages import charger
+from joueurs_de_test import debloquer_boosters
 
 REGLAGES = charger()
 ORDRE = REGLAGES["raretes"]["ordre"]
@@ -59,7 +60,7 @@ def joueur_avec_ecoutes(morceaux: list[str]):
     depot = DepotMemoire()
     createur = depot.joueur_par_spotify("createur", "Créateur")  # « créé par » n'entre pas en jeu
     depot.enregistrer_lot(entites_de_test(), createur, MAINTENANT - timedelta(days=1))
-    joueur = depot.joueur_par_spotify("sp1", "Testeur")
+    joueur = debloquer_boosters(depot, depot.joueur_par_spotify("sp1", "Testeur"), REGLAGES)
     depot.enregistrer_ecoutes(joueur, [ecoute(m, minutes_avant=i + 1) for i, m in enumerate(morceaux)])
     return depot, joueur, cartes(depot.entites_catalogue(), REGLAGES)
 
@@ -160,11 +161,13 @@ def test_type_inconnu_refuse():
 @pytest.mark.parametrize("type_booster", jeu.TYPES_QUOTIDIENS)
 def test_nombre_de_cartes_xp_et_vinyles_de_chaque_booster_du_jour(type_booster):
     depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
+    avant = depot.xp_joueur(joueur)
     ouvert = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT,
                                       type_booster=type_booster)
     assert len(ouvert) == REGLAGES["boosters"][type_booster]["cartes"]
     assert ouvert.type_booster == type_booster
-    assert depot.xp_joueur(joueur) == REGLAGES["progression"]["xp"]["booster_quotidien"]  # même XP pour les deux
+    # même XP pour les deux
+    assert depot.xp_joueur(joueur) - avant == REGLAGES["progression"]["xp"]["booster_quotidien"]
     assert depot.dernier_booster(joueur, type_booster) == MAINTENANT
 
 

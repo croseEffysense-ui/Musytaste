@@ -32,6 +32,11 @@ class ErreurSpotify(Exception):
     pass
 
 
+class CompteNonAutorise(ErreurSpotify):
+    """Spotify refuse ce compte (403) : en mode développement, il n'est pas dans la liste des utilisateurs
+    ajoutés par l'administrateur (User Management). C'est le seul filtre d'accès de la phase de test."""
+
+
 def creer_verificateur() -> str:
     """Chaîne aléatoire de 64 caractères autorisés par PKCE."""
     return secrets.token_urlsafe(48)[:64]
@@ -42,7 +47,10 @@ def defi_pkce(verificateur: str) -> str:
     return base64.urlsafe_b64encode(empreinte).rstrip(b"=").decode("ascii")
 
 
-def url_autorisation(client_id: str, redirect_uri: str, state: str, verificateur: str) -> str:
+def url_autorisation(client_id: str, redirect_uri: str, state: str, verificateur: str,
+                     changer_de_compte: bool = False) -> str:
+    """`changer_de_compte` : Spotify affiche sa page d'accord au lieu de reprendre le compte déjà ouvert
+    dans le navigateur, avec un lien pour en changer (après un refus, pour relier le bon compte)."""
     parametres = {
         "client_id": client_id,
         "response_type": "code",
@@ -52,6 +60,8 @@ def url_autorisation(client_id: str, redirect_uri: str, state: str, verificateur
         "code_challenge_method": "S256",
         "code_challenge": defi_pkce(verificateur),
     }
+    if changer_de_compte:
+        parametres["show_dialog"] = "true"
     return f"{URL_AUTORISATION}?{urlencode(parametres)}"
 
 
@@ -64,29 +74,22 @@ class DemandesEnAttente:
 
     _demandes: dict = field(default_factory=dict)
 
-    def creer(self, maintenant: float | None = None, contexte: str | None = None) -> tuple[str, str]:
-        """`contexte` : gardé avec la demande et rendu au retour (empreinte de la demande de compte du
-        visiteur), car le retour de Spotify ouvre une session où le cookie n'est pas encore lu."""
+    def creer(self, maintenant: float | None = None) -> tuple[str, str]:
         maintenant = time.time() if maintenant is None else maintenant
         self._purger(maintenant)
         state, verificateur = secrets.token_urlsafe(24), creer_verificateur()
-        self._demandes[state] = (verificateur, maintenant, contexte)
+        self._demandes[state] = (verificateur, maintenant)
         return state, verificateur
 
     def consommer(self, state: str, maintenant: float | None = None) -> str | None:
         """Rend le vérificateur une seule fois, ou None si la demande est inconnue ou expirée."""
-        resultat = self.consommer_avec_contexte(state, maintenant)
-        return resultat[0] if resultat else None
-
-    def consommer_avec_contexte(self, state: str, maintenant: float | None = None) -> tuple[str, str | None] | None:
-        """(vérificateur, contexte), une seule fois ; None si la demande est inconnue ou expirée."""
         maintenant = time.time() if maintenant is None else maintenant
         self._purger(maintenant)
         demande = self._demandes.pop(state, None)
-        return (demande[0], demande[2]) if demande else None
+        return demande[0] if demande else None
 
     def _purger(self, maintenant: float) -> None:
-        for state, (_, cree, _) in list(self._demandes.items()):
+        for state, (_, cree) in list(self._demandes.items()):
             if maintenant - cree > DUREE_VIE_DEMANDE_S:
                 del self._demandes[state]
 
@@ -140,9 +143,10 @@ def appeler_api(jeton: str, chemin: str, http=requests, **parametres) -> dict | 
     if reponse.status_code == 204:  # rien en cours de lecture
         return None
     if reponse.status_code == 403:
-        raise ErreurSpotify(
-            "Ce compte Spotify n'est pas encore autorisé : l'administrateur doit d'abord ajouter son adresse "
-            "e-mail chez Spotify et valider votre demande de compte."
+        raise CompteNonAutorise(
+            "Ce compte Spotify n'a pas accès à Musytaste : pendant la phase de test, seuls les comptes "
+            "invités par l'administrateur peuvent jouer. Si vous êtes invité, reliez le compte Spotify "
+            "qu'il a ajouté."
         )
     if reponse.status_code != 200:
         raise ErreurSpotify(f"Appel Spotify {chemin} refusé ({reponse.status_code}).")

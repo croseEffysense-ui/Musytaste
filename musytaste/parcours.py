@@ -4,38 +4,32 @@ Machine à états pure : rien ici ne lit ni n'écrit la base ni ne dépend de St
 `app.py` demande seulement `visibles(...)` ; `jeu.avancer_parcours` et `jeu.terminer_tutoriel`
 enregistrent l'étape d'un joueur.
 
-Étapes 0 et 1 : pas encore de joueur, l'étape se déduit de la demande de compte (`etape_visiteur`).
-Étapes 2 à 4 : gardées sur le joueur (`joueurs.etape_parcours`). Une étape atteinte ne se perd jamais.
+Étape 0 : pas encore de joueur (visiteur). Pas de demande de compte : pendant la phase de test, seuls les
+comptes Spotify ajoutés par l'administrateur chez Spotify (User Management) peuvent se connecter, et leur
+première connexion crée le joueur.
+Étapes 1 à 3 : gardées sur le joueur (`joueurs.etape_parcours`). Une étape atteinte ne se perd jamais.
 """
 
 from dataclasses import dataclass
 
 # Dans l'ordre du parcours.
-VISITEUR = "visiteur"                      # 0 : booster de démo et « Créer un compte »
-DEMANDE_EN_ATTENTE = "demande_en_attente"  # 1 : demande envoyée, pas encore validée
-COMPTE_VALIDE = "compte_valide"            # 2 : compte créé ; « À obtenir » seul
-CARTE_EXPLIQUEE = "carte_expliquee"        # 3 : fenêtre explicative fermée, XP de tutoriel reçue
-TERMINE = "termine"                        # 4 : premier booster du jour ouvert ; tout est visible
+VISITEUR = "visiteur"                      # 0 : booster de démo et « Relier mon compte Spotify »
+COMPTE_VALIDE = "compte_valide"            # 1 : compte créé ; « À obtenir » seul
+CARTE_EXPLIQUEE = "carte_expliquee"        # 2 : fenêtre explicative fermée, XP de tutoriel reçue
+TERMINE = "termine"                        # 3 : premier booster du jour ouvert ; tout est visible
 
-ETAPES = (VISITEUR, DEMANDE_EN_ATTENTE, COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)
+ETAPES = (VISITEUR, COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)
 ETAPES_JOUEUR = (COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)  # celles qu'on enregistre sur un joueur
 
 # Événements, et l'étape qu'ils font atteindre.
-DEMANDE_ENVOYEE = "demande_envoyee"
-DEMANDE_REFUSEE = "demande_refusee"
 COMPTE_CREE = "compte_cree"
 FENETRE_FERMEE = "fenetre_fermee"
 BOOSTER_OUVERT = "booster_ouvert"
 TRANSITIONS = {
-    (VISITEUR, DEMANDE_ENVOYEE): DEMANDE_EN_ATTENTE,
-    (DEMANDE_EN_ATTENTE, DEMANDE_REFUSEE): VISITEUR,
-    (DEMANDE_EN_ATTENTE, COMPTE_CREE): COMPTE_VALIDE,
+    (VISITEUR, COMPTE_CREE): COMPTE_VALIDE,
     (COMPTE_VALIDE, FENETRE_FERMEE): CARTE_EXPLIQUEE,
     (CARTE_EXPLIQUEE, BOOSTER_OUVERT): TERMINE,
 }
-
-# Statuts d'une demande de compte (table demandes_compte).
-EN_ATTENTE, VALIDEE, REFUSEE = "en_attente", "validee", "refusee"
 
 
 class EtapeInconnue(ValueError):
@@ -50,7 +44,7 @@ def rang(etape: str) -> int:
 
 def avancer(etape: str, evenement: str) -> str:
     """Étape après l'événement. Un événement sans effet à cette étape (rejoué, en avance ou en retard)
-    la laisse telle quelle. Seul le refus d'une demande ramène en arrière, avant la création du compte."""
+    la laisse telle quelle. On ne revient jamais en arrière."""
     return TRANSITIONS.get((etape, evenement), etape)
 
 
@@ -59,19 +53,12 @@ def plus_avancee(a: str, b: str) -> str:
     return a if rang(a) >= rang(b) else b
 
 
-def etape_visiteur(statut_demande: str | None) -> str:
-    """Étape d'un visiteur sans compte, d'après sa demande (None : aucune demande).
-    Une demande validée reste à l'étape 1 tant que le compte n'est pas créé (liaison Spotify)."""
-    return DEMANDE_EN_ATTENTE if statut_demande in (EN_ATTENTE, VALIDEE) else VISITEUR
-
-
 @dataclass(frozen=True)
 class Visibles:
     """Ce que l'interface montre à cette étape."""
 
     demo: bool            # booster de démonstration
-    creer_un_compte: bool  # bouton « Créer un compte » (aucune demande en cours)
-    demande_en_cours: bool  # message de la demande en attente ou validée
+    relier_spotify: bool   # bouton « Relier mon compte Spotify » (visiteur sans compte)
     bandeau: bool          # pseudo, niveau, XP, Vinyles et cartes
     navigation: bool       # onglet Collection, écran Compte
     a_obtenir: bool        # section « À obtenir »
@@ -92,8 +79,7 @@ def visibles(etape: str, niveau: int, reglages: dict) -> Visibles:
     niveau_ok = niveau >= reglages["progression"]["niveau_booster_quotidien"]
     return Visibles(
         demo=not joueur,
-        creer_un_compte=etape == VISITEUR,
-        demande_en_cours=etape == DEMANDE_EN_ATTENTE,
+        relier_spotify=etape == VISITEUR,
         bandeau=joueur,
         navigation=joueur,
         a_obtenir=joueur,

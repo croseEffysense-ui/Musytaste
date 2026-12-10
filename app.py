@@ -38,7 +38,7 @@ from interface import (
     nombre,
     provenance,
 )
-from musytaste import admin, collection, demandes, demo, jeu, parcours, progression, sessions, spotify
+from musytaste import admin, collection, demo, jeu, parcours, progression, sessions, spotify
 from musytaste.booster import tirer_booster
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -49,7 +49,6 @@ from musytaste.jeu import (
     BoosterOuvert,
     CatalogueTropPetit,
     CatalogueVide,
-    CompteNonValide,
     choisir_pseudo,
     crediter_cartes_retournees,
     crediter_vinyles_apercu,
@@ -83,8 +82,6 @@ PRESENTATION_BOOSTERS = {
 ONGLETS = {
     "collection": ":material/collections_bookmark: Collection",
 }
-URL_COMPTE_SPOTIFY = "https://www.spotify.com/account/profile/"  # page officielle où se lit l'e-mail du compte
-URL_INSCRIPTION_SPOTIFY = "https://www.spotify.com/signup"
 SOURCES_XP = {
     "booster_quotidien": "booster du jour",
     "nouvelle_carte": "nouvelle carte",
@@ -416,18 +413,16 @@ def traiter_retour_spotify(conf: dict) -> None:
         st.session_state["ecran"] = "compte"
     elif "code" in params and "state" in params:
         st.session_state["ecran"] = "compte"  # le résultat de la connexion s'affiche dans l'écran Compte
-        retour = demandes_spotify().consommer_avec_contexte(params["state"])
-        if retour is None:
+        verificateur = demandes_spotify().consommer(params["state"])
+        if verificateur is None:
             st.session_state["spotify_erreur"] = "Demande de connexion expirée : recommencez."
         else:
-            verificateur, empreinte_demande = retour
             try:
                 jetons = spotify.echanger_code(conf["client_id"], conf["redirect_uri"], params["code"], verificateur)
                 profil = spotify.profil(jetons["access_token"])
-                # La connexion Spotify retrouve le compte joueur (un compte Spotify = un joueur). Un nouveau
-                # joueur n'est créé qu'avec la demande de compte validée du visiteur (parcours d'arrivée).
-                demande = depot().demande_par_empreinte(empreinte_demande) if empreinte_demande else None
-                joueur_id = joueur_depuis_spotify(depot(), profil["id"], profil.get("display_name"), demande)
+                # La connexion Spotify retrouve le compte joueur (un compte Spotify = un joueur), ou le crée
+                # à la première connexion. Seuls les comptes invités chez Spotify arrivent jusqu'ici.
+                joueur_id = joueur_depuis_spotify(depot(), profil["id"], profil.get("display_name"))
                 st.session_state["spotify_jeton"] = jetons["access_token"]
                 st.session_state["spotify_profil"] = profil
                 st.session_state["joueur_id"] = joueur_id
@@ -436,10 +431,11 @@ def traiter_retour_spotify(conf: dict) -> None:
                     # Gardé en base : les écoutes seront importées à chaque visite, sans reconnecter Spotify.
                     depot().enregistrer_jeton_spotify(joueur_id, jetons["refresh_token"])
                 importer_depuis_spotify(jetons["access_token"], joueur_id)
+            except spotify.CompteNonAutorise as refus:
+                st.session_state["spotify_erreur"] = str(refus)
+                st.session_state["spotify_changer_de_compte"] = True  # proposer de relier un autre compte
             except spotify.ErreurSpotify as erreur:
                 st.session_state["spotify_erreur"] = str(erreur)
-            except CompteNonValide as refus:
-                st.session_state["spotify_erreur"] = str(refus)
     else:
         return
     st.query_params.clear()  # un code ne sert qu'une fois
@@ -500,7 +496,7 @@ def import_automatique(conf: dict) -> None:
 
 
 def joueur_fictif(etape: str) -> str:
-    """Aperçu : crée un joueur fictif (sans Spotify ni demande de compte), le connecte et le place à `etape`."""
+    """Aperçu : crée un joueur fictif (sans Spotify), le connecte et le place à `etape`."""
     joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
     depot().fixer_etape_parcours(joueur_id, etape)
     st.session_state["joueur_id"] = joueur_id
@@ -640,32 +636,11 @@ def etape_du_joueur(joueur_id: str) -> str:
     return LECTURES["etape"]
 
 
-def jeton_de_demande() -> str | None:
-    """Jeton de la demande de compte du visiteur : celui qu'il vient de recevoir, sinon son cookie
-    (lu une fois par affichage : le composant qui lit le cookie ne peut être monté qu'une fois)."""
-    if "jeton_demande" not in LECTURES:
-        serveur = st.context.cookies.get(demandes.NOM_COOKIE)
-        navigateur = composant_session.jeton_du_navigateur(demandes.NOM_COOKIE)
-        LECTURES["jeton_demande"] = st.session_state.get("demande_jeton") or serveur or navigateur
-    return LECTURES["jeton_demande"]
-
-
-def demande_du_visiteur():
-    """Demande de compte du visiteur, lue une fois par affichage ; None sans demande ou base injoignable."""
-    if "demande" not in LECTURES:
-        try:
-            LECTURES["demande"] = demandes.du_visiteur(depot(), jeton_de_demande())
-        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
-            LECTURES["demande"] = None
-    return LECTURES["demande"]
-
-
 def ce_qui_est_visible() -> parcours.Visibles:
-    """Ce que l'interface montre, d'après l'étape du joueur (ou la demande du visiteur) et son niveau."""
+    """Ce que l'interface montre, d'après l'étape du joueur (visiteur sans compte : étape 0) et son niveau."""
     joueur_id = st.session_state.get("joueur_id")
     if joueur_id is None:
-        demande = demande_du_visiteur()
-        return parcours.visibles(parcours.etape_visiteur(demande.statut if demande else None), 1, REGLAGES)
+        return parcours.visibles(parcours.VISITEUR, 1, REGLAGES)
     etat = etat_du_joueur(joueur_id)
     return parcours.visibles(etape_du_joueur(joueur_id), etat.niveau if etat else 1, REGLAGES)
 
@@ -849,11 +824,9 @@ def maintenir_session() -> None:
 
 
 def ecrire_cookie_en_attente() -> None:
-    """Écrit (ou efface, avec une durée de 0) le cookie de session, et celui d'une demande de compte."""
+    """Écrit (ou efface, avec une durée de 0) le cookie de session."""
     if en_attente := st.session_state.pop("cookie_a_ecrire", None):
         composant_session.ecrire_cookie(*en_attente)
-    if demande := st.session_state.pop("cookie_demande_a_ecrire", None):
-        composant_session.ecrire_cookie(*demande, nom=demandes.NOM_COOKIE)
 
 
 def diagnostic_session() -> None:
@@ -922,12 +895,11 @@ def adresse_de_retour(conf: dict) -> None:
         st.code(conf["redirect_uri"], language=None)
 
 
-def lien_spotify(conf: dict, demande=None) -> str:
-    """Adresse de connexion Spotify. Avec la demande validée du visiteur : elle est retrouvée au retour,
-    pour créer son compte (le cookie n'est pas encore lu dans la session qui reçoit le retour)."""
-    contexte = sessions.empreinte(jeton_de_demande()) if demande is not None else None
-    state, verificateur = demandes_spotify().creer(contexte=contexte)
-    return spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur)
+def lien_spotify(conf: dict, changer_de_compte: bool = False) -> str:
+    """Adresse de connexion Spotify. `changer_de_compte` : après un compte refusé, Spotify laisse choisir
+    un autre compte au lieu de reprendre celui déjà ouvert dans le navigateur."""
+    state, verificateur = demandes_spotify().creer()
+    return spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur, changer_de_compte)
 
 
 def onglet_spotify() -> None:
@@ -970,66 +942,36 @@ def onglet_spotify() -> None:
     bouton_deconnexion()
 
 
-# --- Visiteur sans compte (étapes 0 et 1 du parcours) ---
+# --- Visiteur sans compte (étape 0 du parcours) ---
 
 
 def ecran_visiteur(v: parcours.Visibles) -> None:
-    """Le booster de démo, puis « Créer un compte » ou l'état de la demande ; rien d'autre."""
+    """Le booster de démo et « Relier mon compte Spotify » ; rien d'autre.
+
+    Pas de demande de compte : pendant la phase de test, seuls les comptes Spotify invités par
+    l'administrateur (User Management chez Spotify) passent la connexion, qui crée alors le joueur.
+    Rien ne dépend de l'appareil : n'importe quel navigateur peut relier le compte, à tout moment."""
     if outils_de_test():
         outils_apercu()
-    if st.session_state.get("ecran") == "demande":
-        vue_demande()
-        return
     if erreur := st.session_state.pop("spotify_erreur", None):
         st.warning(erreur)
     if v.demo:
         section_boosters(None, demo.jeu_de_demo(REGLAGES))
         st.caption("Booster de démonstration : cartes fictives, rien n'est gardé.")
+    if not v.relier_spotify:
+        return
     conf = config_spotify()
-    demande = demande_du_visiteur()
-    if v.demande_en_cours and demande.statut == parcours.VALIDEE:
-        st.success("✅ Votre accès est validé : reliez votre compte Spotify pour commencer à jouer.")
-        if conf:
-            st.link_button("Relier mon compte Spotify", lien_spotify(conf, demande), type="primary",
-                           icon=":material/link:", width="stretch")
-            st.caption("Spotify s'ouvre ; après votre accord, vous revenez ici.")
-        else:
-            st.info("La connexion Spotify n'est pas encore disponible : revenez un peu plus tard.")
-    elif v.demande_en_cours:
-        fuseau = ZoneInfo(REGLAGES["temps"]["fuseau_horaire"])
-        st.info(
-            f"⏳ Demande de compte envoyée le {demande.cree_le.astimezone(fuseau):%d/%m}. L'administrateur doit "
-            "ajouter votre adresse chez Spotify, puis valider votre demande. Revenez plus tard : en attendant, "
-            "ouvrez autant de boosters de démo que vous voulez."
-        )
-    if v.creer_un_compte:
-        if demande is not None and demande.statut == parcours.REFUSEE:
-            st.warning("Votre demande de compte a été refusée. Vous pouvez en faire une nouvelle.")
-        if st.button("Créer un compte", type="primary", width="stretch"):
-            st.session_state["ecran"] = "demande"
-            st.rerun()
-    if conf and not (v.demande_en_cours and demande.statut == parcours.VALIDEE):
-        st.link_button("Déjà un compte ? Se connecter avec Spotify", lien_spotify(conf), type="tertiary",
-                       width="stretch")
-
-
-def vue_demande() -> None:
-    """Demande de compte : explication et lien vers la page Spotify où se lit l'e-mail. L'envoi d'une demande
-    (champ e-mail et bouton) a été retiré : plus aucun visiteur ne peut s'inscrire ; les demandes déjà
-    envoyées restent traitées par l'administrateur."""
-    if st.button("← Retour", key="demande_retour", type="tertiary"):
-        st.session_state["ecran"] = "visiteur"
-        st.rerun()
-    st.title("Créer un compte")
-    st.write(
-        "Musytaste suit ce que vous écoutez sur Spotify. Pendant sa phase de test, Spotify n'autorise que "
-        "quelques joueurs, ajoutés un par un par l'administrateur avec **l'adresse e-mail de leur compte "
-        "Spotify**. Laissez-la ici : dès que l'administrateur l'aura validée, vous pourrez relier votre "
-        "compte et jouer."
-    )
-    st.link_button("Retrouver mon e-mail Spotify", URL_COMPTE_SPOTIFY, icon=":material/open_in_new:")
-    st.link_button("Pas encore de compte Spotify ? En créer un", URL_INSCRIPTION_SPOTIFY, type="tertiary",
-                   icon=":material/open_in_new:")
+    if conf is None:
+        st.info("La connexion Spotify n'est pas encore disponible : revenez un peu plus tard. En attendant, "
+                "ouvrez autant de boosters de démo que vous voulez.")
+        return
+    # Après un compte refusé par Spotify, le bouton laisse choisir un autre compte (jusqu'à la fin de la visite).
+    changer = st.session_state.get("spotify_changer_de_compte", False)
+    st.link_button("Relier un autre compte Spotify" if changer else "Relier mon compte Spotify",
+                   lien_spotify(conf, changer_de_compte=changer), type="primary", icon=":material/link:",
+                   width="stretch")
+    st.caption("Phase de test : réservé aux joueurs invités par l'administrateur. Déjà joueur ? Le même bouton "
+               "vous reconnecte. Spotify s'ouvre ; après votre accord, vous revenez ici.")
 
 
 conf_spotify = config_spotify()
@@ -1465,7 +1407,7 @@ def toutes_les_cartes(cartes_du_jeu: list, possedees: dict, type_carte: str, rar
 
 st.html(STYLE)  # styles de la grille des cartes, injectés une fois par page
 if st.session_state.get("joueur_id") is None:
-    # Visiteur (étapes 0 et 1 du parcours) : ni bandeau ni navigation, seulement son écran.
+    # Visiteur (étape 0 du parcours) : ni bandeau ni navigation, seulement son écran.
     bandeau_erreur_base()
     ecran_visiteur(ce_qui_est_visible())
     ecrire_cookie_en_attente()

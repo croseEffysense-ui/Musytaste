@@ -1,5 +1,4 @@
-"""Cookies lus et écrits directement dans le navigateur (composant Streamlit invisible) : la session
-du joueur, et la demande de compte d'un visiteur (`musytaste.demandes.NOM_COOKIE`).
+"""Cookie de session du joueur, lu et écrit directement dans le navigateur (composant Streamlit invisible).
 
 Sur Streamlit Community Cloud, l'app tourne dans un cadre (iframe) derrière un relais : on ne compte
 pas seulement sur `st.context.cookies` (cookies reçus par le serveur) ni sur un script `st.html`.

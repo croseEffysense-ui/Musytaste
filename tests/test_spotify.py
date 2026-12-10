@@ -93,8 +93,15 @@ def test_renouvellement_refuse_demande_de_relier_le_compte():
 
 
 def test_compte_hors_liste_des_testeurs():
-    with pytest.raises(spotify.ErreurSpotify, match="pas encore autorisé"):
+    """Seul filtre d'accès de la phase de test : Spotify refuse les comptes que l'administrateur n'a pas ajoutés."""
+    with pytest.raises(spotify.CompteNonAutorise, match="invités par l'administrateur"):
         spotify.profil("t", http=FauxHttp(FausseReponse(403)))
+
+
+def test_url_pour_changer_de_compte_spotify():
+    url = spotify.url_autorisation("abc", "http://127.0.0.1:8501", "s", "v" * 64, changer_de_compte=True)
+    assert parse_qs(urlparse(url).query)["show_dialog"] == ["true"]
+    assert "show_dialog" not in spotify.url_autorisation("abc", "http://127.0.0.1:8501", "s", "v" * 64)
 
 
 def test_ecoutes_recentes():

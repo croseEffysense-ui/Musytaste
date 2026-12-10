@@ -230,12 +230,10 @@ def test_onglet_spotify_configure_propose_la_connexion():
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
     app.run()
-    # Un joueur déjà inscrit se connecte depuis l'écran du visiteur.
-    assert liens(app)["Déjà un compte ? Se connecter avec Spotify"].startswith("https://accounts.spotify.com/")
+    # Joueur inscrit ou invité : un seul bouton, depuis l'écran du visiteur (pas de demande de compte).
+    assert list(liens(app)) == ["Relier mon compte Spotify"]
+    assert liens(app)["Relier mon compte Spotify"].startswith("https://accounts.spotify.com/")
     assert not app.code  # l'adresse de retour technique est réservée à l'aperçu
-    next(b for b in app.button if b.label == "Créer un compte").click().run()
-    assert liens(app)["Retrouver mon e-mail Spotify"] == "https://www.spotify.com/account/profile/"
-    assert liens(app)["Pas encore de compte Spotify ? En créer un"] == "https://www.spotify.com/signup"
 
 
 def test_adresse_de_retour_affichee_sans_espaces():
@@ -333,11 +331,9 @@ def test_cookie_lu_par_le_navigateur_reconnecte_le_joueur(monkeypatch):
 
 
 def test_cookie_lu_a_chaque_affichage():
-    # Visiteur : le cookie de session, et celui d'une éventuelle demande de compte.
+    # Visiteur : seulement le cookie de session (plus de cookie de demande de compte).
     app = AppTest.from_file("../app.py").run()
-    assert composants(app, "musytaste_cookie") == [
-        {"mode": "lire", "nom": NOM_COOKIE}, {"mode": "lire", "nom": "musytaste_demande"},
-    ]
+    assert composants(app, "musytaste_cookie") == [{"mode": "lire", "nom": NOM_COOKIE}]
 
 
 def test_cookie_inconnu_ne_connecte_personne(monkeypatch):
@@ -368,7 +364,7 @@ def test_deconnexion_invalide_le_cookie(monkeypatch):
 # --- Collection complète ---
 
 
-def test_l_invite_n_a_que_le_booster_et_creer_un_compte():
+def test_l_invite_n_a_que_le_booster_et_spotify():
     remplir_catalogue()
     app = AppTest.from_file("../app.py").run()
     assert [e.label for e in app.expander] == ["Booster démo"]
@@ -377,10 +373,8 @@ def test_l_invite_n_a_que_le_booster_et_creer_un_compte():
     assert not composants(app, "musytaste_bandeau") and not app.segmented_control
     assert not cartes_affichees(app) and not app.selectbox
     assert not any(h.proto.body.startswith('<div class="mt-legende"') for h in app.get("html"))
-    assert [b.label for b in app.button] == ["Ouvrir sans glisser", "Créer un compte"]
-    next(b for b in app.button if b.label == "Créer un compte").click().run()
-    assert app.session_state["ecran"] == "demande"
-    assert [t.value for t in app.title] == ["Créer un compte"]
+    assert [b.label for b in app.button] == ["Ouvrir sans glisser"]  # plus de « Créer un compte »
+    assert any("pas encore disponible" in i.value for i in app.info)  # Spotify non configuré ici
 
 
 def test_toutes_les_cartes_reservees_a_l_administrateur():

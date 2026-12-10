@@ -1,5 +1,5 @@
-"""Écran « Réglages du jeu » : l'administrateur modifie en direct les chiffres du jeu, valide ou
-refuse les demandes de compte (parcours d'arrivée) et offre un booster à tous les joueurs.
+"""Écran « Réglages du jeu » : l'administrateur modifie en direct les chiffres du jeu et offre un
+booster à tous les joueurs. (Pas de demandes de compte : les joueurs sont invités chez Spotify.)
 
 Les formulaires sont générés à partir des réglages (musytaste.admin.champs) : un paramètre ajouté à
 config/reglages.json apparaît ici sans changer ce fichier. Les changements restent dans un brouillon
@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from musytaste import admin, demandes, jeu, parcours
+from musytaste import admin, jeu
 from musytaste.admin import DEFAUT, AccesRefuse, Champ, ReglagesRefuses
 from musytaste.reglages import appliquer
 
@@ -199,35 +199,16 @@ def _historique(depot, liste: list[Champ], fuseau: str) -> None:
 URL_TABLEAU_DE_BORD_SPOTIFY = "https://developer.spotify.com/dashboard"
 
 
-def demandes_de_compte(depot, joueur_id: str, admin_id: str, fuseau: str) -> None:
-    """Demandes en attente, avec l'adresse (visible ici seulement) et Valider / Refuser."""
-    try:
-        attente = depot.demandes_en_attente()
-    except Exception as erreur:  # noqa: BLE001 — sans la base, rien à valider
-        st.error(f"Demandes de compte illisibles : base injoignable ({type(erreur).__name__}).")
-        return
-    with st.expander(f"Demandes de compte ({len(attente)})", expanded=bool(attente), key="admin_demandes"):
+def inviter_un_joueur() -> None:
+    """Rappel : un joueur est invité chez Spotify, pas dans l'app (pas de demande de compte)."""
+    with st.expander("Inviter un joueur", key="admin_inviter"):
         st.caption(
-            "Avant de valider : ajoutez l'adresse dans le tableau de bord Spotify (votre app → User Management : "
-            "nom complet et e-mail exact du compte Spotify). Spotify n'accepte que quelques comptes en mode "
-            "développement. Validée, la demande permet au joueur de relier son compte ; l'adresse est alors effacée."
+            "Ajoutez son compte dans le tableau de bord Spotify (votre app → User Management : nom complet et "
+            "e-mail exact du compte Spotify ; 5 comptes au plus en mode développement). Il touche ensuite "
+            "« Relier mon compte Spotify » dans l'app, depuis n'importe quel appareil : son compte joueur est "
+            "créé à sa première connexion."
         )
         st.link_button("Ouvrir le tableau de bord Spotify", URL_TABLEAU_DE_BORD_SPOTIFY, icon=":material/open_in_new:")
-        if not attente:
-            st.caption("Aucune demande en attente.")
-        for demande in attente:
-            with st.container(horizontal=True, vertical_alignment="center"):
-                st.markdown(f"`{demande.email}` · {demande.cree_le.astimezone(ZoneInfo(fuseau)):%d/%m %H:%M}")
-                for statut, libelle in ((parcours.VALIDEE, "Valider"), (parcours.REFUSEE, "Refuser")):
-                    if st.button(libelle, key=f"demande_{statut}_{demande.id}",
-                                 type="primary" if statut == parcours.VALIDEE else "secondary"):
-                        try:
-                            demandes.traiter(depot, joueur_id, admin_id, demande.id, statut, datetime.now(timezone.utc))
-                        except AccesRefuse as refus:
-                            st.error(str(refus))
-                            return
-                        st.session_state["admin_message"] = f"Demande {'validée' if statut == parcours.VALIDEE else 'refusée'}."
-                        st.rerun()
 
 
 def boosters_offerts(depot, joueur_id: str, admin_id: str, fuseau: str) -> None:
@@ -280,7 +261,7 @@ def afficher(
         return
     if message := st.session_state.pop("admin_message", None):
         st.success(message)
-    demandes_de_compte(depot, joueur_id, admin_id, defauts["temps"]["fuseau_horaire"])
+    inviter_un_joueur()
     boosters_offerts(depot, joueur_id, admin_id, defauts["temps"]["fuseau_horaire"])
     if memoire:
         st.warning("Base non configurée : les réglages modifiés seront perdus au redémarrage de l'app.")

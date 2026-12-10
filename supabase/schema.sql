@@ -621,60 +621,9 @@ alter table joueurs add column if not exists etape_parcours text not null defaul
     check (etape_parcours in ('compte_valide', 'carte_expliquee', 'termine'));
 alter table joueurs alter column etape_parcours set default 'compte_valide';
 
--- Demandes de compte : en mode développement, Spotify n'accepte que les comptes ajoutés à la main par
--- l'administrateur. Le visiteur laisse l'adresse e-mail de son compte Spotify ; elle ne sert qu'à cette
--- validation, n'est lue que par l'écran d'administration, et elle est effacée dès que la demande est
--- refusée ou que le compte joueur est créé. La demande est supprimée avec le compte (on delete cascade).
--- Le visiteur est reconnu par un jeton gardé dans un cookie ; la base n'en garde que l'empreinte.
-create table if not exists demandes_compte (
-    id bigint generated always as identity primary key,
-    empreinte text not null unique,
-    email text check (email is null or (email = lower(email) and length(email) <= 254)),
-    statut text not null default 'en_attente' check (statut in ('en_attente', 'validee', 'refusee')),
-    joueur_id uuid references joueurs(id) on delete cascade,
-    cree_le timestamptz not null default now(),
-    traitee_le timestamptz
-);
--- Une adresse n'a qu'une demande en cours (en attente, ou validée sans compte encore créé).
-create unique index if not exists demandes_compte_email on demandes_compte (email)
-    where email is not null and statut <> 'refusee' and joueur_id is null;
-create index if not exists demandes_compte_joueur on demandes_compte (joueur_id) where joueur_id is not null;
-create index if not exists demandes_compte_attente on demandes_compte (id) where statut = 'en_attente';
-
-alter table demandes_compte enable row level security;
-
--- L'app crée les demandes et les rattache au compte, mais ne change jamais leur statut elle-même :
--- seule traiter_demande_compte le fait, après avoir vérifié l'administrateur.
-revoke all on demandes_compte from public, anon, authenticated, service_role;
-grant select, delete on demandes_compte to service_role;
-grant insert (empreinte, email, cree_le) on demandes_compte to service_role;
-grant update (empreinte, email, joueur_id) on demandes_compte to service_role;
-
--- Valide ou refuse une demande en attente. Un refus efface l'adresse.
--- security definer : la fonction écrit le statut avec les droits de son propriétaire.
-create or replace function traiter_demande_compte(p_admin uuid, p_demande bigint, p_statut text, p_moment timestamptz)
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-    if not exists (select 1 from administrateur where joueur_id = p_admin) then
-        raise exception 'Musytaste : ce joueur n''est pas l''administrateur des réglages.' using errcode = '42501';
-    end if;
-    if p_statut not in ('validee', 'refusee') then
-        raise exception 'Musytaste : statut de demande inconnu (%).', p_statut;
-    end if;
-    update demandes_compte
-    set statut = p_statut,
-        traitee_le = p_moment,
-        email = case when p_statut = 'refusee' then null else email end
-    where id = p_demande and statut = 'en_attente';
-end;
-$$;
-
-revoke execute on function traiter_demande_compte(uuid, bigint, text, timestamptz) from public, anon, authenticated;
-grant execute on function traiter_demande_compte(uuid, bigint, text, timestamptz) to service_role;
+-- Pas de table des demandes de compte : supprimée par la migration 20261218090000_sans_demandes_compte.sql.
+-- Pendant la phase de test, seuls les comptes Spotify ajoutés par l'administrateur chez Spotify
+-- (User Management) peuvent se connecter ; leur première connexion crée le joueur.
 
 -- Nouvelle source d'XP : la fenêtre explicative du parcours (clé unique 'tutoriel:carte_expliquee').
 alter table gains_xp drop constraint if exists gains_xp_source_check;

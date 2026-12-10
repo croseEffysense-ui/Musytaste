@@ -15,7 +15,6 @@ from datetime import datetime, timezone
 from musytaste import parcours
 from musytaste.admin import AccesRefuse, Modification
 from musytaste.catalogue import Entite, decouper_id_carte
-from musytaste.demandes import Demande
 from musytaste.ecoutes import EcouteHistorique
 from musytaste.progression import GainXP, XPReservee
 from musytaste.pseudo import PseudoPris, cle as cle_pseudo
@@ -23,7 +22,7 @@ from musytaste.vinyles import MouvementVinyles, Ouverture, SoldeInsuffisant, cle
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
           "jetons_spotify", "gains_xp", "xp_reservee", "mouvements_vinyles", "reglages_modifies",
-          "historique_reglages", "demandes_compte", "boosters_offerts")
+          "historique_reglages", "boosters_offerts")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 # Réglage technique, pas une règle de jeu : durée pendant laquelle le catalogue et l'historique d'écoute
@@ -112,7 +111,6 @@ class DepotMemoire:
         # Tient lieu de la table `administrateur` de Supabase : l'app y recopie le secret ADMIN_JOUEUR_ID.
         self.administrateur: str | None = None
         self._etapes: dict[str, str] = {}          # joueur_id -> étape du parcours d'arrivée
-        self._demandes: list[dict] = []            # demandes de compte
         self._offerts: list[dict] = []             # boosters offerts : id, joueur_id, offert_le
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
@@ -135,49 +133,6 @@ class DepotMemoire:
         if etape not in parcours.ETAPES_JOUEUR:
             raise parcours.EtapeInconnue(f"Étape impossible pour un joueur : {etape!r}.")
         self._etapes[joueur_id] = etape
-
-    def creer_demande(self, empreinte: str, email: str, moment: datetime) -> Demande:
-        """Nouvelle demande « en attente ». Une adresse déjà en attente ou validée (pas encore utilisée)
-        retrouve sa demande, qui passe sur ce jeton."""
-        for d in self._demandes:
-            if d["email"] == email and d["statut"] != parcours.REFUSEE and d["joueur_id"] is None:
-                d["empreinte"] = empreinte
-                return self._demande(d)
-        ligne = {"id": len(self._demandes) + 1, "empreinte": empreinte, "email": email,
-                 "statut": parcours.EN_ATTENTE, "joueur_id": None, "cree_le": moment, "traitee_le": None}
-        self._demandes.append(ligne)
-        return self._demande(ligne)
-
-    @staticmethod
-    def _demande(ligne: dict, avec_email: bool = False) -> Demande:
-        return Demande(ligne["id"], ligne["statut"], ligne["cree_le"],
-                       ligne["email"] if avec_email else None, ligne["joueur_id"])
-
-    def demande_par_empreinte(self, empreinte: str) -> Demande | None:
-        """Demande du visiteur, sans son adresse (elle n'est montrée qu'à l'administrateur)."""
-        ligne = next((d for d in self._demandes if d["empreinte"] == empreinte), None)
-        return self._demande(ligne) if ligne else None
-
-    def demandes_en_attente(self) -> list[Demande]:
-        """Demandes à traiter, avec leur adresse, de la plus ancienne à la plus récente."""
-        return [self._demande(d, avec_email=True) for d in self._demandes if d["statut"] == parcours.EN_ATTENTE]
-
-    def traiter_demande(self, admin: str, demande_id: int, statut: str, moment: datetime) -> None:
-        """Valide ou refuse une demande en attente ; un refus efface l'adresse.
-        Lève AccesRefuse si `admin` n'est pas l'administrateur."""
-        if self.administrateur is None or admin != self.administrateur:
-            raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
-        for d in self._demandes:
-            if d["id"] == demande_id and d["statut"] == parcours.EN_ATTENTE:
-                d.update(statut=statut, traitee_le=moment)
-                if statut == parcours.REFUSEE:
-                    d["email"] = None
-
-    def lier_demande(self, demande_id: int, joueur_id: str) -> None:
-        """Le compte joueur est créé : la demande lui est rattachée et l'adresse est effacée."""
-        for d in self._demandes:
-            if d["id"] == demande_id:
-                d.update(joueur_id=joueur_id, email=None)
 
     def nom_joueur(self, joueur_id: str) -> str | None:
         return next((j["nom"] for j in self._joueurs.values() if j["id"] == joueur_id), None)
@@ -484,7 +439,6 @@ class DepotMemoire:
                 "mouvements_vinyles": len(self._mouvements),
                 "reglages_modifies": len(self._reglages),
                 "historique_reglages": len(self._historique_reglages),
-                "demandes_compte": len(self._demandes),
             },
         )
 
@@ -533,54 +487,6 @@ class DepotSupabase:
         if etape not in parcours.ETAPES_JOUEUR:
             raise parcours.EtapeInconnue(f"Étape impossible pour un joueur : {etape!r}.")
         self.db.table("joueurs").update({"etape_parcours": etape}).eq("id", joueur_id).execute()
-
-    def creer_demande(self, empreinte: str, email: str, moment: datetime) -> Demande:
-        """Nouvelle demande « en attente ». Une adresse déjà en attente ou validée (pas encore utilisée)
-        retrouve sa demande, qui passe sur ce jeton (index demandes_compte_email)."""
-        existante = (
-            self.db.table("demandes_compte").select("id").eq("email", email).neq("statut", parcours.REFUSEE)
-            .is_("joueur_id", "null").limit(1).execute()
-        )
-        if existante.data:
-            requete = self.db.table("demandes_compte").update({"empreinte": empreinte}).eq("id", existante.data[0]["id"])
-        else:
-            requete = self.db.table("demandes_compte").insert(
-                {"empreinte": empreinte, "email": email, "cree_le": moment.isoformat()}
-            )
-        return _demande(requete.execute().data[0])
-
-    def demande_par_empreinte(self, empreinte: str) -> Demande | None:
-        """Demande du visiteur, sans son adresse (elle n'est montrée qu'à l'administrateur)."""
-        reponse = (
-            self.db.table("demandes_compte").select("id, statut, cree_le, joueur_id")
-            .eq("empreinte", empreinte).limit(1).execute()
-        )
-        return _demande(reponse.data[0]) if reponse.data else None
-
-    def demandes_en_attente(self) -> list[Demande]:
-        """Demandes à traiter, avec leur adresse, de la plus ancienne à la plus récente."""
-        reponse = (
-            self.db.table("demandes_compte").select("id, statut, cree_le, joueur_id, email")
-            .eq("statut", parcours.EN_ATTENTE).order("id").execute()
-        )
-        return [_demande(ligne, avec_email=True) for ligne in reponse.data or []]
-
-    def traiter_demande(self, admin: str, demande_id: int, statut: str, moment: datetime) -> None:
-        """Fonction SQL `traiter_demande_compte` : refuse tout autre joueur que celui de la table
-        `administrateur` (traduit en AccesRefuse) ; un refus efface l'adresse."""
-        try:
-            self.db.rpc(
-                "traiter_demande_compte",
-                {"p_admin": admin, "p_demande": demande_id, "p_statut": statut, "p_moment": moment.isoformat()},
-            ).execute()
-        except Exception as erreur:  # noqa: BLE001 — seul le refus de l'administrateur est traduit
-            if "administrateur des réglages" in str(erreur):
-                raise AccesRefuse("Ce joueur n'est pas l'administrateur enregistré dans la base.") from erreur
-            raise
-
-    def lier_demande(self, demande_id: int, joueur_id: str) -> None:
-        """Le compte joueur est créé : la demande lui est rattachée et l'adresse est effacée."""
-        self.db.table("demandes_compte").update({"joueur_id": joueur_id, "email": None}).eq("id", demande_id).execute()
 
     def creer_session(self, empreinte: str, joueur_id: str, expire_le: datetime, maintenant: datetime) -> None:
         """Crée la session et efface au passage les sessions expirées du joueur (index sessions_joueur)."""
@@ -1048,11 +954,6 @@ class DepotSupabase:
             return EtatBase("erreur", "Connexion à la base impossible", expliquer_erreur(erreur), lignes=lignes)
         latence = round((time.perf_counter() - debut) * 1000 / len(TABLES))
         return EtatBase("ok", "Base de données connectée (Supabase)", latence_ms=latence, lignes=lignes)
-
-
-def _demande(ligne: dict, avec_email: bool = False) -> Demande:
-    return Demande(ligne["id"], ligne["statut"], datetime.fromisoformat(ligne["cree_le"]),
-                   ligne.get("email") if avec_email else None, ligne.get("joueur_id"))
 
 
 def _xp_reservee(ligne: dict, booster_id: int) -> XPReservee:

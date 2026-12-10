@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import collection, demandes, maitrise, parcours, progression, stickers, vinyles
+from musytaste import collection, maitrise, parcours, progression, stickers, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
@@ -39,10 +39,6 @@ class CatalogueTropPetit(Exception):
         super().__init__(f"{ecoutees} cartes écoutées sur les {minimum} nécessaires.")
         self.ecoutees = ecoutees
         self.minimum = minimum
-
-
-class CompteNonValide(Exception):
-    """Connexion Spotify d'un nouveau joueur sans demande de compte validée : aucun joueur n'est créé."""
 
 
 class CatalogueVide(Exception):
@@ -428,33 +424,20 @@ def terminer_tutoriel(depot, joueur_id: str, reglages: dict, maintenant: datetim
     return avant, apres
 
 
-def joueur_depuis_spotify(depot, spotify_id: str, nom: str | None, demande) -> str:
-    """Joueur lié à ce compte Spotify. Un joueur déjà inscrit est retrouvé ; un nouveau joueur n'est créé
-    qu'avec une demande validée (`demande` : celle du visiteur, ou None), qui lui est alors rattachée
-    et dont l'adresse est effacée. Sinon, lève CompteNonValide : rien n'est créé."""
-    if depot.joueur_existant(spotify_id) is None:
-        if not demandes.peut_creer_un_compte(demande):
-            raise CompteNonValide(message_compte_non_valide(demande))
-        joueur_id = depot.joueur_par_spotify(spotify_id, nom)
-        depot.lier_demande(demande.id, joueur_id)
-        return joueur_id
+def joueur_depuis_spotify(depot, spotify_id: str, nom: str | None) -> str:
+    """Joueur lié à ce compte Spotify : retrouvé s'il existe, créé à sa première connexion (étape
+    « compte validé » du parcours). Un compte Spotify = un joueur, même si la connexion est refaite.
+
+    Pas de demande de compte : pendant la phase de test, seuls les comptes Spotify ajoutés par
+    l'administrateur chez Spotify (User Management) passent la connexion ; les autres sont refusés par
+    Spotify avant d'arriver ici (`spotify.ErreurSpotify`)."""
     return depot.joueur_par_spotify(spotify_id, nom)  # met aussi le nom à jour
-
-
-def message_compte_non_valide(demande) -> str:
-    if demande is None:
-        return "Aucune demande de compte sur cet appareil : touchez « Créer un compte » pour en faire une."
-    if demande.statut == parcours.EN_ATTENTE:
-        return "Votre demande de compte est encore en attente : l'administrateur doit d'abord la valider."
-    if demande.statut == parcours.REFUSEE:
-        return "Votre demande de compte a été refusée."
-    return "Cette demande a déjà servi à créer un compte."
 
 
 def placer_dans_le_parcours(depot, joueur_id: str, etape: str, reglages: dict, maintenant: datetime) -> None:
     """Outil d'aperçu : place le joueur à cette étape (ou le remet au début, étape « compte validé »).
-    À partir de l'étape 3, l'XP de tutoriel est donnée si elle ne l'a pas été, sinon le booster resterait
-    verrouillé ; remis au début, le joueur ne la reçoit pas une seconde fois."""
+    À partir de l'étape « carte expliquée », l'XP de tutoriel est donnée si elle ne l'a pas été, sinon le
+    booster resterait verrouillé ; remis au début, le joueur ne la reçoit pas une seconde fois."""
     if parcours.rang(etape) >= parcours.rang(parcours.CARTE_EXPLIQUEE):
         depot.gagner_xp(joueur_id, [progression.gain_tutoriel(reglages)], maintenant)
     depot.fixer_etape_parcours(joueur_id, etape)

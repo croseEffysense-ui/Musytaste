@@ -172,27 +172,28 @@ def test_couleur_du_nom_selon_le_palier():
 
 def test_couleur_des_points_celle_du_palier_suivant():
     paliers = REGLAGES["maitrise"]["paliers"]
-    assert palier_des_points(None, REGLAGES) == paliers[0]       # sans palier : vers le premier (Bronze)
-    assert palier_des_points(pre(12), REGLAGES) == paliers[0]
+    # Pas encore obtenue : vers Bronze (Vierge est donné à l'obtention).
+    assert palier_des_points(None, REGLAGES) == paliers[1] == "bronze"
+    assert palier_des_points(pre(12), REGLAGES) == "bronze"
     for rang, palier in enumerate(paliers[:-1]):
         assert palier_des_points(obtenue(palier), REGLAGES) == paliers[rang + 1]
     assert palier_des_points(obtenue(paliers[-1]), REGLAGES) == paliers[-1]  # maximum : Holo
 
 
 def test_couleur_du_nom_et_des_points_sur_la_carte():
-    from interface import SANS_PALIER, carte_html
+    from interface import GRIS_BLANC, carte_html
 
     paliers = REGLAGES["maitrise"]["paliers"]
+    assert paliers[0] == GRIS_BLANC == "vierge"  # premier palier, gris-blanc
     c = carte("morceau:a")
     sans = carte_html(c, possedee=False)
-    assert f'class="mt-nom mt-p-{SANS_PALIER}"' in sans and "mt-jauge" not in sans
+    assert f'class="mt-nom mt-p-{GRIS_BLANC}"' in sans and "mt-jauge" not in sans  # pas obtenue : gris-blanc
     for rang, palier in enumerate(paliers):
-        code = carte_html(c, maitrise=obtenue(palier, 15), progression=0.5, reglages=REGLAGES)
+        code = carte_html(c, maitrise=obtenue(palier, 15), progression=0.456, reglages=REGLAGES)
         vise = paliers[min(rang + 1, len(paliers) - 1)]
         assert f'class="mt-nom mt-p-{palier}"' in code
-        assert f'<b class="mt-p-{vise}">15 pts</b>' in code
-    # Au-delà de 9 999 points, le nombre est abrégé pour tenir sur une carte étroite.
-    assert ">12,3 k pts<" in carte_html(c, maitrise=obtenue(paliers[-1], 12_345), progression=1, reglages=REGLAGES)
+        assert f'<b class="mt-p-{vise}">46 %</b>' in code and "pts" not in code  # pourcentage, pas de points
+    assert ">100 %<" in carte_html(c, maitrise=obtenue(paliers[-1], 12_345), progression=1, reglages=REGLAGES)
 
 
 def test_cles_opaques_uniques():
@@ -237,7 +238,7 @@ def test_meme_jauge_pour_une_carte_possedee_et_une_carte_a_obtenir():
     c = carte("morceau:a")
     possedee = carte_html(c, maitrise=Maitrise(10, "argent", 20, "or"), progression=0.5, reglages=REGLAGES)
     a_obtenir = carte_inconnue_html(inconnues([c], {}, {c.id: pre(10)}, REGLAGES, "x-")[0], REGLAGES)
-    assert jauge_html(0.5, "10 pts", "or") in possedee  # points accumulés, couleur du palier suivant
+    assert jauge_html(0.5, "50 %", "or") in possedee  # vers le palier suivant, dans sa couleur
     assert jauge_html(0.5, "50\u202f%", "bronze") in a_obtenir  # part du plafond (10 pts sur 20)
 
 
@@ -397,11 +398,11 @@ def test_phares_un_seul_calcul_pour_toute_la_grille():
 
 
 def test_carte_inconnue_ne_devoile_rien():
-    from interface import SANS_PALIER
+    from interface import GRIS_BLANC
 
     du_jeu, maitrises = catalogue_et_maitrises(30)
     for inconnue in inconnues(du_jeu, {}, maitrises, REGLAGES, "x-"):
         code = carte_inconnue_html(inconnue, REGLAGES)
-        assert f'class="mt-nom mt-p-{SANS_PALIER}">{MASQUE}<' in code  # nom masqué, blanc-gris
+        assert f'class="mt-nom mt-p-{GRIS_BLANC}">{MASQUE}<' in code  # nom masqué, gris-blanc
         assert "mt-phare" not in code and "pts" not in code             # ni phares, ni nombre de points
         assert not any(secret in code for secret in NOMS_SECRETS)

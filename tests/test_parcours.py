@@ -179,7 +179,7 @@ def test_carte_annotee_complete():
         assert texte in code, texte
     # Plus de médaille : le palier se lit dans la couleur du nom, les points dans la jauge.
     assert f'class="mt-nom mt-p-{exemple.maitrise.palier}"' in code
-    assert f"{exemple.maitrise.points} pts" in code and "mt-badge-palier" not in code
+    assert " %</b>" in code and "pts</b>" not in code and "mt-badge-palier" not in code
     assert len(re.findall(r'class="mt-num[ "]', code)) == 16  # 8 numéros sur la carte, 8 dans la légende
 
 

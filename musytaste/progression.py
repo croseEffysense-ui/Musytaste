@@ -111,7 +111,7 @@ def gains_nouvelles_cartes(raretes: dict[str, str], reglages: dict) -> list[Gain
 
 
 def gains_paliers(maitrises: dict[str, Maitrise], reglages: dict) -> list[GainXP]:
-    """XP de chaque palier atteint par une carte obtenue, Bronze exclu (il est donné à l'obtention).
+    """XP de chaque palier atteint par une carte obtenue, premier palier (Vierge) exclu : il est donné à l'obtention.
 
     Une carte qui saute un palier (pré-maîtrise appliquée à l'obtention) rapporte aussi le palier sauté.
     """

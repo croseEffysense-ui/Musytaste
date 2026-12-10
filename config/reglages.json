@@ -137,11 +137,11 @@
   },
 
   "maitrise": {
-    "paliers": ["bronze", "argent", "or", "platine", "holo"],
+    "paliers": ["vierge", "bronze", "argent", "or", "platine", "holo"],
     "seuils": {
-      "artiste": [0, 10, 50, 150, 500],
-      "morceau": [0, 5, 20, 50, 100],
-      "album_label_genre_producteur": [0, 15, 60, 180, 500]
+      "artiste": [0, 5, 10, 50, 150, 500],
+      "morceau": [0, 5, 10, 20, 50, 100],
+      "album_label_genre_producteur": [0, 5, 15, 60, 180, 500]
     },
     "points": { "artiste_par_ecoute": 1, "morceau_par_ecoute": 1, "album_par_morceau_distinct": 1 },
     "morceau_part_ecoutee_min_pct": 50,
@@ -174,7 +174,7 @@
       "booster_ecoute": 20,
       "booster_ecoute_max_par_jour": 4,
       "nouvelle_carte": { "commune": 5, "peu_commune": 10, "rare": 25, "epique": 60, "legendaire": 150 },
-      "palier_maitrise": { "argent": 20, "or": 50, "platine": 100, "holo": 250 },
+      "palier_maitrise": { "bronze": 10, "argent": 20, "or": 50, "platine": 100, "holo": 250 },
       "mission_quotidienne": 40,
       "missions_par_jour": 3,
       "set_complete_min": 100,

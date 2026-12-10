@@ -39,7 +39,7 @@
 
   "noms": {
     "commune": "Commune", "peu_commune": "Peu commune", "rare": "Rare", "epique": "Épique", "legendaire": "Légendaire",
-    "bronze": "Bronze", "argent": "Argent", "or": "Or", "platine": "Platine", "holo": "Holo",
+    "vierge": "Vierge", "bronze": "Bronze", "argent": "Argent", "or": "Or", "platine": "Platine", "holo": "Holo",
     "mon_catalogue": "Booster « Mon catalogue »", "catalogue_commun": "Booster « Catalogue commun »",
     "demo": "Booster de démo", "quotidien": "Booster quotidien", "ecoute": "Booster d'écoute",
     "morceau": "Morceau", "artiste": "Artiste", "album": "Album", "album_label_genre_producteur": "Album, label, genre, producteur",

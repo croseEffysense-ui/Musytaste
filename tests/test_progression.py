@@ -105,16 +105,18 @@ def test_montants_des_sources():
 
 
 def test_palier_donne_aussi_les_paliers_sautes():
-    """Pré-maîtrise appliquée à l'obtention : une carte qui arrive en Or rapporte Argent et Or."""
+    """Pré-maîtrise appliquée à l'obtention : une carte qui arrive en Or rapporte Bronze, Argent et Or."""
     maitrises = {
         "album:x": Maitrise(70, "or", 180, "platine"),
-        "artiste:y": Maitrise(0, "bronze", 10, "argent"),   # Bronze : rien de plus que la carte
+        "artiste:y": Maitrise(0, "vierge", 5, "bronze"),    # Vierge : rien de plus que la carte
+        "artiste:w": Maitrise(6, "bronze", 10, "argent"),   # Bronze : son XP
         "morceau:z": Maitrise(12, None, None, None, en_attente=12),  # pas obtenue : rien
     }
     gains = progression.gains_paliers(maitrises, REGLAGES)
     paliers = XP["palier_maitrise"]
     assert {g.cle: g.montant for g in gains} == {
-        "palier:album:x:argent": paliers["argent"], "palier:album:x:or": paliers["or"],
+        "palier:album:x:bronze": paliers["bronze"], "palier:album:x:argent": paliers["argent"],
+        "palier:album:x:or": paliers["or"], "palier:artiste:w:bronze": paliers["bronze"],
     }
 
 

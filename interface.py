@@ -43,6 +43,7 @@ LIBELLES = {
 }
 PLURIELS = {"artiste": "Artistes", "album": "Albums", "morceau": "Morceaux"}
 PALIERS = {
+    "vierge": "⚪ Vierge",
     "bronze": "🥉 Bronze",
     "argent": "🥈 Argent",
     "or": "🥇 Or",
@@ -55,9 +56,11 @@ PALIERS = {
 # Chaque palier a une saturation (chroma) et une teinte fixes, en OKLCH ; sa luminosité suit le thème :
 # sombre sur fond clair, claire sur fond sombre. Elle s'écarte aussi de celle des raretés (≈ 0,6), ce qui
 # évite qu'Argent se confonde avec Commune, ou Or avec Légendaire.
-SANS_PALIER = "sans"  # carte pas encore obtenue : nom blanc-gris (gris en thème clair)
+# Premier palier (Vierge), donné à l'obtention : nom gris-blanc (gris en thème clair). Une carte pas
+# encore obtenue a la même couleur : elle n'a pas encore commencé sa progression.
+GRIS_BLANC = "vierge"
 PALETTE_PALIERS = {
-    SANS_PALIER: (0.0, 0),
+    GRIS_BLANC: (0.0, 0),
     "bronze": (0.15, 40),    # cuivré, plus rouge que l'or
     "argent": (0.06, 270),   # gris bleuté
     "or": (0.16, 102),       # jaune, plus clair que l'ambre de Légendaire
@@ -66,9 +69,10 @@ PALETTE_PALIERS = {
 # Holo : dégradé irisé rose, or, cyan, violet, aux mêmes luminosités que les autres paliers.
 DEGRADE_HOLO = [(0.14, 350), (0.14, 95), (0.12, 200), (0.14, 295)]
 # Luminosité OKLCH voulue selon le thème (contraste d'au moins 4,5:1 sur la carte et dans la jauge),
-# couleur du texte de Streamlit dans chaque thème, dont le CSS déduit le thème, et couleur du fond. « Sans palier » est un peu estompé, pour se distinguer d'Argent.
+# couleur du texte de Streamlit dans chaque thème, dont le CSS déduit le thème, et couleur du fond.
+# Le gris-blanc est un peu estompé, pour se distinguer d'Argent.
 LUMINOSITE_PALIERS = {"clair": 0.42, "sombre": 0.86}
-LUMINOSITE_SANS_PALIER = {"clair": 0.50, "sombre": 0.80}
+LUMINOSITE_GRIS_BLANC = {"clair": 0.50, "sombre": 0.80}
 TEXTE_DU_THEME = {"clair": "#31333f", "sombre": "#fafafa"}
 FOND_DU_THEME = {"clair": "#ffffff", "sombre": "#0e1117"}
 OPACITE_JAUGE = 0.15  # partie remplie de la jauge : la couleur du palier visé, estompée sous le texte
@@ -152,7 +156,7 @@ def oklch_vers_hex(luminosite: float, chroma: float, teinte: float) -> str:
 
 
 def _luminosites(palier: str) -> dict[str, float]:
-    return LUMINOSITE_SANS_PALIER if palier == SANS_PALIER else LUMINOSITE_PALIERS
+    return LUMINOSITE_GRIS_BLANC if palier == GRIS_BLANC else LUMINOSITE_PALIERS
 
 
 def _droite_de_luminosite(palier: str) -> tuple[float, float]:
@@ -164,7 +168,7 @@ def _droite_de_luminosite(palier: str) -> tuple[float, float]:
 
 
 def couleur_palier(palier: str, theme: str) -> str:
-    """Couleur « #rrggbb » du nom d'une carte de ce palier (SANS_PALIER compris), dans ce thème.
+    """Couleur « #rrggbb » du nom d'une carte de ce palier, dans ce thème.
     Holo : la première couleur de son dégradé (voir `couleurs_holo`)."""
     chroma, teinte = PALETTE_PALIERS[palier] if palier in PALETTE_PALIERS else DEGRADE_HOLO[0]
     return oklch_vers_hex(_luminosites(palier)[theme], chroma, teinte)
@@ -351,7 +355,7 @@ def aide_paliers(reglages: dict) -> str:
     lignes = [
         "Chaque carte gagne des **points de maîtrise** quand vous écoutez sa musique, "
         f"et monte de palier : {paliers}. Le nom de la carte prend la couleur de son palier ; la jauge sous la "
-        "carte montre les points gagnés, dans la couleur du palier suivant.",
+        "carte montre le pourcentage du chemin vers le palier suivant, dans sa couleur.",
         "",
         "| Points | " + " | ".join(PLURIELS[c] for c in CATEGORIES_DYNAMIQUES) + " |",
         "| --- |" + " --- |" * len(CATEGORIES_DYNAMIQUES),
@@ -384,7 +388,7 @@ def aide_paliers(reglages: dict) -> str:
 
 
 def jauge_html(progression: float, texte: str, palier: str) -> str:
-    """Barre de progression d'une carte, avec `texte` au centre (« 15 pts », « 45 % »), le tout dans la
+    """Barre de progression d'une carte, avec `texte` au centre (« 45 % »), le tout dans la
     couleur du palier visé (`palier`).
 
     Par dixièmes, et jamais vide dès qu'il y a un point. Même rendu pour la maîtrise d'une carte
@@ -399,25 +403,21 @@ def jauge_html(progression: float, texte: str, palier: str) -> str:
     )
 
 
-def texte_points(points: int) -> str:
-    """« 15 pts » ; abrégé au-delà de 9 999 (« 12,3 k pts ») pour tenir sur une carte étroite."""
-    return f"{nombre_court(points)} pts"
-
-
 def texte_pourcentage(progression: float) -> str:
     return f"{pourcentage(progression)}\u202f%"
 
 
 def jauge_maitrise(maitrise: Maitrise | None, progression: float, reglages: dict) -> str:
-    """Jauge d'une carte obtenue : points accumulés, dans la couleur du palier suivant (Holo au maximum)."""
+    """Jauge d'une carte obtenue : pourcentage du chemin vers le palier suivant, dans la couleur de ce
+    palier (Holo et 100 % au maximum). Même lecture que la jauge d'une carte inconnue."""
     if maitrise is None or not maitrise.obtenue:
         return ""
-    return jauge_html(progression, texte_points(maitrise.points), palier_des_points(maitrise, reglages))
+    return jauge_html(progression, texte_pourcentage(progression), palier_des_points(maitrise, reglages))
 
 
 def classe_nom(maitrise: Maitrise | None) -> str:
-    """Classe CSS de la couleur du nom : celle du palier atteint, ou « sans palier »."""
-    return f"mt-p-{palier_du_nom(maitrise) or SANS_PALIER}"
+    """Classe CSS de la couleur du nom : celle du palier atteint ; gris-blanc pour une carte pas encore obtenue."""
+    return f"mt-p-{palier_du_nom(maitrise) or GRIS_BLANC}"
 
 
 def lignes_phares(phares: Phares | None) -> str:
@@ -464,8 +464,8 @@ def carte_html(
 
 def carte_inconnue_html(inconnue: CarteInconnue, reglages: dict) -> str:
     """Carte inconnue, déjà masquée par `musytaste.collection` : contour et icône à la couleur de sa
-    rareté, fond rayé, cadenas, nom « sans palier » et jauge de pré-maîtrise en pourcentage du plafond,
-    dans la couleur du premier palier. Ni phares, ni nombre de points, ni info-bulle."""
+    rareté, fond rayé, cadenas, nom gris-blanc et jauge de pré-maîtrise en pourcentage du plafond,
+    dans la couleur de Bronze. Ni phares, ni nombre de points, ni info-bulle."""
     carte = inconnue.carte
     couleur = COULEURS[carte.rarete]
     lignes = "".join(
@@ -512,8 +512,7 @@ def carte_annotee_html(carte: Carte, maitrise: Maitrise, progression: float, reg
         "**Album lié** (pour un morceau).",
         "**Artiste lié**, l'artiste principal.",
         f"**Couleur du nom** : le palier de maîtrise, qui monte quand vous écoutez sa musique, {paliers}.",
-        "**Jauge de maîtrise** : les points gagnés, écrits dans la couleur du palier suivant ; "
-        "elle se remplit jusqu'à lui.",
+        "**Jauge de maîtrise** : le pourcentage du chemin vers le palier suivant, écrit dans sa couleur.",
     ]
     lignes = "".join(f"<li>{_num(i)}<span>{_gras(t)}</span></li>" for i, t in enumerate(legendes, start=1))
     plafond = PALIERS[conf["pre_maitrise_plafond"]]
@@ -540,7 +539,7 @@ def legende_raretes(ordre: list[str]) -> str:
 
 def legende_paliers(paliers: list[str]) -> str:
     """Légende de l'écran collection : le nom de chaque palier écrit dans sa couleur, comme le nom d'une carte."""
-    noms = [(SANS_PALIER, "Sans palier"), *((p, PALIERS[p].split(" ", 1)[1]) for p in paliers)]
+    noms = [(p, PALIERS[p].split(" ", 1)[1]) for p in paliers]
     return '<div class="mt-legende mt-legende-paliers">' + "".join(
         f'<span class="mt-p-{p}"><strong>{nom}</strong></span>' for p, nom in noms
     ) + "</div>"

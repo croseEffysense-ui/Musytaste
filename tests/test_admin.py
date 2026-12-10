@@ -113,7 +113,7 @@ def test_genre_type_et_bornes():
     assert CHAMPS["tirage.usure.plancher"].max == 1
     assert CHAMPS["echanges.meme_rarete"].genre == "booleen"
     assert CHAMPS["tirage.pitie.rarete_visee"].choix == tuple(REGLAGES["raretes"]["ordre"])
-    assert CHAMPS["maitrise.seuils.artiste"].elements == ("Bronze", "Argent", "Or", "Platine", "Holo")
+    assert CHAMPS["maitrise.seuils.artiste"].elements == ("Vierge", "Bronze", "Argent", "Or", "Platine", "Holo")
     assert CHAMPS["boosters.catalogue_commun.cartes"].lecture_seule  # suit le nombre d'emplacements
     assert all(c.min is not None and c.min >= 0 for c in CHAMPS.values() if c.genre in ("nombre", "liste"))
 
@@ -165,8 +165,8 @@ def test_motifs():
     ("vinyles.bonus_booster.catalogue_commun.probabilite_pct", 120, "dépasse le maximum"),
     ("echanges.meme_rarete", 1, "oui ou non"),
     ("tirage.pitie.rarete_visee", "mythique", "choix possible"),
-    ("maitrise.seuils.morceau", [0, 5, 20], "5 valeurs"),
-    ("maitrise.seuils.morceau", [0, 5, 20, 50, 100.5], "entier"),
+    ("maitrise.seuils.morceau", [0, 5, 20], "6 valeurs"),
+    ("maitrise.seuils.morceau", [0, 5, 10, 20, 50, 100.5], "entier"),
     ("boosters.catalogue_commun.emplacements", [], "au moins 1"),
     ("boosters.catalogue_commun.emplacements", [{"taux": "standard"}] * 13, "au plus 12"),
     ("boosters.catalogue_commun.emplacements", [{"taux": {"rare": 120}}], "entre 0 et 100"),

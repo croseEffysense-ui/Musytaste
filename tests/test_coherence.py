@@ -74,8 +74,8 @@ def test_multiplicateurs_de_maitrise():
 
 def test_seuils_de_maitrise():
     assert "un seuil par palier" in coherence.maitrise(modifie(maitrise__seuils__artiste=[0, 10, 50]))[0]
-    assert "augmentent" in coherence.maitrise(modifie(maitrise__seuils__morceau=[0, 20, 20, 50, 100]))[0]
-    assert "commencent à 0" in coherence.maitrise(modifie(maitrise__seuils__morceau=[1, 5, 20, 50, 100]))[0]
+    assert "augmentent" in coherence.maitrise(modifie(maitrise__seuils__morceau=[0, 5, 20, 20, 50, 100]))[0]
+    assert "commencent à 0" in coherence.maitrise(modifie(maitrise__seuils__morceau=[1, 5, 10, 20, 50, 100]))[0]
 
 
 def test_reglages_d_xp():

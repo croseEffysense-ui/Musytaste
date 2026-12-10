@@ -55,7 +55,7 @@ def plafond_pre_maitrise(categorie: str, rarete: str, reglages: dict) -> int:
 
 
 def palier_de(categorie: str, rarete: str, points: int, reglages: dict) -> Maitrise:
-    """Palier atteint par une carte obtenue avec ce nombre de points (Bronze dès 0)."""
+    """Palier atteint par une carte obtenue avec ce nombre de points (premier palier, Vierge, dès 0)."""
     paliers, valeurs = reglages["maitrise"]["paliers"], seuils(categorie, rarete, reglages)
     rang = max(i for i, seuil in enumerate(valeurs) if points >= seuil)
     if rang + 1 < len(paliers):

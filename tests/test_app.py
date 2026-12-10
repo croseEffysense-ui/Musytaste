@@ -471,8 +471,9 @@ def test_cartes_de_ma_collection_ont_la_meme_jauge_que_les_cartes_a_obtenir():
     app = ouvrir(joueur_qui_a_ecoute())
     miennes = cartes_affichees(expander(app, "Ma collection"))
     assert miennes
-    # Cartes possédées : les points accumulés ; cartes à obtenir : un pourcentage, jamais de points.
-    assert any('class="mt-jauge"' in c and " pts</b>" in c for c in miennes)
+    # Cartes possédées comme cartes à obtenir : un pourcentage, jamais un nombre de points.
+    assert any('class="mt-jauge"' in c and " %</b>" in c for c in miennes)
+    assert all("pts" not in c for c in miennes)
     assert all("pts" not in c for c in cartes_affichees(expander(app, "À obtenir")))
 
 

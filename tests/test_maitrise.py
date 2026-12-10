@@ -60,25 +60,33 @@ def test_paliers_atteints_aux_seuils(categorie):
     assert dernier.palier == CONF["paliers"][-1] and dernier.seuil_suivant is None
 
 
-def test_carte_obtenue_sans_ecoute_en_bronze():
+def test_carte_obtenue_sans_ecoute_vierge():
     m = maitrise_de([], {MORCEAU: obtenue()})[MORCEAU]
-    assert (m.palier, m.points) == ("bronze", 0)
-    assert m.seuil_suivant == seuils("morceau", C, REGLAGES)[1] and m.palier_suivant == "argent"
+    assert (m.palier, m.points) == ("vierge", 0)
+    assert m.seuil_suivant == seuils("morceau", C, REGLAGES)[1] and m.palier_suivant == "bronze"
+
+
+def test_bronze_a_5_points_puis_argent():
+    # Seuils d'une carte Commune : Bronze à 5 points pour tous les types ; Argent à 10 pour un morceau.
+    for categorie, argent in (("artiste", 10), ("morceau", 10), ("album", 15)):
+        assert seuils(categorie, C, REGLAGES)[:3] == [0, 5, argent], categorie
+    assert maitrise_de([ecoute(minute=5 * i) for i in range(4)], {MORCEAU: obtenue()})[MORCEAU].palier == "vierge"
+    assert maitrise_de([ecoute(minute=5 * i) for i in range(5)], {MORCEAU: obtenue()})[MORCEAU].palier == "bronze"
 
 
 # --- Seuils selon la rareté ---
 
 ORDRE = REGLAGES["raretes"]["ordre"]
 SEUILS_ATTENDUS = {  # tableau de la section 2.3 du document de conception
-    ("artiste", "peu_commune"): [0, 13, 63, 188, 625],
-    ("artiste", "rare"): [0, 15, 75, 225, 750],
-    ("artiste", "epique"): [0, 20, 100, 300, 1000],
-    ("artiste", "legendaire"): [0, 30, 150, 450, 1500],
-    ("morceau", "peu_commune"): [0, 7, 25, 63, 125],
-    ("morceau", "rare"): [0, 8, 30, 75, 150],
-    ("morceau", "legendaire"): [0, 15, 60, 150, 300],
-    ("album", "rare"): [0, 23, 90, 270, 750],
-    ("album", "legendaire"): [0, 45, 180, 540, 1500],
+    ("artiste", "peu_commune"): [0, 7, 13, 63, 188, 625],
+    ("artiste", "rare"): [0, 8, 15, 75, 225, 750],
+    ("artiste", "epique"): [0, 10, 20, 100, 300, 1000],
+    ("artiste", "legendaire"): [0, 15, 30, 150, 450, 1500],
+    ("morceau", "peu_commune"): [0, 7, 13, 25, 63, 125],
+    ("morceau", "rare"): [0, 8, 15, 30, 75, 150],
+    ("morceau", "legendaire"): [0, 15, 30, 60, 150, 300],
+    ("album", "rare"): [0, 8, 23, 90, 270, 750],
+    ("album", "legendaire"): [0, 15, 45, 180, 540, 1500],
 }
 
 
@@ -102,11 +110,11 @@ def test_seuils_croissants_avec_la_rarete(categorie):
 
 
 def test_carte_rare_monte_moins_vite_qu_une_commune():
-    argent_commune = seuils("morceau", C, REGLAGES)[1]
-    ecoutes = [ecoute(minute=5 * i) for i in range(argent_commune)]
-    assert maitrise_de(ecoutes, {MORCEAU: obtenue()})[MORCEAU].palier == "argent"
+    bronze_commune = seuils("morceau", C, REGLAGES)[1]
+    ecoutes = [ecoute(minute=5 * i) for i in range(bronze_commune)]
+    assert maitrise_de(ecoutes, {MORCEAU: obtenue()})[MORCEAU].palier == "bronze"
     rare = maitrise_de(ecoutes, {MORCEAU: obtenue()}, rarete="rare")[MORCEAU]
-    assert rare.palier == "bronze" and rare.seuil_suivant == seuils("morceau", "rare", REGLAGES)[1]
+    assert rare.palier == "vierge" and rare.seuil_suivant == seuils("morceau", "rare", REGLAGES)[1]
 
 
 def test_plafond_de_pre_maitrise_selon_la_rarete():
@@ -149,7 +157,7 @@ def test_album_un_point_par_morceau_distinct():
 
 
 def test_morceau_monte_d_un_palier():
-    argent = seuils("morceau", C, REGLAGES)[1]
+    argent = seuils("morceau", C, REGLAGES)[2]
     ecoutes = [ecoute(minute=5 * i) for i in range(argent)]
     assert maitrise_de(ecoutes, {MORCEAU: obtenue()})[MORCEAU].palier == "argent"
 

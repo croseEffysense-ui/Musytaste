@@ -127,14 +127,14 @@ THEMES = ("clair", "sombre")
 
 
 def test_une_couleur_par_palier_dans_une_palette_a_part():
-    from interface import PALETTE_PALIERS, SANS_PALIER, STYLE, ecart_oklab
+    from interface import PALETTE_PALIERS, STYLE, ecart_oklab
 
     paliers = REGLAGES["maitrise"]["paliers"]
-    assert set(PALETTE_PALIERS) | {"holo"} == {SANS_PALIER, *paliers}
-    for palier in [SANS_PALIER, *paliers]:
+    assert set(PALETTE_PALIERS) | {"holo"} == set(paliers)
+    for palier in paliers:
         assert f".mt-p-{palier} {{" in STYLE, palier
     for theme in THEMES:
-        uniques = [couleurs_du_palier(p, theme)[0] for p in [SANS_PALIER, *paliers[:-1]]]  # Holo : un dégradé
+        uniques = [couleurs_du_palier(p, theme)[0] for p in paliers[:-1]]  # Holo : un dégradé
         for i, c1 in enumerate(uniques):
             for c2 in uniques[i + 1:]:
                 assert ecart_oklab(c1, c2) >= 0.08, (theme, c1, c2)  # deux paliers se distinguent
@@ -177,7 +177,8 @@ def test_jauge_lisible_quelle_que_soit_la_largeur_remplie():
         for rarete, couleur in COULEURS.items():
             fond_carte = melange(couleur, FOND_DU_THEME[theme], 0x1a / 255)
             piste = melange(PISTE_JAUGE[:7], fond_carte, int(PISTE_JAUGE[7:], 16) / 255)
-            for palier in REGLAGES["maitrise"]["paliers"]:  # le texte de la jauge vise toujours un palier
+            # La jauge vise toujours un palier après Vierge (Vierge est donné à l'obtention).
+            for palier in REGLAGES["maitrise"]["paliers"][1:]:
                 for c in couleurs_du_palier(palier, theme):
                     rempli = melange(c, piste, OPACITE_JAUGE)
                     assert contraste(c, piste) >= 4.5, (theme, rarete, palier, "partie vide")
@@ -205,13 +206,20 @@ def test_plus_de_medaille_sur_les_cartes():
 
 
 def test_legende_des_paliers_dans_l_ordre():
-    from interface import SANS_PALIER, legende_paliers
+    from interface import legende_paliers
 
     paliers = REGLAGES["maitrise"]["paliers"]
     legende = legende_paliers(paliers)
-    positions = [legende.index(f'class="mt-p-{p}"') for p in [SANS_PALIER, *paliers]]
+    positions = [legende.index(f'class="mt-p-{p}"') for p in paliers]
     assert positions == sorted(positions)
-    assert "Sans palier" in legende and "Holo" in legende
+    assert "Vierge" in legende and "Holo" in legende
+
+
+def test_vierge_gris_blanc():
+    from interface import GRIS_BLANC, PALETTE_PALIERS, couleur_palier, luminosite_oklch
+
+    assert PALETTE_PALIERS[GRIS_BLANC][0] == 0  # aucune teinte : gris
+    assert luminosite_oklch(couleur_palier(GRIS_BLANC, "sombre")) >= 0.8  # presque blanc en thème sombre
 
 
 def test_carte_de_collection_hierarchie_des_informations():

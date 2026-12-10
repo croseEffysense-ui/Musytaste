@@ -47,7 +47,7 @@ def masquer(carte: Carte, cle: str) -> Carte:
 
 def progression_maitrise(maitrise: Maitrise | None) -> float:
     """Carte obtenue : part des points déjà gagnés vers le palier suivant, de 0 à 1 (pleine au dernier
-    palier). Même lecture que la jauge d'une carte inconnue : une progression, jamais un nombre."""
+    palier). Même lecture que la jauge d'une carte inconnue : un pourcentage, jamais un nombre de points."""
     if maitrise is None or not maitrise.obtenue:
         return 0.0
     if maitrise.seuil_suivant is None:
@@ -61,15 +61,16 @@ def palier_du_nom(maitrise: Maitrise | None) -> str | None:
 
 
 def palier_des_points(maitrise: Maitrise | None, reglages: dict) -> str:
-    """Palier qui colore la jauge et son texte : le palier visé. Le premier palier pour une carte pas
-    encore obtenue, le suivant pour une carte obtenue, le dernier quand il est atteint."""
+    """Palier qui colore la jauge et son texte : le palier visé. Pour une carte pas encore obtenue, le
+    deuxième palier (Bronze) : le premier (Vierge) est donné à l'obtention. Pour une carte obtenue, le
+    palier suivant, ou le dernier quand il est atteint."""
     if maitrise is None or not maitrise.obtenue:
-        return reglages["maitrise"]["paliers"][0]
+        return reglages["maitrise"]["paliers"][1]
     return maitrise.palier_suivant or maitrise.palier  # pas de palier suivant : le dernier est atteint
 
 
 def pourcentage(progression: float) -> int:
-    """Texte de la jauge d'une carte inconnue : 1 % dès le premier point, 100 % seulement au plafond."""
+    """Texte de la jauge : 1 % dès le premier point, 100 % seulement quand la jauge est pleine."""
     if progression <= 0:
         return 0
     if progression >= 1:

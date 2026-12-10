@@ -1434,8 +1434,9 @@ def section_aides() -> None:
         st.html(legende_raretes(REGLAGES["raretes"]["ordre"]))
         st.markdown("**Paliers de maîtrise** (couleur du nom de la carte)")
         st.html(legende_paliers(REGLAGES["maitrise"]["paliers"]))
-        st.caption("La jauge montre les points gagnés, dans la couleur du palier suivant ; sur une carte pas "
-                   "encore obtenue, le pourcentage déjà atteint des points gardés.")
+        st.caption("Une carte pas encore obtenue a le nom gris-blanc, comme Vierge. La jauge montre le pourcentage "
+                   "du chemin vers le palier suivant, dans sa couleur ; sur une carte pas encore obtenue, la part "
+                   "déjà atteinte des points gardés.")
         st.caption("Touchez une carte pour voir son album, sa rareté, sa maîtrise et qui l'a tirée en premier.")
         st.markdown("**Points à atteindre**")
         st.markdown(aide_paliers(REGLAGES))

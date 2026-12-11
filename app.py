@@ -880,10 +880,12 @@ def maintenir_session() -> None:
                 st.session_state["joueur_id"] = joueur
                 st.session_state["session_jeton"] = jeton
                 LECTURES["cookie"]["reconnu"] = True
+                noter_connexion(joueur, maintenant)  # nouvelle visite, reconnue par le cookie
         elif "session_jeton" not in st.session_state:
             jeton = sessions.ouvrir_session(depot(), st.session_state["joueur_id"], maintenant)
             st.session_state["session_jeton"] = jeton
             st.session_state["cookie_a_ecrire"] = (jeton, sessions.DUREE_SESSION_JOURS * 86400)
+            noter_connexion(st.session_state["joueur_id"], maintenant)  # connexion Spotify (ou joueur fictif)
         elif session_a_verifier(maintenant):
             proprietaire = sessions.joueur_de_session(depot(), st.session_state["session_jeton"], maintenant)
             if proprietaire is None:
@@ -893,6 +895,14 @@ def maintenir_session() -> None:
             elif proprietaire != st.session_state["joueur_id"]:
                 st.session_state.pop("session_jeton", None)  # session d'un joueur précédent : une neuve suivra
     except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        pass
+
+
+def noter_connexion(joueur_id: str, maintenant: datetime) -> None:
+    """Dernière connexion du joueur, pour le tableau de l'administrateur ; un échec n'empêche pas de jouer."""
+    try:
+        depot().noter_connexion(joueur_id, maintenant)
+    except Exception:  # noqa: BLE001 — base injoignable, ou colonne absente tant que la migration n'est pas faite
         pass
 
 

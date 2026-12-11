@@ -24,6 +24,7 @@ CHOIX = "admin_joueur_a_supprimer"
 CHOIX_DON = "admin_joueur_a_gater"
 MIGRATION = "supabase/migrations/20261220090000_suppression_compte.sql"
 MIGRATION_DON = "supabase/migrations/20261221090000_booster_offert_a_un_joueur.sql"
+MIGRATION_SUIVI = "supabase/migrations/20261222090000_suivi_des_joueurs.sql"
 
 
 def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
@@ -33,7 +34,7 @@ def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
     try:
         joueurs = base.liste_joueurs()
     except Exception as erreur:  # noqa: BLE001 — base injoignable : affiché ici, sans bloquer l'onglet
-        st.error(f"Liste des joueurs illisible : {erreur}")
+        st.error(f"Liste des joueurs illisible ({erreur}). Migration à appliquer : `{MIGRATION_SUIVI}`.")
         return
     with st.expander(f"Joueurs ({len(joueurs)})", expanded=False, key="joueurs_admin"):
         rappels(base, admin_connecte, fuseau)
@@ -79,6 +80,11 @@ def tableau(joueurs: list[FicheJoueur], reglages: dict, fuseau: ZoneInfo) -> Non
                 "Nom Spotify": j.nom or "—",
                 "Niveau": progression.etat_niveau(j.xp, reglages).niveau,
                 "Cartes": j.cartes,
+                "Créées": j.cartes_creees,
+                "Boosters ouverts": j.boosters_ouverts,
+                "Dernière connexion": (
+                    f"{j.derniere_connexion.astimezone(fuseau):%d/%m/%Y %H:%M}" if j.derniere_connexion else "—"
+                ),
                 "Inscrit le": f"{j.inscrit_le.astimezone(fuseau):%d/%m/%Y}" if j.inscrit_le else "—",
             }
             for j in joueurs

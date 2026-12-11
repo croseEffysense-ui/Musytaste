@@ -1434,3 +1434,15 @@ def test_l_administrateur_offre_un_booster_a_un_joueur():
     assert any("Booster offert" in s.value for s in app.success)
     autre.run()
     assert nombre_du_titre(expander(autre, "Boosters")) == avant + 1
+
+
+def test_tableau_des_joueurs_avec_boosters_connexion_et_cartes_creees():
+    app = remplir_catalogue()  # un joueur fictif connecté, qui a fait entrer des cartes par ses écoutes
+    app.secrets["ADMIN_JOUEUR_ID"] = app.session_state["joueur_id"]
+    app.run()
+    aller(app, "admin")
+    tableau = expander(app, "Joueurs").dataframe[0].value
+    assert list(tableau.columns) == ["Pseudo", "Nom Spotify", "Niveau", "Cartes", "Créées", "Boosters ouverts",
+                                     "Dernière connexion", "Inscrit le"]
+    ligne = tableau.iloc[0]
+    assert ligne["Créées"] > 0 and ligne["Boosters ouverts"] == 0 and ligne["Dernière connexion"] != "—"

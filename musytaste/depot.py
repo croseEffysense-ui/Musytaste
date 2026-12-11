@@ -65,6 +65,9 @@ class FicheJoueur:
     xp: int
     cartes: int              # cartes différentes de sa collection
     inscrit_le: datetime | None
+    cartes_creees: int = 0   # artistes, albums et morceaux qu'il a fait entrer dans le catalogue
+    boosters_ouverts: int = 0  # tous types : du jour, offerts, de test
+    derniere_connexion: datetime | None = None  # dernière ouverture de l'app ou connexion Spotify
 
 
 class BoosterEnCours(Exception):
@@ -474,11 +477,22 @@ class DepotMemoire:
             if entite is not None:
                 self._catalogue[carte_id] = replace(entite, tirages=entite.tirages + 1)
 
+    def noter_connexion(self, joueur_id: str, moment: datetime) -> None:
+        """Le joueur vient d'ouvrir l'app (ou de relier Spotify) : sa dernière connexion, pour l'administrateur."""
+        for joueur in self._joueurs.values():
+            if joueur["id"] == joueur_id:
+                joueur["derniere_connexion"] = moment
+
     def liste_joueurs(self) -> list[FicheJoueur]:
         """Tous les joueurs inscrits, du plus ancien au plus récent."""
         fiches = [
-            FicheJoueur(j["id"], self._pseudos.get(j["id"]), j["nom"], self.xp_joueur(j["id"]),
-                        len(self.collection(j["id"])), j.get("cree_le"))
+            FicheJoueur(
+                j["id"], self._pseudos.get(j["id"]), j["nom"], self.xp_joueur(j["id"]), len(self.collection(j["id"])),
+                j.get("cree_le"),
+                cartes_creees=sum(e.cree_par == j["id"] for e in self._catalogue.values()),
+                boosters_ouverts=sum(b["joueur_id"] == j["id"] for b in self._boosters),
+                derniere_connexion=j.get("derniere_connexion"),
+            )
             for j in self._joueurs.values()
         ]
         return sorted(fiches, key=lambda f: f.inscrit_le or datetime.min.replace(tzinfo=timezone.utc))
@@ -1124,13 +1138,23 @@ class DepotSupabase:
             self.db.rpc("compter_tirages", {"p_cartes": cartes}).execute()
             self._oublier_catalogue()
 
+    def noter_connexion(self, joueur_id: str, moment: datetime) -> None:
+        """Le joueur vient d'ouvrir l'app (ou de relier Spotify) : sa dernière connexion, pour l'administrateur."""
+        self.db.table("joueurs").update({"derniere_connexion": moment.isoformat()}).eq("id", joueur_id).execute()
+
     def liste_joueurs(self) -> list[FicheJoueur]:
-        """Tous les joueurs inscrits, du plus ancien au plus récent, avec leur nombre de cartes (compté par la base)."""
-        lignes = self._tout_lire("joueurs", "id, pseudo, nom, xp, cree_le, collection(count)", ("cree_le", "id"))
+        """Fonction SQL `liste_joueurs` : tous les joueurs, du plus ancien au plus récent, avec leurs compteurs
+        calculés par la base en une seule requête."""
+        def date(valeur: str | None) -> datetime | None:
+            return datetime.fromisoformat(valeur) if valeur else None
+
         return [
-            FicheJoueur(l["id"], l["pseudo"], l["nom"], l["xp"], ((l.get("collection") or [{}])[0]).get("count", 0),
-                        datetime.fromisoformat(l["cree_le"]))
-            for l in lignes
+            FicheJoueur(
+                l["id"], l["pseudo"], l["nom"], l["xp"], l["cartes"], date(l["inscrit_le"]),
+                cartes_creees=l["cartes_creees"], boosters_ouverts=l["boosters_ouverts"],
+                derniere_connexion=date(l["derniere_connexion"]),
+            )
+            for l in self.db.rpc("liste_joueurs", {}).execute().data or []
         ]
 
     def rappels_suppression(self) -> list[datetime]:

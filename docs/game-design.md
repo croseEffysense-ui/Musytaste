@@ -12,7 +12,7 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | Concept | Collection à sets (A) + maîtrise liée à l'écoute (C) + échanges entre amis |
 | Catalogue | 10 catégories de cartes ; catalogue construit dynamiquement à partir des écoutes réelles des joueurs (artistes, albums, morceaux pour l'instant) |
 | Boosters | Du jour, au choix, 1 par jour : « Mon catalogue » (5 cartes parmi celles que le joueur a écoutées) ou « Catalogue commun » (8 cartes, tout le catalogue). Écoute : 2 cartes toutes les 60 min, 4 par jour à plein rendement. Chiffres du niveau 1 : ils s'améliorent avec le niveau (section 6.6) |
-| Statistiques du joueur | Cartes par booster, recharge et réserve, échanges par jour, liste de souhaits : une valeur par niveau (paliers), lue par une seule fonction, consultable dans l'onglet « Niveau » de l'écran Compte (section 6.6) |
+| Statistiques du joueur | Cartes par booster, recharge et réserve (boosters du jour : 1 par 24 h, réserve de 1 au niveau 1, 2 au niveau 10, 3 au niveau 30), échanges par jour, liste de souhaits : une valeur par niveau (paliers), lue par une seule fonction, consultable dans l'onglet « Niveau » de l'écran Compte (section 6.6) |
 | Tirage | Ton écoute 45 %, Affinité 25 %, Écoute ami 18 %, Découverte 12 % |
 | Doublons | Vinyles + 10 % du seuil de maîtrise suivant + copie gardée en stock (5 max par carte) |
 | Vinyles | Monnaie gagnée en jouant : doublons et petit bonus aléatoire dans les boosters ; sert à fabriquer des cartes |
@@ -216,6 +216,9 @@ Chaque jour, le joueur choisit **un** booster du jour parmi deux. Ils remplacent
 
 - **Composition** : un booster de N cartes (statistique du joueur `cartes_par_booster`, section 6.6) a N − (nombre de garanties) cartes au taux standard, puis ses garanties de rareté (`boosters.<type>.garanties`), dans l'ordre, en dernier. Une carte gagnée avec le niveau est donc une carte de plus au taux standard ; les garanties ne changent pas. La pitié s'applique à chaque carte comme avant, et le nombre de taps (section 4.5) est tiré pour chaque carte tirée. Le booster de démo garde un nombre fixe (`boosters.demo.cartes`, 6).
 - **Niveau pris en compte** : celui du joueur au moment de l'ouverture, relu en base (un booster offert suit aussi le niveau du joueur). Un booster déjà ouvert garde ses cartes.
+- **Recharge et réserve des boosters du jour** (statistiques `recharge.boosters_du_jour` et `reserve.boosters_du_jour`, communes aux deux boosters) : la journée du fuseau du jeu est découpée en créneaux de `recharge` heures (un diviseur de 24, alignés sur minuit ; 24 h à tous les niveaux aujourd'hui). Un booster du jour par créneau, au choix entre les deux. Le joueur peut ouvrir l'un des `reserve` derniers créneaux qu'il n'a pas encore ouverts, le plus ancien d'abord : avec une réserve de 2 (niveau 10), un jour sans ouvrir n'est pas perdu. Le titre de la section affiche le nombre à ouvrir, « Boosters (2) » ; le compte à rebours mène au début du créneau suivant. L'XP du booster du jour reste donnée une fois par jour.
+- **Clé en base** : « quotidien:<jour> » pour le créneau de minuit (la clé d'avant, inchangée), « quotidien:<jour>T<heure> » pour les suivants. Aucun changement de schéma.
+- **Au déploiement** : un joueur de niveau 10 ou plus voit aussitôt 2 boosters à ouvrir s'il n'a pas ouvert celui d'hier (rattrapage ponctuel, accepté).
 
 | Probabilité au niveau 1 (simulation de 100 000 boosters, sans pitié) | « Mon catalogue » | « Catalogue commun » | Booster d'écoute |
 | --- | --- | --- | --- |
@@ -463,13 +466,15 @@ Chaque joueur a des statistiques qui s'améliorent avec son niveau et pilotent l
 - **Format : des paliers.** Chaque statistique est une table « niveau → valeur » ; la valeur tient jusqu'au palier suivant (comme la table des déblocages, section 6.3). Le palier 1 est obligatoire. Une statistique peut être déclinée par type de booster : sa clé est alors pointée (`cartes_par_booster.catalogue_commun`).
 - **Lecture unique** : `stat_joueur(cle, niveau, reglages)` (`musytaste/stats_joueur.py`) est le seul moyen de lire une statistique. Une clé inconnue lève une erreur, jamais une valeur par défaut en silence.
 - **Verrouillage** : une statistique ne vaut jamais 0 pour dire « pas encore débloqué ». Seule la table des déblocages (section 6.3, `est_debloque`) verrouille une fonctionnalité ; la logique de jeu vérifie le niveau, puis lit la statistique.
-- **Validation** (`musytaste/coherence.py`, avant tout enregistrement par l'administrateur) : palier 1 présent ; niveaux entiers entre 1 et le niveau maximum ; valeurs entières d'au moins 1 (une probabilité : entre 0 et 100 %) ; une valeur ne baisse jamais d'un palier au suivant, sauf un temps de recharge, qui ne remonte jamais (une recharge plus courte est une amélioration) ; un booster a toujours au moins autant de cartes que de garanties de rareté. Bornes de l'écran : 12 cartes au plus par booster.
+- **Validation** (`musytaste/coherence.py`, avant tout enregistrement par l'administrateur) : palier 1 présent ; niveaux entiers entre 1 et le niveau maximum ; valeurs entières d'au moins 1 (une probabilité : entre 0 et 100 %) ; une valeur ne baisse jamais d'un palier au suivant, sauf un temps de recharge, qui ne remonte jamais (une recharge plus courte est une amélioration) ; un booster a toujours au moins autant de cartes que de garanties de rareté ; la recharge des boosters du jour divise 24 h. Bornes de l'écran : 12 cartes au plus par booster.
 - **Joueurs existants** : leurs statistiques découlent de leur niveau actuel ; aucune donnée de jeu n'est migrée.
 
 | Clé | Statistique | Paliers (niveau : valeur) | Niveau 1 / 10 / 25 / 50 | En jeu |
 | --- | --- | --- | --- | --- |
 | `cartes_par_booster.mon_catalogue` | Cartes par booster « Mon catalogue » | 1 : 5 · 10 : 6 · 25 : 7 | 5 / 6 / 7 / 7 | Oui |
 | `cartes_par_booster.catalogue_commun` | Cartes par booster « Catalogue commun » | 1 : 8 · 10 : 9 · 25 : 10 | 8 / 9 / 10 / 10 | Oui |
+| `recharge.boosters_du_jour` | Heures entre deux boosters du jour (diviseur de 24) | 1 : 24 | 24 / 24 / 24 / 24 | Oui |
+| `reserve.boosters_du_jour` | Boosters du jour gardés au maximum | 1 : 1 · 10 : 2 · 30 : 3 | 1 / 2 / 2 / 3 | Oui |
 | `cartes_par_booster.ecoute` | Cartes par booster d'écoute | 1 : 2 · 25 : 3 | 2 / 2 / 3 / 3 | Booster d'écoute pas encore codé |
 | `recharge.ecoute` | Minutes d'écoute par booster d'écoute (plein rendement) | 1 : 60 · 15 : 50 · 35 : 45 | 60 / 60 / 50 / 45 | Booster d'écoute pas encore codé |
 | `reserve.ecoute` | Boosters d'écoute non réclamés gardés au maximum | 1 : 2 · 20 : 3 · 40 : 4 | 2 / 2 / 3 / 4 | Booster d'écoute pas encore codé |

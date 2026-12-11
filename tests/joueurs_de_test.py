@@ -53,3 +53,11 @@ def boosters_ecoute_par_jour(minutes: float, niveau: int, reglages: dict) -> int
     reste = minutes - pleins * recharge
     au_dela = int(reste // conf["minutes_par_booster_au_dela"]) if pleins == conf["plein_rendement_par_jour"] else 0
     return min(conf["max_par_jour"], pleins + au_dela)
+
+
+def mettre_au_niveau(depot, joueur_id: str, niveau: int, reglages: dict) -> str:
+    """Le joueur reçoit l'XP qui lui manque pour atteindre `niveau` (gain de test, clé unique). Rend `joueur_id`."""
+    manque = progression.xp_pour_niveau(niveau, reglages) - depot.xp_joueur(joueur_id)
+    if manque > 0:
+        depot.gagner_xp(joueur_id, [progression.GainXP("test", f"test:niveau:{niveau}", manque)], DEBUT)
+    return joueur_id

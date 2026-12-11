@@ -203,9 +203,13 @@
         "ecoute": { "1": 2, "25": 3 }
       },
       "recharge": {
+        "explication": "Boosters du jour : heures entre deux boosters, un diviseur de 24 (créneaux alignés sur minuit du fuseau du jeu). Booster d'écoute : minutes d'écoute par booster, au plein rendement.",
+        "boosters_du_jour": { "1": 24 },
         "ecoute": { "1": 60, "15": 50, "35": 45 }
       },
       "reserve": {
+        "explication": "Boosters gardés au maximum sans être ouverts. Boosters du jour : le joueur peut ouvrir l'un des N derniers créneaux qu'il n'a pas encore ouverts.",
+        "boosters_du_jour": { "1": 1, "10": 2, "30": 3 },
         "ecoute": { "1": 2, "20": 3, "40": 4 }
       },
       "echanges_par_jour": { "1": 3, "20": 4, "40": 5 },

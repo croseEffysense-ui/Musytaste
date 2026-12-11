@@ -1463,13 +1463,16 @@ def premier_booster_ouvert(joueur_id: str) -> None:
         pass
 
 
-def booster_disponible(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> tuple[bool, str | None]:
-    """(un booster à ouvrir, type du booster du jour déjà ouvert aujourd'hui)."""
+def boosters_du_jour_disponibles(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> tuple[int, str | None]:
+    """(boosters du jour à ouvrir : créneaux de la réserve pas encore ouverts, type du booster ouvert dans le
+    créneau courant)."""
     if joueur_id is None:
         # En démo, on peut toujours ouvrir un nouveau paquet ; le dernier booster reste affiché jusque-là.
-        return bool(cartes_du_jeu) and not st.session_state.get("booster"), None
-    choix = jeu.choix_du_jour(depot(), joueur_id, maintenant, REGLAGES)
-    return bool(cartes_du_jeu) and choix is None, choix
+        return int(bool(cartes_du_jeu) and not st.session_state.get("booster")), None
+    if not cartes_du_jeu:
+        return 0, None
+    a_ouvrir = jeu.boosters_du_jour_a_ouvrir(depot(), joueur_id, maintenant, REGLAGES)
+    return len(a_ouvrir), jeu.choix_du_jour(depot(), joueur_id, maintenant, REGLAGES)
 
 
 def boosters_offerts(joueur_id: str | None) -> list[int]:
@@ -1525,10 +1528,11 @@ def section_boosters(joueur_id: str | None, cartes_du_jeu: list) -> None:
     pendant l'attente du suivant. Sa clé suit cet état : le choix du joueur (replier, déplier) est gardé
     tant que l'état ne change pas, puis la section reprend son état par défaut."""
     maintenant = datetime.now(timezone.utc)
-    disponible, choix = booster_disponible(joueur_id, cartes_du_jeu, maintenant)
+    nombre, choix = boosters_du_jour_disponibles(joueur_id, cartes_du_jeu, maintenant)
+    disponible = nombre > 0
     offerts = boosters_offerts(joueur_id) if cartes_du_jeu else []
     etat = "a_ouvrir" if disponible or offerts else "ouvert" if st.session_state.get("booster") else "attente"
-    titre = f"Boosters ({int(disponible) + len(offerts)})" if joueur_id else "Booster démo"
+    titre = f"Boosters ({nombre + len(offerts)})" if joueur_id else "Booster démo"
     with st.expander(titre, expanded=etat != "attente", key=f"boosters_{etat}"):
         with st.container(width=LARGEUR_BOOSTER):
             contenu_boosters(joueur_id, cartes_du_jeu, maintenant, disponible, choix, offerts)
@@ -1576,7 +1580,8 @@ def contenu_boosters(
             st.session_state.pop("booster", None)
             st.rerun()
     elif joueur_id and cartes_du_jeu:
-        secondes = (prochain_booster_quotidien(maintenant, REGLAGES) - maintenant).total_seconds()
+        prochain = prochain_booster_quotidien(maintenant, niveau_affiche(joueur_id), REGLAGES)
+        secondes = (prochain - maintenant).total_seconds()
         presentation = PRESENTATION_BOOSTERS.get(choix or "", {})
         if composant_booster.paquet_vide(max(0, round(secondes)), presentation.get("titre", ""),
                                          presentation.get("theme", ""), presentation.get("logo", "🎴")):

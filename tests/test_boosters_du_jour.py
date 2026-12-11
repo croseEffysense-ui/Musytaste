@@ -146,7 +146,7 @@ def test_changement_de_jour_a_minuit_heure_du_jeu():
 def test_un_ancien_booster_quotidien_ouvert_aujourd_hui_compte_comme_le_choix_du_jour():
     depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
     depot.enregistrer_booster(joueur, jeu.ANCIEN_QUOTIDIEN, [catalogue[0].id], MAINTENANT - timedelta(hours=1),
-                              jeu.cle_du_jour(MAINTENANT, REGLAGES))
+                              jeu.cle_du_creneau(jeu.debut_du_creneau(MAINTENANT, 1, REGLAGES)))
     assert choix_du_jour(depot, joueur, MAINTENANT, REGLAGES) == jeu.ANCIEN_QUOTIDIEN
     with pytest.raises(BoosterDejaOuvert):
         ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT,
@@ -394,3 +394,105 @@ def test_migration_accepte_les_deux_types_et_garde_la_cle_unique():
     assert "drop constraint if exists boosters_type_check" in migration
     assert "begin;" in migration and "commit;" in migration
     assert "create unique index if not exists boosters_joueur_cle on boosters (joueur_id, cle)" in schema
+
+
+# --- Recharge et réserve des boosters du jour (statistiques du joueur, section 6.6) ---
+
+PARIS = jeu.ZoneInfo(REGLAGES["temps"]["fuseau_horaire"])
+
+
+def a_paris(jour: int, heure: int, minute: int = 0, mois: int = 12) -> datetime:
+    return datetime(2026, mois, jour, heure, minute, tzinfo=PARIS)
+
+
+def avec_statistiques(recharge: dict | None = None, reserve: dict | None = None) -> dict:
+    from musytaste.reglages import appliquer
+
+    modifs = {}
+    if recharge:
+        modifs["progression.statistiques.recharge.boosters_du_jour"] = recharge
+    if reserve:
+        modifs["progression.statistiques.reserve.boosters_du_jour"] = reserve
+    return appliquer(REGLAGES, modifs)[0]
+
+
+def test_creneaux_de_24_h_cle_du_jour_inchangee():
+    debut = jeu.debut_du_creneau(a_paris(16, 15), 1, REGLAGES)
+    assert debut == a_paris(16, 0) and jeu.cle_du_creneau(debut) == "quotidien:2026-12-16"
+    assert jeu.prochain_booster_quotidien(a_paris(16, 15), 1, REGLAGES) == a_paris(17, 0)
+
+
+def test_creneaux_plus_courts_alignes_sur_minuit():
+    reglages = avec_statistiques(recharge={"1": 6})
+    assert [jeu.cle_du_creneau(jeu.debut_du_creneau(a_paris(16, h), 1, reglages)) for h in (0, 5, 6, 13, 23)] == [
+        "quotidien:2026-12-16", "quotidien:2026-12-16", "quotidien:2026-12-16T06",
+        "quotidien:2026-12-16T12", "quotidien:2026-12-16T18"]
+    assert jeu.prochain_booster_quotidien(a_paris(16, 19), 1, reglages) == a_paris(17, 0)
+    assert jeu.prochain_booster_quotidien(a_paris(16, 7), 1, reglages) == a_paris(16, 12)
+
+
+@pytest.mark.parametrize("jour,mois", [(29, 3), (25, 10)])  # passage à l'heure d'été, puis d'hiver (2026)
+def test_creneaux_justes_aux_changements_d_heure(jour, mois):
+    """Jours de 23 ou 25 heures : les créneaux restent en heures locales, alignés sur minuit."""
+    lendemain = a_paris(jour + 1, 0, mois=mois)
+    assert jeu.prochain_booster_quotidien(a_paris(jour, 15, mois=mois), 1, REGLAGES) == lendemain
+    reglages = avec_statistiques(reserve={"1": 2})
+    assert jeu.creneaux_ouvrables(a_paris(jour + 1, 9, mois=mois), 1, reglages) == [a_paris(jour, 0, mois=mois), lendemain]
+
+
+def test_valeurs_de_depart_recharge_et_reserve():
+    assert [stat_joueur("recharge.boosters_du_jour", n, REGLAGES) for n in (1, 10, 50)] == [24, 24, 24]
+    assert [stat_joueur("reserve.boosters_du_jour", n, REGLAGES) for n in (1, 9, 10, 29, 30, 50)] == [1, 1, 2, 2, 3, 3]
+
+
+def test_reserve_d_un_booster_au_niveau_1_rien_ne_s_accumule():
+    depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
+    assert jeu.boosters_du_jour_a_ouvrir(depot, joueur, MAINTENANT, REGLAGES) == ["quotidien:2026-12-16"]
+    # Trois jours sans ouvrir : toujours un seul booster à ouvrir.
+    assert len(jeu.boosters_du_jour_a_ouvrir(depot, joueur, MAINTENANT + timedelta(days=3), REGLAGES)) == 1
+
+
+def test_reserve_au_niveau_10_le_booster_d_hier_s_ouvre_d_abord():
+    from joueurs_de_test import mettre_au_niveau
+
+    depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
+    mettre_au_niveau(depot, joueur, 10, REGLAGES)
+    assert jeu.boosters_du_jour_a_ouvrir(depot, joueur, MAINTENANT, REGLAGES) == [
+        "quotidien:2026-12-15", "quotidien:2026-12-16"]
+    ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT)
+    assert depot.type_du_booster(joueur, "quotidien:2026-12-15") == CATALOGUE_COMMUN  # le plus ancien d'abord
+    assert choix_du_jour(depot, joueur, MAINTENANT, REGLAGES) is None  # celui d'aujourd'hui reste à ouvrir
+    ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(2), MAINTENANT, type_booster=MON_CATALOGUE)
+    assert choix_du_jour(depot, joueur, MAINTENANT, REGLAGES) == MON_CATALOGUE
+    assert not booster_quotidien_disponible(depot, joueur, MAINTENANT, REGLAGES)
+    with pytest.raises(BoosterDejaOuvert):
+        ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(3), MAINTENANT)
+
+
+def test_xp_du_booster_du_jour_une_fois_par_jour_meme_avec_la_reserve():
+    from joueurs_de_test import mettre_au_niveau
+
+    depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
+    mettre_au_niveau(depot, joueur, 10, REGLAGES)
+    ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT)
+    ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(2), MAINTENANT)
+    du_jour = [g for g, _ in depot.journal_xp(joueur) if g.source == "booster_quotidien"]
+    assert [g.cle for g in du_jour] == ["booster_quotidien:2026-12-16"]
+
+
+def test_recharge_de_12_h_deux_boosters_par_jour():
+    reglages = avec_statistiques(recharge={"1": 12})
+    depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
+    matin, soir = a_paris(16, 9), a_paris(16, 15)
+    ouvrir_booster_quotidien(depot, joueur, catalogue, reglages, random.Random(1), matin)
+    assert not booster_quotidien_disponible(depot, joueur, matin, reglages)
+    assert jeu.prochain_booster_quotidien(matin, 1, reglages) == a_paris(16, 12)
+    ouvrir_booster_quotidien(depot, joueur, catalogue, reglages, random.Random(2), soir)
+    assert depot.type_du_booster(joueur, "quotidien:2026-12-16T12") == CATALOGUE_COMMUN
+
+
+def test_recharge_qui_ne_divise_pas_24_refusee():
+    assert coherence.recharge_des_boosters_du_jour(REGLAGES) == []
+    for refusee in (5, 7, 16, 48):
+        problemes = coherence.recharge_des_boosters_du_jour(avec_statistiques(recharge={"1": 24, "10": refusee}))
+        assert any("ne divise pas 24" in p for p in problemes), refusee

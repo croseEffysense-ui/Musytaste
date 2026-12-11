@@ -1355,6 +1355,18 @@ def test_section_boosters_ouverte_avec_un_booster_puis_fermee_en_attente():
     assert booster(retour)["etat"] == "vide"  # le compte à rebours reste dans la section
 
 
+def test_reserve_des_boosters_du_jour_au_niveau_10(monkeypatch):
+    """Réserve de 2 au niveau 10 (statistique du joueur) : le booster d'hier et celui d'aujourd'hui."""
+    from musytaste.depot import DepotMemoire
+
+    xp = progression.xp_pour_niveau(10, REGLAGES)
+    monkeypatch.setattr(DepotMemoire, "xp_joueur", lambda self, joueur: xp)
+    app = joueur_connecte()
+    assert expander(app, "Boosters").label == "Boosters (2)"
+    ouvrir(app)
+    assert expander(app, "Boosters").label == "Boosters (1)"
+
+
 # --- Choix entre les deux boosters du jour ---
 
 

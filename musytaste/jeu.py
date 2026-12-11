@@ -14,11 +14,12 @@ from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
 from musytaste.depot import PREFIXE_OFFERT, BoosterEnCours  # noqa: F401 — BoosterEnCours : levée par le dépôt, attrapée par l'app
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
+from musytaste.stats_joueur import stat_joueur
 from musytaste.suppression import Bilan, CarteRetiree, CompteAdministrateur  # noqa: F401 — CarteRetiree : levée par le dépôt
 
 
-# Boosters du jour : le joueur en choisit UN par jour de jeu. Les deux partagent la même clé de booster
-# (`cle_du_jour`) : la base refuse le second, même ouvert au même instant.
+# Boosters du jour : le joueur en choisit UN par créneau de recharge. Les deux partagent la même clé de
+# booster (`cle_du_creneau`) : la base refuse le second, même ouvert au même instant.
 MON_CATALOGUE = "mon_catalogue"        # cartes que le joueur a écoutées
 CATALOGUE_COMMUN = "catalogue_commun"  # tout le catalogue
 TYPES_QUOTIDIENS = (MON_CATALOGUE, CATALOGUE_COMMUN)
@@ -167,21 +168,50 @@ def jour_de_jeu(moment: datetime, reglages: dict) -> date:
     return moment.astimezone(ZoneInfo(reglages["temps"]["fuseau_horaire"])).date()
 
 
-def prochain_booster_quotidien(maintenant: datetime, reglages: dict) -> datetime:
-    """Moment où le booster quotidien suivant devient disponible : le prochain minuit du fuseau du jeu."""
-    lendemain = jour_de_jeu(maintenant, reglages) + timedelta(days=1)
-    return datetime.combine(lendemain, time(0), ZoneInfo(reglages["temps"]["fuseau_horaire"]))
+def debut_du_creneau(moment: datetime, niveau: int, reglages: dict) -> datetime:
+    """Début du créneau des boosters du jour qui contient `moment` : la journée du fuseau du jeu est découpée
+    en créneaux de `recharge.boosters_du_jour` heures (statistique du joueur), à partir de minuit."""
+    recharge = stat_joueur("recharge.boosters_du_jour", niveau, reglages)
+    local = moment.astimezone(ZoneInfo(reglages["temps"]["fuseau_horaire"]))
+    return datetime.combine(local.date(), time(local.hour - local.hour % recharge), local.tzinfo)
 
 
-def cle_du_jour(maintenant: datetime, reglages: dict) -> str:
-    """Clé commune aux deux boosters du jour : unique par joueur en base, d'où un seul booster par jour."""
-    return f"quotidien:{jour_de_jeu(maintenant, reglages).isoformat()}"
+def cle_du_creneau(debut: datetime) -> str:
+    """Clé commune aux deux boosters d'un créneau, unique par joueur en base : « quotidien:<jour> » pour le
+    créneau de minuit (la clé d'un booster par jour), « quotidien:<jour>T<heure> » pour les suivants."""
+    cle = f"quotidien:{debut.date().isoformat()}"
+    return cle if debut.hour == 0 else f"{cle}T{debut.hour:02d}"
+
+
+def creneaux_ouvrables(maintenant: datetime, niveau: int, reglages: dict) -> list[datetime]:
+    """Les `reserve.boosters_du_jour` derniers créneaux (statistique du joueur), du plus ancien au courant."""
+    reserve = stat_joueur("reserve.boosters_du_jour", niveau, reglages)
+    creneaux = [debut_du_creneau(maintenant, niveau, reglages)]
+    while len(creneaux) < reserve:  # le créneau d'avant : celui qui contient la minute précédente
+        creneaux.insert(0, debut_du_creneau(creneaux[0] - timedelta(minutes=1), niveau, reglages))
+    return creneaux
+
+
+def boosters_du_jour_a_ouvrir(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> list[str]:
+    """Clés des créneaux de la réserve pas encore ouverts, du plus ancien au plus récent."""
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
+    cles = [cle_du_creneau(d) for d in creneaux_ouvrables(maintenant, niveau, reglages)]
+    return [c for c in dict.fromkeys(cles) if depot.type_du_booster(joueur_id, c) is None]
+
+
+def prochain_booster_quotidien(maintenant: datetime, niveau: int, reglages: dict) -> datetime:
+    """Moment où le créneau suivant des boosters du jour commence (statistique `recharge.boosters_du_jour`)."""
+    recharge = stat_joueur("recharge.boosters_du_jour", niveau, reglages)
+    debut = debut_du_creneau(maintenant, niveau, reglages)
+    jours, heure = divmod(debut.hour + recharge, 24)  # en heures locales : juste aux changements d'heure
+    return datetime.combine(debut.date() + timedelta(days=jours), time(heure), debut.tzinfo)
 
 
 def choix_du_jour(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> str | None:
-    """Type du booster du jour déjà ouvert aujourd'hui, ou None si le joueur peut encore choisir.
-    Lu par la clé du jour : un booster offert ou un booster de test ne compte pas."""
-    return depot.type_du_booster(joueur_id, cle_du_jour(maintenant, reglages))
+    """Type du booster du jour ouvert dans le créneau courant, ou None s'il ne l'est pas encore.
+    Lu par la clé du créneau : un booster offert ou un booster de test ne compte pas."""
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
+    return depot.type_du_booster(joueur_id, cle_du_creneau(debut_du_creneau(maintenant, niveau, reglages)))
 
 
 def offrir_booster_a_tous(depot, joueur_id: str | None, admin_id: str | None, maintenant: datetime) -> int:
@@ -207,8 +237,8 @@ def niveau_du_joueur(depot, joueur_id: str, reglages: dict) -> int:
 
 
 def booster_quotidien_disponible(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> bool:
-    """Vrai tant qu'aucun des deux boosters du jour n'a été ouvert aujourd'hui."""
-    return choix_du_jour(depot, joueur_id, maintenant, reglages) is None
+    """Vrai s'il reste au moins un créneau de la réserve à ouvrir."""
+    return bool(boosters_du_jour_a_ouvrir(depot, joueur_id, maintenant, reglages))
 
 
 def perimetre_mon_catalogue(depot, joueur_id: str, catalogue: list[Carte], entites: list, reglages: dict) -> dict[str, int]:
@@ -277,7 +307,9 @@ def ouvrir_booster_quotidien(
 ) -> BoosterOuvert:
     """Tire le booster du jour choisi (`type_booster`), l'enregistre et ajoute ses cartes à la collection.
 
-    Un seul des deux boosters du jour par jour de jeu : l'autre lève ensuite BoosterDejaOuvert.
+    Un seul des deux boosters du jour par créneau de recharge (statistique `recharge.boosters_du_jour`) ;
+    le joueur ouvre le plus ancien des créneaux de sa réserve (`reserve.boosters_du_jour`) pas encore ouvert.
+    Plus aucun créneau à ouvrir : lève BoosterDejaOuvert.
     « Mon catalogue » tire d'abord dans les cartes écoutées par le joueur (repli : `booster.reserve_de_repli`) ;
     s'il en a écouté moins que `cartes_min`, lève CatalogueTropPetit et rien n'est ouvert.
 
@@ -312,7 +344,8 @@ def ouvrir_booster_quotidien(
         raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
     if offert is not None and offert not in depot.boosters_offerts(joueur_id):
         raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert.")
-    if offert is None and not ignorer_limite and not booster_quotidien_disponible(depot, joueur_id, maintenant, reglages):
+    a_ouvrir = [] if offert is not None or ignorer_limite else boosters_du_jour_a_ouvrir(depot, joueur_id, maintenant, reglages)
+    if offert is None and not ignorer_limite and not a_ouvrir:
         raise BoosterDejaOuvert("Booster du jour déjà ouvert aujourd'hui.")
     perimetre = None
     if type_booster == MON_CATALOGUE:
@@ -324,12 +357,12 @@ def ouvrir_booster_quotidien(
         perimetre = set(ecoutees)
     pitie = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
     tirees = tirer_booster(type_booster, catalogue, reglages, rng, pitie, perimetre, niveau)
-    # Clé du booster : la même pour les deux boosters du jour ; chaque booster de test est distinct.
+    # Clé du booster : celle du créneau, la même pour les deux boosters du jour ; chaque booster de test est distinct.
     # Booster offert : sa propre clé (une ouverture par don).
     if offert is not None:
         cle = f"{PREFIXE_OFFERT}{offert}"
     else:
-        cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else cle_du_jour(maintenant, reglages)
+        cle = f"apercu:{uuid.uuid4()}" if ignorer_limite else a_ouvrir[0]
     maitrises_a_l_obtention = (
         maitrises_une_fois_obtenues(depot, joueur_id, [c.id for c in tirees], entites, reglages, maintenant)
         if entites is not None else {}

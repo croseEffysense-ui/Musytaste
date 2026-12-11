@@ -54,7 +54,8 @@ def test_valeurs_de_depart():
     """Niveau 1 : les valeurs fixes d'avant la refonte (cartes par booster, échanges, liste, booster d'écoute)."""
     attendu = {"cartes_par_booster.mon_catalogue": 5, "cartes_par_booster.catalogue_commun": 8,
                "cartes_par_booster.ecoute": 2, "recharge.ecoute": 60, "reserve.ecoute": 2,
-               "echanges_par_jour": 3, "liste_souhaits_max": 10}
+               "echanges_par_jour": 3, "liste_souhaits_max": 10,
+               "recharge.boosters_du_jour": 24, "reserve.boosters_du_jour": 1}
     assert {c: stat_joueur(c, 1, REGLAGES) for c in attendu} == attendu
 
 
@@ -96,6 +97,7 @@ def test_ameliorations_d_un_passage_de_niveau():
     assert ameliorations(9, 10, REGLAGES) == [
         Amelioration("cartes_par_booster.mon_catalogue", 10, 5, 6),
         Amelioration("cartes_par_booster.catalogue_commun", 10, 8, 9),
+        Amelioration("reserve.boosters_du_jour", 10, 1, 2),
         Amelioration("liste_souhaits_max", 10, 10, 15),
     ]
     assert ameliorations(10, 10, REGLAGES) == [] and ameliorations(12, 5, REGLAGES) == []
@@ -117,7 +119,7 @@ def test_message_de_montee_de_niveau_liste_les_statistiques_ameliorees():
     assert messages == [
         "Niveau 10 débloqué : Fabrication de communes et Fabrication de peu communes · Améliorations : "
         "Cartes par booster (Mon catalogue) 5 → 6, Cartes par booster (Catalogue commun) 8 → 9, "
-        "Liste de souhaits 10 cartes → 15 cartes"
+        "Réserve des boosters du jour 1 → 2, Liste de souhaits 10 cartes → 15 cartes"
     ]
     # Un niveau qui n'améliore que des statistiques : pas de « débloqué ».
     assert messages_montee_de_niveau([], ameliorations(14, 15, REGLAGES), noms, libelles) == [

@@ -165,6 +165,15 @@ def boosters_du_jour(r: dict) -> list[str]:
     return problemes
 
 
+def recharge_des_boosters_du_jour(r: dict) -> list[str]:
+    """Recharge des boosters du jour : un diviseur de 24 heures à chaque palier (créneaux alignés sur minuit)."""
+    paliers = r["progression"].get("statistiques", {}).get("recharge", {}).get("boosters_du_jour")
+    if not isinstance(paliers, dict):
+        return ["Statistiques du joueur : la recharge des boosters du jour (recharge.boosters_du_jour) manque."]
+    return [f"Recharge des boosters du jour au niveau {n} : {v} h ne divise pas 24 h (1, 2, 3, 4, 6, 8, 12 ou 24)."
+            for n, v in paliers.items() if not (isinstance(v, int) and v >= 1 and 24 % v == 0)]
+
+
 def boosters_d_ecoute(r: dict) -> list[str]:
     conf = r["boosters"]["ecoute"]
     if conf["plein_rendement_par_jour"] > conf["max_par_jour"]:
@@ -254,7 +263,7 @@ def parcours(r: dict) -> list[str]:
     return problemes
 
 
-REGLES = (taux_a_100, cartes_des_boosters, statistiques_du_joueur, reserves_de_tirage, maitrise, xp, vinyles,
+REGLES = (taux_a_100, cartes_des_boosters, statistiques_du_joueur, recharge_des_boosters_du_jour, reserves_de_tirage, maitrise, xp, vinyles,
           boosters_du_jour, boosters_d_ecoute, tirage, pseudo, deblocages, parcours, cartes_resistantes)
 
 

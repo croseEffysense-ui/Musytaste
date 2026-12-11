@@ -66,10 +66,10 @@ def test_le_jour_change_a_minuit_heure_de_paris():
 
 def test_prochain_booster_au_prochain_minuit_heure_de_paris():
     # 21 h 00 UTC le 7 décembre = 22 h 00 à Paris : prochain booster à minuit, soit 23 h 00 UTC.
-    prochain = prochain_booster_quotidien(datetime(2026, 12, 7, 21, 0, tzinfo=UTC), REGLAGES)
+    prochain = prochain_booster_quotidien(datetime(2026, 12, 7, 21, 0, tzinfo=UTC), 1, REGLAGES)
     assert prochain.astimezone(UTC) == datetime(2026, 12, 7, 23, 0, tzinfo=UTC)
     # Juste après minuit à Paris : le suivant est le minuit d'après.
-    prochain = prochain_booster_quotidien(datetime(2026, 12, 7, 23, 30, tzinfo=UTC), REGLAGES)
+    prochain = prochain_booster_quotidien(datetime(2026, 12, 7, 23, 30, tzinfo=UTC), 1, REGLAGES)
     assert prochain.astimezone(UTC) == datetime(2026, 12, 8, 23, 0, tzinfo=UTC)
 
 
@@ -77,7 +77,7 @@ def test_booster_disponible_au_moment_annonce():
     depot, joueur = nouveau_joueur()
     ouverture = datetime(2026, 12, 7, 15, 0, tzinfo=UTC)
     ouvrir_booster_quotidien(depot, joueur, CATALOGUE, REGLAGES, random.Random(1), ouverture)
-    prochain = prochain_booster_quotidien(ouverture, REGLAGES)
+    prochain = prochain_booster_quotidien(ouverture, 1, REGLAGES)
     assert not booster_quotidien_disponible(depot, joueur, prochain - timedelta(seconds=1), REGLAGES)
     assert booster_quotidien_disponible(depot, joueur, prochain, REGLAGES)
 

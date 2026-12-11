@@ -1265,9 +1265,9 @@ GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 s
 # Onglets de « Ma collection » : nom court (téléphone) et rappel sous les filtres.
 ONGLETS_COLLECTION = {
     collection.ONGLET_TOUTES: ("Toutes", ""),
-    collection.ONGLET_DECOUVERTES: ("Découvertes", "cartes entrées dans le jeu grâce à vos écoutes"),
-    collection.ONGLET_ECOUTES: ("Écoutes", "cartes que vous avez écoutées, découvertes comprises"),
-    collection.ONGLET_COMMUN: ("Commun", "cartes que vous n'avez pas écoutées, venues de l'écoute des autres"),
+    collection.ONGLET_CREATIONS: ("Créations", "cartes entrées dans le jeu grâce à vos écoutes"),
+    collection.ONGLET_ECOUTES: ("Écoutes", "cartes que vous avez écoutées, créations comprises"),
+    collection.ONGLET_BAC: ("Bac", "cartes que vous n'avez pas écoutées, venues de l'écoute des autres"),
 }
 # clé de session → défaut
 FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES,
@@ -1310,7 +1310,7 @@ def cartes_ecoutees(joueur_id: str) -> set[str]:
 
 
 def onglets_collection(nombres: dict[str, int]) -> None:
-    """Sous les filtres : Toutes · Découvertes · Écoutes · Commun, avec le nombre de cartes possédées de
+    """Sous les filtres : Toutes · Créations · Écoutes · Bac, avec le nombre de cartes possédées de
     chacun (filtres compris). Boutons côte à côte, même sur téléphone ; toujours un choisi."""
     st.segmented_control(
         "Cartes affichées", list(collection.ONGLETS), key="onglet_collection", required=True,

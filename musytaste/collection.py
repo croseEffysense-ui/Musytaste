@@ -115,10 +115,10 @@ def compter(cartes: list[Carte], exemplaires: dict, type_carte: str, rarete: str
 
 # Onglets de « Ma collection » : d'où viennent les cartes possédées.
 ONGLET_TOUTES = "toutes"
-ONGLET_DECOUVERTES = "decouvertes"  # cartes que le joueur a fait entrer dans le catalogue
-ONGLET_ECOUTES = "ecoutes"          # cartes qu'il a écoutées, découvertes comprises
-ONGLET_COMMUN = "commun"            # cartes qu'il n'a jamais écoutées : l'écoute des autres joueurs
-ONGLETS = (ONGLET_TOUTES, ONGLET_DECOUVERTES, ONGLET_ECOUTES, ONGLET_COMMUN)
+ONGLET_CREATIONS = "creations"      # cartes que le joueur a fait entrer dans le catalogue
+ONGLET_ECOUTES = "ecoutes"          # cartes qu'il a écoutées, créations comprises
+ONGLET_BAC = "bac"                  # cartes qu'il n'a jamais écoutées : le Bac (catalogue public)
+ONGLETS = (ONGLET_TOUTES, ONGLET_CREATIONS, ONGLET_ECOUTES, ONGLET_BAC)
 
 
 def creees_par(entites: list, joueur_id: str | None) -> set[str]:
@@ -131,16 +131,16 @@ def creees_par(entites: list, joueur_id: str | None) -> set[str]:
 def dans_l_onglet(cartes: list[Carte], onglet: str, creees: set[str], ecoutees: set[str]) -> list[Carte]:
     """Cartes d'un onglet de « Ma collection », dans l'ordre reçu.
 
-    Découvertes : créées par le joueur (`creees_par`). Écoutes : écoutées par lui, découvertes comprises
-    (périmètre du booster « Mon catalogue », `maitrise.cartes_ecoutees`). Commun : ni créées ni écoutées.
+    Créations : créées par le joueur (`creees_par`). Écoutes : écoutées par lui, créations comprises
+    (périmètre du booster « Mon catalogue », `maitrise.cartes_ecoutees`). Bac : ni créées ni écoutées.
     """
     if onglet == ONGLET_TOUTES:
         return list(cartes)
-    if onglet == ONGLET_DECOUVERTES:
+    if onglet == ONGLET_CREATIONS:
         return [c for c in cartes if c.id in creees]
     if onglet == ONGLET_ECOUTES:
         return [c for c in cartes if c.id in ecoutees or c.id in creees]
-    if onglet == ONGLET_COMMUN:
+    if onglet == ONGLET_BAC:
         return [c for c in cartes if c.id not in ecoutees and c.id not in creees]
     raise ValueError(f"Onglet inconnu : {onglet}")
 

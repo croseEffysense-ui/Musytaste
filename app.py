@@ -1367,7 +1367,7 @@ def cartes_du_booster(joueur_id: str | None) -> None:
     # Joueur connecté : une 7e carte, face cachée comme les autres, montre les Vinyles gagnés.
     if (mouvements := getattr(booster, "vinyles", None)) is not None:
         faces.append(carte_vinyles_html(mouvements, list(booster)))
-        dos = ["🎴"] * len(booster) + [ICONE_VINYLE]
+        dos = [""] * len(booster) + [ICONE_VINYLE]  # "" : dos commun
         libelles = [f"Retourner la carte {i + 1}" for i in range(len(booster))] + ["Retourner la carte des Vinyles"]
     suivi = joueur_id is not None and isinstance(booster, BoosterOuvert) and booster.booster_id is not None
     if suivi:

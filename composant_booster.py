@@ -24,6 +24,30 @@ import streamlit as st
 from interface import COULEURS, icone_svg
 from musytaste.stickers import Sticker
 
+# Dos des cartes (section 2.3) : égaliseur sur fond nuit, le même pour toutes les raretés.
+# Le fond est étiré à la taille de la carte ; les barres et le nom gardent leurs proportions (SVG imbriqué).
+_BARRES = "".join(
+    f'<rect x="{x}" y="{y}" width="8" height="{95 - y}" rx="2"/>'
+    for x, y in ((13, 70), (24, 52), (35, 38), (46, 58), (57, 44), (68, 64), (79, 54))
+)
+DOS_CARTE = (
+    '<svg class="mb-motif" viewBox="0 0 100 140" preserveAspectRatio="none" aria-hidden="true">'
+    '<defs><linearGradient id="mb-eq-fond" x1="0" y1="0" x2="0" y2="1">'
+    '<stop offset="0" stop-color="#120d2a"/><stop offset="1" stop-color="#2a1360"/></linearGradient>'
+    '<linearGradient id="mb-eq-barre" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#1fb5a8"/>'
+    '<stop offset=".55" stop-color="#2f6fd6"/><stop offset="1" stop-color="#b05be6"/></linearGradient></defs>'
+    '<rect width="100" height="140" fill="url(#mb-eq-fond)"/>'
+    '<g fill="#fff" fill-opacity=".05">'
+    + "".join(f'<rect y="{y}" width="100" height=".6"/>' for y in (20, 40, 60, 80, 100, 120))
+    + '</g><svg width="100" height="140" viewBox="0 0 100 140" preserveAspectRatio="xMidYMid meet">'
+    f'<g fill="url(#mb-eq-barre)">{_BARRES}</g>'
+    f'<g fill="url(#mb-eq-barre)" opacity=".18" transform="translate(0 190) scale(1 -1)">{_BARRES}</g>'
+    '<text x="50" y="22" text-anchor="middle" font-size="5" letter-spacing="1.2" fill="#fff" fill-opacity=".55"'
+    ' font-family="system-ui, sans-serif">● REC</text>'
+    '<text x="50" y="124" text-anchor="middle" font-size="7.5" letter-spacing="2" fill="#fff" font-weight="700"'
+    ' font-family="system-ui, sans-serif">MUSYTASTE</text></svg></svg>'
+)
+
 # Préfixe « mb- » : le composant n'isole pas ses styles (la face des cartes reprend ceux de interface.py).
 CSS = """
 .mb-scene { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 6px 0 4px; }
@@ -123,6 +147,8 @@ CSS = """
 .mb-dos { border-radius: 12px; border: 3px solid rgba(255, 255, 255, 0.55); display: flex; align-items: center;
   justify-content: center; font-size: 2rem; background: linear-gradient(160deg, #5b2bd6 0%, #2f6fd6 55%, #1fb5a8 100%); }
 .mb-dos svg { width: 2.2rem; height: 2.2rem; }
+/* « .mb-dos » en plus, comme pour les fissures : le dessin du dos couvre toute la carte. */
+.mb-dos .mb-motif { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 9px; }
 .mb-carte:focus-visible .mb-dos { outline: 3px solid #d4a017; outline-offset: 2px; }
 
 /* Carte qui résiste (section 4.5). --coups : taps déjà faits sans la retourner (posé par le JS).
@@ -321,7 +347,7 @@ function cartesARetourner(racine, data, setStateValue) {
     <div class="mt-grille">${data.cartes.map((carte, i) => `
       <div class="mb-carte${vues.includes(i) ? " mb-revelee" : ""}" data-i="${i}" role="button" tabindex="0"
            aria-label="${texte((data.libelles || [])[i] || `Retourner la carte ${i + 1}`)}">
-        <div class="mb-dos" aria-hidden="true">${(data.dos || [])[i] || "🎴"}${fissures}</div>
+        <div class="mb-dos" aria-hidden="true">${(data.dos || [])[i] || data.dos_defaut}${fissures}</div>
         <div class="mb-face">${carte}</div>
       </div>`).join("")}
     </div>`;
@@ -459,7 +485,7 @@ def cartes_a_retourner(
     couleurs: list[str] | None = None,
 ) -> list[int]:
     """Les cartes du booster, face cachée ; `cartes_html` vient de interface (déjà échappé).
-    `dos_html` : dos particulier de certaines cartes (sinon 🎴) ; `libelles` : texte lu par les lecteurs d'écran.
+    `dos_html` : dos particulier de certaines cartes (sinon, ou vide : `DOS_CARTE`) ; `libelles` : texte lu par les lecteurs d'écran.
     `xp` et `nouvelles` (joueur connecté) : XP de chaque carte et cartes nouvelles, pour animer le bandeau.
     `taps` : taps pour retourner chaque carte (1 par défaut) ; `couleurs` : couleur de la rareté de chaque
     carte, montrée seulement au retournement d'une carte qui a résisté.
@@ -467,7 +493,7 @@ def cartes_a_retourner(
     Rend les positions des cartes déjà retournées de ce booster (liste vide au début)."""
     suivre = xp is not None
     etat = _monter(
-        {"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html, "dos": dos_html or [],
+        {"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html, "dos": dos_html or [], "dos_defaut": DOS_CARTE,
          "libelles": libelles or [], "suivre": suivre, "xp": xp or [], "nouvelles": nouvelles or [],
          "taps": taps or [], "couleurs": couleurs or []},
         "booster_cartes",

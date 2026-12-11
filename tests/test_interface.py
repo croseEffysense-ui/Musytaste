@@ -563,3 +563,19 @@ def test_boutons_de_rarete_et_de_palier_dans_leur_couleur():
 
 
 PALIERS_NOMS = {"vierge": "Vierge", "bronze": "Bronze", "argent": "Argent", "or": "Or", "platine": "Platine", "holo": "Holo"}
+
+
+def test_dos_des_cartes_est_un_egaliseur_dessine_sans_rien_de_la_rarete():
+    """Section 2.3 : le dos commun est un SVG bien formé, généré par l'app, sans image externe
+    ni couleur de rareté (il ne doit pas trahir la carte)."""
+    import xml.etree.ElementTree as ET
+
+    import composant_booster
+    from interface import COULEURS
+
+    dos = composant_booster.DOS_CARTE
+    ET.fromstring(dos)  # SVG bien formé
+    assert 'class="mb-motif"' in dos and "MUSYTASTE" in dos
+    assert dos.count("<rect x=") == 14  # 7 barres et leur reflet
+    assert "href" not in dos and "http" not in dos.replace("http://www.w3.org", "")
+    assert not any(couleur.lower() in dos.lower() for couleur in COULEURS.values())

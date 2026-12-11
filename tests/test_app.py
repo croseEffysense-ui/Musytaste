@@ -8,6 +8,7 @@ import streamlit as st
 from streamlit.runtime.context import ContextProxy
 from streamlit.testing.v1 import AppTest
 
+import composant_booster
 from interface import LIBELLES, nombre, nombre_court
 from musytaste import progression
 from musytaste.reglages import charger
@@ -1179,7 +1180,8 @@ def test_booster_d_un_joueur_connecte_a_une_7e_carte_des_vinyles():
     tirees = len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"])
     assert len(contenu["cartes"]) == tirees + 1
     assert "mt-carte-vinyles" in contenu["cartes"][-1]  # face cachée comme les autres, en dernier
-    assert contenu["dos"][-1].startswith("<svg") and contenu["dos"][0] == "🎴"
+    assert contenu["dos"][-1].startswith("<svg") and contenu["dos"][0] == ""  # "" : dos commun
+    assert contenu["dos_defaut"] == composant_booster.DOS_CARTE
     total = app.session_state["booster"].total_vinyles
     assert solde_affiche(app) == total  # le bandeau est déjà à jour
 

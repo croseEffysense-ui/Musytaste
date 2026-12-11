@@ -1043,8 +1043,12 @@ def cartes_du_booster(joueur_id: str | None) -> None:
         return
     premiers = premiers_tirages(joueur_id)
     maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
-    faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id), phares=phares.get(c.id),
-                        reglages=REGLAGES) for c in booster]
+    # Gommette « New » : carte entrée dans la collection avec ce booster (une homonyme déjà possédée,
+    # comme le même titre en single, n'est donc pas prise pour un doublon).
+    nouvelles_cartes = getattr(booster, "positions_nouvelles", set())
+    faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id),
+                        progression=collection.progression_maitrise(maitrises.get(c.id)), phares=phares.get(c.id),
+                        reglages=REGLAGES, nouvelle=i in nouvelles_cartes) for i, c in enumerate(booster)]
     dos, libelles, xp, nouvelles = [], [], None, None
     # Joueur connecté : une 7e carte, face cachée comme les autres, montre les Vinyles gagnés.
     if (mouvements := getattr(booster, "vinyles", None)) is not None:

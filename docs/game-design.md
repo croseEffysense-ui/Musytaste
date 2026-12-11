@@ -95,6 +95,8 @@ La façon de gagner des points ne change pas selon la rareté.
   - **Compteurs** : « Possédées : X / Y » sous les filtres, où X est le nombre de cartes du joueur et Y le nombre de cartes du catalogue qui passent les filtres. Les nombres des titres de sections suivent aussi les filtres ; « À découvrir » non.
   - **Couleur du nom** : le nom d'une carte prend la couleur de son palier de maîtrise (Vierge : gris-blanc, gris en thème clair ; Bronze, Argent, Or, Platine ; Holo : dégradé irisé qui glisse lentement, immobile si le téléphone demande moins d'animations). Une carte pas encore obtenue a le même gris-blanc que Vierge. Il n'y a plus de médaille de palier sur la carte. Ces couleurs sont distinctes de celles des raretés (contour et icône) et lisibles en thème clair comme en thème sombre (palette `PALETTE_PALIERS` de `interface.py`).
   - **Jauge de maîtrise** : chaque carte porte une jauge par dixièmes, jamais vide dès le premier point, avec un texte au centre. La partie remplie et le texte prennent la couleur du palier visé : le palier suivant (Bronze pour une carte pas encore obtenue, Holo au dernier palier). Le texte est un pourcentage (1 % dès le premier point, 100 % seulement quand la jauge est pleine), jamais un nombre de points. Dans « Ma collection », c'est le chemin vers le palier suivant (100 % au dernier palier) ; dans « À obtenir », la part du plafond de pré-maîtrise (Or) déjà atteinte.
+  - **Gommettes** : petits autocollants rétro, de travers, posés dans un coin à l'intérieur de la carte. « New » (orange, en haut à droite) : la carte vient d'entrer dans la collection avec le booster ouvert. « 1er » (dorée, en haut à gauche) : premier tirage du jeu (section 2.6). Les deux peuvent se cumuler.
+  - **Ouverture d'un booster** : les cartes ont le même rendu que dans la collection (jauge de maîtrise comprise) et restent dans leur case, quelle que soit la longueur des noms, l'écran ou le moment du retournement ; un texte trop long est tronqué par « … ».
   - **Album et morceau phares** : sous le nom d'une carte artiste du joueur, l'album puis le morceau de cet artiste qui ont le plus de points de maîtrise dans sa collection. Seules comptent les cartes qu'il possède, avec au moins un point : la pré-maîtrise d'une carte non possédée ne compte pas, sinon son nom, masqué ailleurs, serait dévoilé. Un album compte pour chaque artiste crédité sur l'album ; un morceau pour chaque artiste crédité, featurings compris. À égalité de points : la carte la plus rare, puis l'ordre alphabétique. Sans album (ou morceau) avec des points, la ligne n'est pas affichée. Une ligne chacun, tronquée par « … ». Le calcul est fait une fois pour toute la grille (`collection.phares_des_artistes`).
   - **Masquage** : contour, couleur et nom de la rareté, et icône du type restent visibles ; le nom de la carte, de son album et de son artiste sont remplacés par « ??? », en blanc-gris (sans palier), sans album ni morceau phare. Fond rayé et cadenas. Au toucher, une fiche réduite donne la catégorie, la rareté et les points déjà gagnés, sans nom, liens ni provenance.
   - **Ordre** : points de pré-maîtrise décroissants, puis rareté décroissante. Jamais par nom : l'ordre dévoilerait une partie du nom caché.
@@ -145,7 +147,7 @@ Le catalogue fictif de départ est abandonné. Le catalogue est vide au lancemen
 - **Rareté** : tirée au hasard à la création selon les poids de `catalogue.rarete_creation`, puis enregistrée et fixe. Un élément déjà présent garde la rareté tirée à son entrée, quel que soit le joueur qui l'importe ensuite.
 - **Compteur de tirages** : nombre de fois où la carte a été tirée dans un booster, tous joueurs confondus (+2 si elle sort deux fois dans le même booster). Il est augmenté par la base elle-même, donc juste même si deux joueurs ouvrent un booster au même moment. Le booster de démonstration ne compte pas.
 - **Créé par** : le joueur qui a fait entrer l'élément dans le catalogue, et la date. Sert à la traçabilité ; le booster « Mon catalogue » ne s'en sert pas (il prend les cartes que le joueur a écoutées, section 3).
-- **Premier tirage** : le premier joueur qui l'a tiré dans un booster, et la date. Vide tant que personne ne l'a tiré, puis figé. L'app affiche « Premier tirage du jeu ! » sur la carte. Le booster de démonstration sans compte ne compte pas.
+- **Premier tirage** : le premier joueur qui l'a tiré dans un booster, et la date. Vide tant que personne ne l'a tiré, puis figé. L'app le signale par une gommette dorée « 1er », de travers dans le coin haut gauche de la carte (« 1er tirage du jeu » au survol). Le booster de démonstration sans compte ne compte pas.
 
 ## 3. Tirage lié à l'écoute
 
@@ -235,31 +237,33 @@ Un doublon tiré dans un booster donne :
 
 ### 4.3 Bonus de Vinyles
 
-En plus de ses cartes, un booster peut contenir une petite récompense directe en Vinyles. Elle ne remplace aucune carte et ne change pas le tirage des cartes (`vinyles.bonus_booster`).
+En plus de ses cartes, un booster contient une petite récompense directe en Vinyles. Elle ne remplace aucune carte et ne change pas le tirage des cartes (`vinyles.bonus_booster`).
 
-| Booster | Probabilité | Montants (poids) | Moyenne par booster |
-| --- | --- | --- | --- |
-| Du jour (« Mon catalogue » ou « Catalogue commun ») | 50 % | 10 (70 %), 25 (25 %), 100 (5 %) | ~9 |
-| Écoute (pas encore codé) | 25 % | 5 (80 %), 15 (18 %), 50 (2 %) | ~2 |
+**Un booster rapporte toujours des Vinyles** : quand le tirage ne donne pas de bonus, le booster reçoit le minimum, 1 Vinyle (`vinyles.bonus_booster.<type>.minimum`, au moins 1, réglable par l'administrateur). Un booster sans doublon (toutes ses cartes sont nouvelles) n'affiche donc jamais « 0 ».
+
+| Booster | Probabilité | Montants (poids) | Sinon (minimum) | Moyenne par booster |
+| --- | --- | --- | --- | --- |
+| Du jour (« Mon catalogue » ou « Catalogue commun ») | 50 % | 10 (70 %), 25 (25 %), 100 (5 %) | 1 | ~9,6 |
+| Écoute (pas encore codé) | 25 % | 5 (80 %), 15 (18 %), 50 (2 %) | 1 | ~2,7 |
 
 - **Une seule fois** : les Vinyles sont calculés et enregistrés dans la même opération que l'ajout des cartes. Un booster relancé ou ouvert deux fois au même moment ne rapporte rien de plus.
 - **Un seul booster à la fois** : tant qu'une ouverture est en cours pour un joueur, toute autre ouverture (quel que soit le booster) est refusée.
-- **À l'écran** : une 7e carte, face cachée comme les autres et retournée de la même façon, montre les Vinyles gagnés et leur origine (doublon de telle carte, bonus). Le solde du bandeau est à jour dès l'ouverture.
+- **À l'écran** : une carte de plus, face cachée comme les autres et retournée de la même façon, montre les Vinyles gagnés et leur origine (doublon de telle carte, bonus). Le montant affiché est celui du journal des Vinyles. Le solde du bandeau est à jour dès l'ouverture. Une carte entrée dans la collection avec ce booster porte la gommette « New » : une carte homonyme d'une carte déjà possédée (le même titre en single et sur l'album, un album éponyme) n'est donc pas prise pour un doublon.
 
 **Équilibrage mesuré** (simulation de `tests/test_vinyles.py`, catalogue de 3 000 cartes, moyenne de 30 parties) :
 
 | Profil | Vinyles/jour au jour 7 | Jour 30 | Jour 90 | 1re semaine | 5e semaine |
 | --- | --- | --- | --- | --- | --- |
-| Régulier (1 quotidien + 4 écoute) | ~17 | ~60 | ~170 | ~145 | ~490 |
-| Gros auditeur (1 quotidien + 6 écoute) | ~39 | ~100 | ~290 | ~210 | ~735 |
+| Régulier (1 quotidien + 4 écoute) | ~34 | ~65 | ~185 | ~190 | ~625 |
+| Gros auditeur (1 quotidien + 6 écoute) | ~61 | ~120 | ~255 | ~295 | ~915 |
 
 | Jours pour réunir le coût d'une carte | Commune (40) | Peu commune (100) | Rare (400) | Épique (1 600) | Légendaire (6 400) |
 | --- | --- | --- | --- | --- | --- |
-| Régulier | 3 | 5 | 15 | 35 | 77 |
-| Gros auditeur | 2 | 5 | 11 | 27 | 61 |
-| Régulier, catalogue de 800 cartes | 2 | 4 | 9 | 19 | 44 |
+| Régulier | 3 | 5 | 12 | 29 | 67 |
+| Gros auditeur | 2 | 4 | 9 | 23 | 54 |
+| Régulier, catalogue de 800 cartes | 2 | 3 | 8 | 19 | 41 |
 
-Les gains montent avec le temps, car un doublon demande une carte déjà possédée. Points à surveiller (section 11) : le gros auditeur gagne environ 1,55 fois plus que le joueur régulier ; un joueur régulier a environ 20 000 Vinyles de côté quand la fabrication d'épiques se débloque (niveau 35, environ 5 mois) ; avec un petit catalogue, tout va presque deux fois plus vite.
+Les gains montent avec le temps, car un doublon demande une carte déjà possédée. Points à surveiller (section 11) : le gros auditeur gagne environ 1,4 fois plus que le joueur régulier ; un joueur régulier a environ 25 000 Vinyles de côté quand la fabrication d'épiques se débloque (niveau 35, environ 5 mois) ; avec un petit catalogue, tout va presque deux fois plus vite.
 
 ### 4.4 Emballage et stickers
 

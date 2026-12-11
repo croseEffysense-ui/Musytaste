@@ -123,10 +123,10 @@
 
   "vinyles": {
     "bonus_booster": {
-      "explication": "Récompense directe en Vinyles, en plus des cartes (aucune carte n'est remplacée). probabilite_pct : chance qu'un booster en contienne une ; montants : Vinyles -> poids du tirage.",
-      "mon_catalogue": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 } },
-      "catalogue_commun": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 } },
-      "ecoute": { "probabilite_pct": 25, "montants": { "5": 80, "15": 18, "50": 2 } }
+      "explication": "Récompense directe en Vinyles, en plus des cartes (aucune carte n'est remplacée). probabilite_pct : chance qu'un booster en contienne une ; montants : Vinyles -> poids du tirage ; minimum : Vinyles donnés quand le tirage ne donne pas de bonus (au moins 1 : un booster rapporte toujours des Vinyles).",
+      "mon_catalogue": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 }, "minimum": 1 },
+      "catalogue_commun": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 }, "minimum": 1 },
+      "ecoute": { "probabilite_pct": 25, "montants": { "5": 80, "15": 18, "50": 2 }, "minimum": 1 }
     },
     "simulation": {
       "explication": "Hypothèses de la simulation des gains (tests/test_vinyles.py), pas des règles du jeu. Les profils sont ceux de progression.simulation ; le booster d'écoute, pas encore codé, est modélisé avec ses emplacements et son bonus.",

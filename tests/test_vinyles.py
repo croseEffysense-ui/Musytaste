@@ -33,7 +33,8 @@ RARE = Carte("t:r", "Polaris", "artiste", "Artiste", "rare")
 
 
 def sans_bonus() -> dict:
-    """Réglages où aucun booster ne contient de bonus : seuls les doublons rapportent."""
+    """Réglages où le tirage ne donne jamais de bonus : en plus des doublons, chaque booster rapporte
+    seulement son minimum."""
     bonus = {t: {**c, "probabilite_pct": 0} for t, c in BONUS.items() if t != "explication"}
     return {**REGLAGES, "vinyles": {**REGLAGES["vinyles"], "bonus_booster": bonus}}
 
@@ -119,8 +120,26 @@ def test_un_mouvement_porte_ce_qu_il_faut_pour_l_audit():
 # --- Bonus de booster ---
 
 
-def test_bonus_jamais_a_zero_pour_cent():
-    assert all(vinyles.tirer_bonus("catalogue_commun", sans_bonus(), random.Random(i)) == 0 for i in range(200))
+def test_bonus_a_zero_pour_cent_donne_le_minimum():
+    minimum = BONUS["catalogue_commun"]["minimum"]
+    assert minimum >= 1
+    assert all(vinyles.tirer_bonus("catalogue_commun", sans_bonus(), random.Random(i)) == minimum for i in range(200))
+
+
+def test_un_booster_rapporte_toujours_des_vinyles():
+    """Booster sans doublon (toutes ses cartes sont nouvelles) et sans bonus tiré : il rapporte son minimum,
+    enregistré au journal comme bonus, et la carte des Vinyles ne montre jamais « 0 »."""
+    from interface import carte_vinyles_html
+
+    depot, joueur = nouveau_joueur()
+    catalogue = [Carte(f"artiste:sim:{i}", f"Artiste {i}", "artiste", "Artiste", "commune") for i in range(50)]
+    booster = ouvrir_booster_quotidien(depot, joueur, catalogue, sans_bonus(), random.Random(1), MAINTENANT)
+    assert len({c.id for c in booster}) == len(booster)  # aucun doublon dans ce booster
+    minimum = BONUS["catalogue_commun"]["minimum"]
+    assert [(m.source, m.montant) for m in booster.vinyles] == [("bonus_booster", minimum)]
+    assert booster.total_vinyles == depot.vinyles_joueur(joueur) == sum(m.montant for m in depot.mouvements_vinyles(joueur))
+    code = carte_vinyles_html(booster.vinyles, list(booster))
+    assert f"+{minimum}" in code and "Pas de doublon ni de bonus" not in code
 
 
 def test_bonus_toujours_a_cent_pour_cent_et_montant_des_reglages():
@@ -135,9 +154,10 @@ def test_frequence_et_moyenne_du_bonus_sur_100_000_boosters():
     for type_booster in ("mon_catalogue", "catalogue_commun", "ecoute"):
         conf = BONUS[type_booster]
         tirages = [vinyles.tirer_bonus(type_booster, REGLAGES, rng) for _ in range(100_000)]
-        part = sum(t > 0 for t in tirages) / len(tirages) * 100
         poids = conf["montants"]
-        moyenne_attendue = conf["probabilite_pct"] / 100 * sum(int(m) * p for m, p in poids.items()) / sum(poids.values())
+        part = sum(str(t) in poids for t in tirages) / len(tirages) * 100  # tous les montants dépassent le minimum
+        chance = conf["probabilite_pct"] / 100
+        moyenne_attendue = chance * sum(int(m) * p for m, p in poids.items()) / sum(poids.values()) + (1 - chance) * conf["minimum"]
         print(f"\nBonus {type_booster} : {part:.1f} % des boosters, {sum(tirages) / len(tirages):.2f} Vinyles en moyenne")
         assert part == pytest.approx(conf["probabilite_pct"], abs=0.6)
         assert sum(tirages) / len(tirages) == pytest.approx(moyenne_attendue, rel=0.05)
@@ -195,7 +215,8 @@ def test_boosters_de_test_ont_chacun_leur_cle():
     depot, joueur = nouveau_joueur()
     for _ in range(2):
         ouvrir_booster_quotidien(depot, joueur, [COMMUNE], sans_bonus(), random.Random(1), MAINTENANT, ignorer_limite=True)
-    assert depot.vinyles_joueur(joueur) == (2 * len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"]) - 1) * 5
+    minimum = BONUS["catalogue_commun"]["minimum"]
+    assert depot.vinyles_joueur(joueur) == (2 * len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"]) - 1) * 5 + 2 * minimum
 
 
 def test_un_seul_booster_a_la_fois():

@@ -244,6 +244,14 @@ STYLE = """<style>
 .mt-lien svg { width: 0.95em; height: 0.95em; fill: currentColor; vertical-align: -0.12em; margin-right: 2px; }
 .mt-rarete { margin-top: auto; padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .mt-badge { font-size: 0.65rem; font-weight: 600; }
+/* Gommettes rétro (« New », « 1er ») : autocollant de travers posé dans un coin, à l'intérieur de la
+   carte (rien ne dépasse de sa case). -webkit-text-fill-color : lisibles même sur un nom Holo. */
+.mt-carte { position: relative; }
+.mt-gommette { position: absolute; top: 3px; z-index: 1; padding: 1px 5px; border-radius: 4px;
+  font-size: 0.58rem; font-weight: 900; letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase;
+  -webkit-text-fill-color: currentColor; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.mt-gommette-new { right: 3px; transform: rotate(10deg); background: #e0582a; color: #fff; }
+.mt-gommette-premier { left: 3px; transform: rotate(-8deg); background: #d4a017; color: #1d1d1f; }
 /* Légendes des raretés et des paliers (écran collection). */
 .mt-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; margin-bottom: 0.5rem; }
 .mt-legende span { white-space: nowrap; }
@@ -434,11 +442,13 @@ def lignes_phares(phares: Phares | None) -> str:
 def carte_html(
     carte: Carte, possedee: bool = True, premier: bool = False, exemplaires: int = 1,
     maitrise: Maitrise | None = None, progression: float = 0.0, phares: Phares | None = None,
-    reglages: dict | None = None,
+    reglages: dict | None = None, nouvelle: bool = False,
 ) -> str:
     """Une carte ; grisée si le joueur ne la possède pas encore. Le nom prend la couleur du palier de
     maîtrise ; `progression` ajoute la jauge de maîtrise sous la rareté, avec les points accumulés.
-    `phares` : album et morceau phares, sous le nom d'une carte artiste."""
+    `phares` : album et morceau phares, sous le nom d'une carte artiste.
+    Gommettes : « New » en haut à droite si la carte vient d'entrer dans la collection (`nouvelle`, booster
+    ouvert), « 1er » en haut à gauche si personne ne l'avait encore tirée (`premier`)."""
     couleur = COULEURS[carte.rarete]
     lies = liens(carte)
     noms_phares = [nom for nom in (phares.album, phares.morceau) if nom] if phares else []
@@ -447,15 +457,19 @@ def carte_html(
     lignes = "".join(
         f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
     ) + lignes_phares(phares)
-    badges = ""
+    gommettes = ""
+    if nouvelle:
+        gommettes += '<span class="mt-gommette mt-gommette-new" title="Nouvelle dans votre collection">New</span>'
     if premier:
-        badges += '<div class="mt-badge">🆕 1er tirage du jeu</div>'
+        gommettes += ('<span class="mt-gommette mt-gommette-premier" '
+                      'title="1er tirage du jeu : personne ne l’avait encore tirée">1er</span>')
+    badges = ""
     if exemplaires > 1:
         badges += f'<div class="mt-badge mt-exemplaires">× {exemplaires}</div>'
     # Pas de saut de ligne ni d'indentation : st.markdown lirait du Markdown au lieu du HTML.
     return (
         f'<div class="mt-carte{"" if possedee else " mt-absente"}" title="{html.escape(complet)}" '
-        f'style="border-color:{couleur};background:{couleur}1a">'
+        f'style="border-color:{couleur};background:{couleur}1a">{gommettes}'
         f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
         f'<div class="mt-nom {classe_nom(maitrise)}">{html.escape(carte.nom)}</div>{lignes}'
         f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>'

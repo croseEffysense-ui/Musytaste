@@ -89,6 +89,11 @@ def test_doublon_rapporte_moins_que_la_fabrication():
     assert coherence.vinyles(modifie(vinyles__bonus_booster__catalogue_commun__probabilite_pct=120))
 
 
+def test_un_booster_rapporte_toujours_au_moins_1_vinyle():
+    assert coherence.vinyles(REGLAGES) == []
+    assert "minimum" in coherence.vinyles(modifie(vinyles__bonus_booster__mon_catalogue__minimum=0))[0]
+
+
 def test_chaque_type_de_booster_a_son_bonus():
     reglages = copy.deepcopy(REGLAGES)
     reglages["boosters"]["evenement"] = copy.deepcopy(reglages["boosters"]["ecoute"])

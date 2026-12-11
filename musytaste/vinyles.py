@@ -63,10 +63,11 @@ def valeurs_doublon(cartes: list[Carte], reglages: dict) -> dict[str, int]:
 
 
 def tirer_bonus(type_booster: str, reglages: dict, rng: random.Random) -> int:
-    """Bonus en Vinyles d'un booster : 0 la plupart du temps, sinon un montant tiré selon son poids."""
+    """Bonus en Vinyles d'un booster : un montant tiré selon son poids, avec la chance `probabilite_pct` ;
+    sinon le `minimum` (au moins 1), pour qu'un booster rapporte toujours des Vinyles."""
     conf = reglages["vinyles"]["bonus_booster"][type_booster]
     if rng.random() * 100 >= conf["probabilite_pct"]:
-        return 0
+        return conf["minimum"]
     montants = conf["montants"]
     return int(rng.choices(list(montants), weights=list(montants.values()), k=1)[0])
 

@@ -163,6 +163,10 @@ def test_motifs():
     ("boosters.mon_catalogue.cartes_min", True, "nombre"),
     ("boosters.mon_catalogue.cartes_min", "2", "nombre"),
     ("vinyles.bonus_booster.catalogue_commun.probabilite_pct", 120, "dépasse le maximum"),
+    # Un booster rapporte toujours des Vinyles : ni minimum ni doublon à 0, pas de demi-Vinyle.
+    ("vinyles.bonus_booster.mon_catalogue.minimum", 0, "sous le minimum"),
+    ("raretes.vinyles_doublon.commune", 0, "plus de 0"),
+    ("raretes.vinyles_doublon.commune", 2.5, "entier"),
     ("echanges.meme_rarete", 1, "oui ou non"),
     ("tirage.pitie.rarete_visee", "mythique", "choix possible"),
     ("maitrise.seuils.morceau", [0, 5, 20], "6 valeurs"),

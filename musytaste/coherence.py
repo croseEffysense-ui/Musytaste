@@ -130,6 +130,8 @@ def vinyles(r: dict) -> list[str]:
             problemes.append(f"Vinyles ({type_booster}) : la probabilité de bonus est entre 0 et 100 %.")
         if not conf["montants"] or not all(int(m) > 0 and p > 0 for m, p in conf["montants"].items()):
             problemes.append(f"Vinyles ({type_booster}) : les montants et leurs poids sont positifs.")
+        if not conf.get("minimum", 0) >= 1:
+            problemes.append(f"Vinyles ({type_booster}) : un booster rapporte toujours au moins 1 Vinyle (minimum).")
     return problemes
 
 

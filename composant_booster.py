@@ -108,7 +108,10 @@ CSS = """
 .mb-entete { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .mb-tout { font: inherit; font-size: 0.85rem; padding: 4px 10px; border-radius: 8px; cursor: pointer;
   border: 1px solid rgba(128, 128, 128, 0.5); background: transparent; color: inherit; }
-.mb-carte { display: grid; perspective: 700px; cursor: pointer; -webkit-tap-highlight-color: transparent; outline: none; }
+/* minmax(0, 1fr) : sans colonne déclarée, la grille prendrait une colonne « auto », élargie jusqu'au texte
+   le plus long qui ne passe pas à la ligne (album, artiste, phare, nom d'un doublon) ; la carte
+   déborderait alors de sa case au lieu de tronquer ce texte comme dans la collection. */
+.mb-carte { display: grid; grid-template-columns: minmax(0, 1fr); perspective: 700px; cursor: pointer; -webkit-tap-highlight-color: transparent; outline: none; }
 .mb-carte > div { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: transform 0.5s; }
 .mb-face { transform: rotateY(180deg); }
 .mb-face .mt-carte { height: 100%; box-sizing: border-box; }

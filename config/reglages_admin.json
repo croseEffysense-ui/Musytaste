@@ -169,6 +169,8 @@
     { "motif": "vinyles.bonus_booster.*.montants", "libelle": "Poids de chaque montant",
       "aide": "Montant en Vinyles → poids du tirage." },
     { "motif": "vinyles.bonus_booster.*.montants.*", "libelle": "{nom} Vinyles", "min": 1 },
+    { "motif": "vinyles.bonus_booster.*.minimum", "libelle": "Vinyles sans bonus (minimum)", "min": 1,
+      "aide": "Donnés quand le tirage ne donne pas de bonus : un booster rapporte toujours des Vinyles." },
     { "motif": "doublons.stock_max_par_carte", "libelle": "Copies en stock au maximum par carte" },
     { "motif": "doublons.carte_recue_par_echange_donne_bonus", "libelle": "Une carte reçue par échange donne le bonus de doublon" },
 

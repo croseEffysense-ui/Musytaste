@@ -234,6 +234,34 @@ def test_carte_de_collection_hierarchie_des_informations():
     assert "repeat(4, minmax(0, 1fr))" in STYLE and "repeat(8, minmax(0, 1fr))" in STYLE
 
 
+def test_cartes_du_booster_tenues_dans_leur_case():
+    """Ouverture d'un booster : la case d'une carte (grille de retournement) ne s'élargit pas jusqu'au texte
+    le plus long qui ne passe pas à la ligne (album, artiste, phare, nom d'un doublon). Sans colonne
+    `minmax(0, 1fr)`, une carte à l'album très long débordait de sa case et chevauchait ses voisines."""
+    import re
+
+    from composant_booster import CSS
+
+    regle = re.search(r"\.mb-carte \{([^}]*)\}", CSS).group(1)
+    assert "display: grid" in regle and "grid-template-columns: minmax(0, 1fr)" in regle
+
+
+def test_gommettes_new_et_premier_tirage():
+    from interface import STYLE, carte_html
+    from musytaste.catalogue import Carte
+
+    carte = Carte("morceau:x", "Titre", "morceau", "Morceau", "rare", "Artiste", "Album")
+    assert "mt-gommette" not in carte_html(carte)
+    nouvelle = carte_html(carte, nouvelle=True)
+    assert 'mt-gommette-new' in nouvelle and ">New<" in nouvelle and "mt-gommette-premier" not in nouvelle
+    premiere = carte_html(carte, premier=True)
+    assert "mt-gommette-premier" in premiere and "1er tirage du jeu" in premiere and "mt-gommette-new" not in premiere
+    assert "🆕" not in premiere  # l'ancienne mention écrite sous la carte est remplacée par la gommette
+    # De travers, dans un coin, à l'intérieur de la carte.
+    assert ".mt-carte { position: relative; }" in STYLE
+    assert "right: 3px; transform: rotate(" in STYLE and "left: 3px; transform: rotate(" in STYLE
+
+
 # --- Vinyles ---
 
 

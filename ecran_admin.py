@@ -255,7 +255,7 @@ def afficher(
     st.session_state.setdefault(BROUILLON, {})
     st.session_state.setdefault(VERSION, 0)
     brouillon: dict = st.session_state[BROUILLON]
-    st.title("Réglages du jeu")
+    st.header("Réglages du jeu")  # section de l'onglet Administrateur
     if not admin.est_admin(joueur_id, admin_id):  # deuxième vérification : l'écran ne suffit pas à y entrer
         st.error("Réservé à l'administrateur.")
         return

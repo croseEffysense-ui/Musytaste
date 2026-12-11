@@ -72,6 +72,7 @@ class Visibles:
     boosters: bool         # section Boosters (choix entre les deux boosters du jour)
     aides: bool            # section « Aides »
     ma_collection: bool    # section « Ma collection », filtres et « À découvrir »
+    amis: bool             # onglet Amis (niveau `amis` atteint et parcours terminé)
 
 
 def visibles(etape: str, niveau: int, reglages: dict) -> Visibles:
@@ -92,4 +93,5 @@ def visibles(etape: str, niveau: int, reglages: dict) -> Visibles:
         boosters=n >= rang(CARTE_EXPLIQUEE) and est_debloque("booster_quotidien", niveau, reglages),
         aides=n >= rang(CARTE_EXPLIQUEE),
         ma_collection=etape == TERMINE,
+        amis=etape == TERMINE and est_debloque("amis", niveau, reglages),
     )

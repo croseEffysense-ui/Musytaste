@@ -91,7 +91,7 @@ Limites actuelles :
   url = "https://xxxx.supabase.co"
   cle_secrete = "sb_secret_…"
   ```
-- [ ] Vérifier : le bandeau « Base de données non configurée » disparaît ; après connexion Spotify et ouverture du booster, une ligne apparaît dans `joueurs`, `boosters` et `collection`.
+- [ ] Vérifier : dans l'onglet Administrateur, la section « Base de données » n'indique plus « non configurée » ; après connexion Spotify et ouverture du booster, une ligne apparaît dans `joueurs`, `boosters` et `collection`.
 
 Sécurité :
 - La clé secrète donne tous les droits sur la base : uniquement dans les secrets, jamais dans le code, une capture d'écran ou un message.
@@ -106,13 +106,13 @@ Points connus, à traiter plus tard (analyse de la base, décembre 2026) :
 - **Migrations (P5).** Une base neuve se crée avec `supabase/schema.sql` seul ; les migrations ne servent qu'à mettre à jour une base existante (la première suppose déjà les tables `joueurs`, `collection`, `boosters`, `sessions`). Elles sont lancées à la main : rien n'enregistre lesquelles ont été appliquées. Deux d'entre elles effacent des données si on les relance (`20261208120000_catalogue_dynamique.sql`, `20261209100000_rarete_tirages.sql`) : ne jamais les relancer. À prévoir : une table des migrations appliquées, avec un garde-fou contre une deuxième exécution, ou la CLI Supabase.
 
 ## 8. Administrateur des réglages du jeu
-L'écran « ⚙️ Réglages du jeu » (dans l'écran Compte) modifie en direct les chiffres de `config/reglages.json`, sans redéployer. Il est réservé à un seul joueur, désigné à deux endroits qui doivent correspondre :
+La section « Réglages du jeu » (onglet **Administrateur**) modifie en direct les chiffres de `config/reglages.json`, sans redéployer. Il est réservé à un seul joueur, désigné à deux endroits qui doivent correspondre :
 - [ ] Se connecter à l'app avec son compte Spotify, ouvrir l'écran Compte (toucher son pseudo) et copier l'**Identifiant joueur** affiché sous le pseudo (identifiant de la table `joueurs`, pas un secret).
 - [ ] Dans les secrets de l'app Streamlit (et `.streamlit/secrets.toml` en local), ajouter en haut, hors de toute section :
   ```toml
   ADMIN_JOUEUR_ID = "identifiant copié"
   ```
-  Le bouton « ⚙️ Réglages du jeu » n'apparaît que pour ce joueur.
+  L'onglet « Administrateur » (réglages, état de la base, outils de test, toutes les cartes) n'apparaît que pour ce joueur.
 - [ ] Dans Supabase, **SQL Editor → New query** (après la migration `20261212090000_reglages_admin.sql`) :
   ```sql
   insert into administrateur (joueur_id) values ('identifiant copié')

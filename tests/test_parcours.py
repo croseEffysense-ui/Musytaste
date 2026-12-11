@@ -73,8 +73,8 @@ VISIBLES = {
     (C3, NIVEAU_BOOSTER - 1): {"bandeau", "navigation", "a_obtenir", "aides"},
     (C3, NIVEAU_BOOSTER): {"bandeau", "navigation", "a_obtenir", "aides", "boosters"},
     # Parcours terminé mais niveau trop bas (outil « Fixer le niveau ») : le parcours ne débloque pas les boosters.
-    (F, NIVEAU_BOOSTER - 1): {"bandeau", "navigation", "a_obtenir", "aides", "ma_collection"},
-    (F, NIVEAU_BOOSTER): {"bandeau", "navigation", "a_obtenir", "aides", "boosters", "ma_collection"},
+    (F, NIVEAU_BOOSTER - 1): {"bandeau", "navigation", "a_obtenir", "aides", "ma_collection", "amis"},
+    (F, NIVEAU_BOOSTER): {"bandeau", "navigation", "a_obtenir", "aides", "boosters", "ma_collection", "amis"},
 }
 
 
@@ -86,7 +86,7 @@ def test_elements_visibles_a_chaque_etape(etape, niveau):
 
 def test_un_element_debloque_ne_disparait_pas_en_avancant():
     ordre = [(V, 1), (C2, 1), (C3, NIVEAU_BOOSTER), (F, NIVEAU_BOOSTER)]
-    joueur = {"bandeau", "navigation", "a_obtenir", "aides", "boosters", "ma_collection"}
+    joueur = {"bandeau", "navigation", "a_obtenir", "aides", "boosters", "ma_collection", "amis"}
     for (e1, n1), (e2, n2) in zip(ordre, ordre[1:]):
         avant = {k for k, oui in vars(parcours.visibles(e1, n1, REGLAGES)).items() if oui} & joueur
         apres = {k for k, oui in vars(parcours.visibles(e2, n2, REGLAGES)).items() if oui}
@@ -595,7 +595,8 @@ def test_a_obtenir_avec_les_ecoutes_puis_fenetre_rouverte_sans_xp(base, monkeypa
     next(b for b in app.button if b.label == "J'ai compris").click().run()
     xp = base[0].xp_joueur(joueur)
 
-    # Outil d'aperçu : remis au début, il peut rouvrir la fenêtre, sans regagner l'XP.
+    # Outil d'aperçu (onglet Administrateur) : remis au début, il peut rouvrir la fenêtre, sans regagner l'XP.
+    app.segmented_control(key="onglet").set_value("admin").run()
     next(b for b in app.button if b.label == "🛠️ Réinitialiser le parcours").click().run()
     assert base[0].etape_parcours(joueur) == C2
     app.segmented_control(key="onglet").set_value("collection").run()
@@ -612,6 +613,8 @@ def test_outil_de_parcours_cache_hors_apercu():
     assert not any("parcours" in b.label for b in app.button)
     app.secrets["MODE_APERCU"] = "true"
     app.run()
+    assert not any("parcours" in b.label for b in app.button)  # pas dans la Collection
+    app.segmented_control(key="onglet").set_value("admin").run()
     assert any(b.label == "🛠️ Réinitialiser le parcours" for b in app.button)
     assert app.selectbox(key=f"apercu_etape_{F}").options
 
@@ -620,7 +623,8 @@ def test_bouton_ouvrir_absent_avant_le_tutoriel(base):
     app = AppTest.from_file("../app.py")
     app.secrets["MODE_APERCU"] = "true"
     app.run()
-    next(b for b in app.button if b.label == BOUTON_SIMULER).click().run()  # catalogue rempli
+    next(b for b in app.button if b.label == BOUTON_SIMULER).click().run()  # catalogue rempli, joueur connecté
+    app.segmented_control(key="onglet").set_value("admin").run()  # outils de test
     next(b for b in app.button if b.label == "🛠️ Nouveau joueur fictif, au début du parcours").click().run()
     app.segmented_control(key="onglet").set_value("collection").run()
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)  # booster quotidien pas encore débloqué

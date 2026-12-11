@@ -12,8 +12,8 @@ Prototype en **Python + Streamlit**, publié sur Streamlit Community Cloud depui
 - `app.py` : point d'entrée Streamlit, uniquement de l'interface.
 - `musytaste/` : logique de jeu en Python pur (tirage, maîtrise, XP, échanges, anti-triche), sans dépendance à Streamlit, pour être réutilisée plus tard par l'app Android ou un serveur.
 - `tests/` : tests `pytest`, dont les simulations (100 000 boosters, progression, triche, cohérence des réglages).
-- `ecran_admin.py` : écran « Réglages du jeu », réservé à l'administrateur (secret `ADMIN_JOUEUR_ID`).
-- Outils de test (avancer le temps, simuler une écoute, forcer un tirage, fixer le niveau) affichés seulement si le secret `MODE_APERCU` vaut `true`, et réservés à l'administrateur (`ADMIN_JOUEUR_ID`) s'il est désigné.
+- `ecran_admin.py` : section « Réglages du jeu » de l'onglet Administrateur, réservée à l'administrateur (secret `ADMIN_JOUEUR_ID`).
+- Outils de test (avancer le temps, simuler une écoute, forcer un tirage, fixer le niveau), dans l'onglet Administrateur, affichés seulement si le secret `MODE_APERCU` vaut `true`, et réservés à l'administrateur (`ADMIN_JOUEUR_ID`) s'il est désigné.
 
 ## Règles de travail
 1. Ne jamais travailler sur `main` : créer une branche `feature/<sujet>` ou `fix/<sujet>`, puis ouvrir une demande de fusion.

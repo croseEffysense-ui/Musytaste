@@ -105,6 +105,12 @@ def aller(app: AppTest, ecran: str) -> AppTest:
     return app
 
 
+def noms_des_onglets(app: AppTest) -> list[str]:
+    """Onglets de la barre de navigation, sans leur icône (vide pour un visiteur : pas de navigation)."""
+    return [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] if any(
+        s.key == "onglet" for s in app.segmented_control) else []
+
+
 def expander(app: AppTest, debut: str):
     """La section repliable dont le titre commence par `debut`."""
     return next(e for e in app.expander if e.label.startswith(debut))
@@ -237,31 +243,22 @@ def test_onglet_spotify_configure_propose_la_connexion():
     assert not app.code  # l'adresse de retour technique est réservée à l'aperçu
 
 
-def test_adresse_de_retour_affichee_sans_espaces():
-    app = AppTest.from_file("../app.py")
-    app.secrets["MODE_APERCU"] = "true"  # adresse technique affichée seulement dans l'aperçu
-    app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": " http://127.0.0.1:8501 \n"}
-    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
-    aller(app.run(), "compte")
-    assert [c.value for c in app.code] == ["http://127.0.0.1:8501"]
-
-
-def test_adresse_de_retour_cachee_aux_invites_et_aux_joueurs():
-    # Même dans l'aperçu, un invité ne voit pas l'adresse technique de retour Spotify.
+def test_adresse_de_retour_spotify_plus_affichee():
+    # Ni pour un invité ni pour un joueur, même dans l'aperçu et pour l'administrateur.
     invite = AppTest.from_file("../app.py")
     invite.secrets["MODE_APERCU"] = "true"
     invite.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
     invite.run()
-    assert not invite.code
-    assert not any("Redirect URIs" in c.value for c in invite.caption)
-    # Avec un administrateur désigné, un autre joueur ne la voit pas non plus.
-    joueur = AppTest.from_file("../app.py")
-    joueur.secrets["MODE_APERCU"] = "true"
-    joueur.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
-    joueur.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
-    joueur.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
-    aller(joueur.run(), "compte")
-    assert not joueur.code
+    for joueur in ("joueur-admin", f"joueur-{uuid.uuid4()}"):
+        app = AppTest.from_file("../app.py")
+        app.secrets["MODE_APERCU"] = "true"
+        app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+        app.secrets["spotify"] = {"client_id": "abc", "redirect_uri": "http://127.0.0.1:8501"}
+        app.session_state["joueur_id"] = joueur
+        aller(app.run(), "compte")
+        for vue in (invite, app):
+            assert not vue.code
+            assert not any("Redirect URIs" in c.value for c in vue.caption)
 
 
 def test_retour_spotify_avec_demande_inconnue():
@@ -277,10 +274,13 @@ def test_retour_spotify_avec_demande_inconnue():
 
 def test_indicateur_sans_base():
     app = AppTest.from_file("../app.py")
-    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    app.session_state["joueur_id"] = "joueur-admin"
     app.run()
-    assert not any("non configurée" in e.label for e in app.expander)  # rangé dans l'écran Compte
+    assert not any("non configurée" in e.label for e in app.expander)  # rangé dans l'onglet Administrateur
     aller(app, "compte")
+    assert not any("non configurée" in e.label for e in app.expander)  # plus dans l'écran Compte
+    aller(app, "admin")
     assert any("non configurée" in e.label for e in app.expander)
 
 
@@ -289,11 +289,17 @@ def test_indicateur_adresse_invalide():
     app.secrets["supabase"] = {"url": "pas-une-url", "cle_secrete": "x"}
     app.run()
     assert not app.exception
-    assert any("Détails dans l'écran Compte" in e.value for e in app.error)  # visible même du visiteur
-    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    assert any("base impossible" in e.value and "Détails" not in e.value for e in app.error)  # visible même du visiteur
+    app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    app.session_state["joueur_id"] = "autre-joueur"
     app.run()
-    assert any("Détails dans l'écran Compte" in e.value for e in app.error)  # bandeau visible partout
+    assert any("base impossible" in e.value and "Détails" not in e.value for e in app.error)  # bandeau visible partout
     aller(app, "compte")
+    assert any("base impossible" in e.value for e in app.error)  # sur le Compte aussi
+    app.session_state["joueur_id"] = "joueur-admin"
+    app.run()
+    assert any("Détails dans l'onglet Administrateur" in e.value for e in app.error)
+    aller(app, "admin")
     assert any(e.label.startswith("🔴") for e in app.expander)
     assert any("Adresse invalide" in e.value for e in app.error)
 
@@ -320,13 +326,16 @@ def test_cookie_lu_par_le_navigateur_reconnecte_le_joueur(monkeypatch):
     import composant_session
 
     app = AppTest.from_file("../app.py")
+    app.secrets["MODE_APERCU"] = "true"  # diagnostic de session : onglet Administrateur de l'aperçu
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
     jeton = app.session_state["session_jeton"]
 
     monkeypatch.setattr(ContextProxy, "cookies", property(lambda self: {}))  # le serveur ne reçoit rien
     monkeypatch.setattr(composant_session, "jeton_du_navigateur", lambda: jeton)
-    retour = aller(AppTest.from_file("../app.py").run(), "compte")
+    retour = AppTest.from_file("../app.py")
+    retour.secrets["MODE_APERCU"] = "true"
+    retour = aller(retour.run(), "admin")
     assert retour.session_state["joueur_id"] == app.session_state["joueur_id"]
     assert any("reçu par le serveur **non**" in c.value and "navigateur **oui**" in c.value for c in retour.caption)
 
@@ -385,15 +394,14 @@ def test_toutes_les_cartes_reservees_a_l_administrateur():
         app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
         app.session_state["joueur_id"] = joueur
         app.run()
-        titres = [e.label for e in app.expander]
-        assert ("Toutes les cartes (administrateur)" in titres) == visible
+        assert not any(e.label == "Toutes les cartes (administrateur)" for e in app.expander)  # plus dans Collection
+        assert ("Administrateur" in noms_des_onglets(app)) == visible  # onglet réservé
         if visible:
+            aller(app, "admin")
             section = expander(app, "Toutes les cartes")
             assert not section.proto.expanded
             toutes = cartes_affichees(section)
             assert toutes and not any("mt-inconnue" in c for c in toutes)  # avec les noms
-            # Elle suit les filtres de « Ma collection ».
-            assert all("mt-lien" not in c for c in cartes_affichees(expander(filtrer(app, "artiste"), "Toutes les cartes")))
 
 
 # --- Cartes possédées et cartes inconnues ---
@@ -560,7 +568,9 @@ def test_bouton_debug_reserve_a_l_administrateur():
         ouvrir(app)
         assert not app.exception
         assert any("Debug" in b.label for b in app.button) is visible
-        assert any(b.label == BOUTON_SIMULER for b in app.button) is visible  # tous les outils de test
+        assert not any(b.label == BOUTON_SIMULER for b in app.button)  # outils de test : onglet Administrateur
+        if visible:
+            assert any(b.label == BOUTON_SIMULER for b in aller(app, "admin").button)
 
 
 def test_bouton_debug_ouvre_un_autre_booster():
@@ -588,13 +598,29 @@ def test_navigation_un_seul_ecran_a_la_fois():
     assert not app.title
 
 
-def test_pas_d_onglet_compte_ni_booster():
-    """Le booster est dans la collection, et l'écran Compte s'ouvre par le pseudo du bandeau :
-    la navigation n'a plus que Collection."""
+def test_onglets_collection_amis_et_administrateur():
+    """Le booster est dans la collection, et l'écran Compte s'ouvre par le pseudo du bandeau : pas d'onglet
+    Compte ni Booster. Administrateur seulement pour l'administrateur."""
+    for joueur, attendus in (("autre-joueur", ["Collection", "Amis"]),
+                             ("joueur-admin", ["Collection", "Amis", "Administrateur"])):
+        app = AppTest.from_file("../app.py")
+        app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+        app.secrets["MODE_APERCU"] = "true"  # même dans l'aperçu, un autre joueur n'a pas l'onglet
+        app.session_state["joueur_id"] = joueur
+        app.run()
+        assert [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] == attendus
+    # Forcer l'écran sans y avoir accès ramène à la collection.
+    app.session_state["joueur_id"] = "autre-joueur"
+    app.session_state["ecran"] = "admin"
+    app.run()
+    assert not any(t.value == "Administrateur" for t in app.title)
+    assert app.segmented_control(key="onglet").value == "collection"
+    aller(app, "amis")
+    assert any(t.value == "Amis" for t in app.title) and any("Bientôt" in i.value for i in app.info)
+
     app = AppTest.from_file("../app.py")
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
     app.run()
-    assert [o.split(": ")[-1] for o in app.segmented_control(key="onglet").options] == ["Collection"]
     aller(app, "compte")
     assert app.segmented_control(key="onglet").value is None  # aucun onglet sélectionné sur le Compte
     aller(app, "collection")
@@ -619,8 +645,14 @@ def test_outils_de_test_dans_la_collection():
 
 
 def cartes_de_type(app: AppTest, type_carte: str) -> list[str]:
-    """Cartes de ce type, avec leurs noms : section « Toutes les cartes » de l'administrateur."""
-    return cartes_affichees(expander(filtrer(app, type_carte), "Toutes les cartes"))
+    """Cartes de ce type, avec leurs noms : section « Toutes les cartes » de l'onglet Administrateur."""
+    if app.session_state["ecran"] != "admin":
+        aller(app, "admin")
+    return [
+        carte["html"]
+        for c in expander(app, "Toutes les cartes").get("bidi_component") if c.proto.component_name == "musytaste_grille"
+        for carte in json.loads(c.proto.json)["cartes"] if carte["id"].startswith(f"{type_carte}:")
+    ]
 
 
 def administrateur(mode_apercu: bool = False) -> AppTest:
@@ -641,7 +673,7 @@ def test_cartes_avec_icone_et_liens():
     assert all(c.count('class="mt-lien ') == 2 for c in morceaux)
     assert all(c.count('class="mt-lien ') == 1 for c in albums)
     assert all(c.count('class="mt-lien ') == 0 for c in artistes)
-    assert all('<svg class="mt-icone"' in c for c in cartes_affichees(app))
+    assert all('<svg class="mt-icone"' in c for c in cartes_affichees(expander(app, "Toutes les cartes")))
 
 
 # --- Détail d'une carte ---
@@ -764,6 +796,11 @@ def joueur_connecte(mode_apercu: bool = False) -> AppTest:
     return app.run()
 
 
+def outils(app: AppTest) -> AppTest:
+    """Onglet Administrateur, où sont les outils de test de l'aperçu."""
+    return aller(app, "admin")
+
+
 # Un joueur connecté des tests n'a pas de fiche de parcours : il compte comme un joueur placé à l'étape finale
 # par la migration, et reçoit donc l'XP de tutoriel à sa première visite (`jeu.rattraper_xp_tutoriel`).
 TUTORIEL = REGLAGES["progression"]["xp"]["tutoriel"]
@@ -813,6 +850,7 @@ def test_pseudo_par_defaut_le_nom_spotify(monkeypatch):
 
 def test_pseudo_modifiable_dans_le_compte():
     app = aller(joueur_connecte(), "compte")
+    assert app.button(key="pseudo_compte_valider").label == "Modifier son pseudo"
     app.text_input(key="pseudo_compte").input("ab").run()
     app.button(key="pseudo_compte_valider").click().run()
     assert any("entre" in e.value for e in app.error)  # trop court : refusé
@@ -834,7 +872,7 @@ def test_outils_d_xp_caches_hors_apercu():
 
 
 def test_outils_d_xp_ajouter_et_fixer_le_niveau():
-    app = joueur_connecte(mode_apercu=True)
+    app = outils(joueur_connecte(mode_apercu=True))
     next(b for b in app.button if b.label == "🛠️ Ajouter l'XP").click().run()  # par défaut : de quoi monter d'un niveau
     assert bandeau(app)["niveau"] == NIVEAU_DEPART + 1 and bandeau(app)["gain"]["montant"] > 0  # « +N XP » : toutes les sources
     next(n for n in app.number_input if n.label == "Niveau").set_value(REGLAGES["progression"]["niveau_max"]).run()
@@ -964,7 +1002,7 @@ def test_outils_de_vinyles_caches_hors_apercu():
 
 
 def test_outils_de_vinyles_crediter_et_fixer_le_solde():
-    app = joueur_connecte(mode_apercu=True)
+    app = outils(joueur_connecte(mode_apercu=True))
     next(n for n in app.number_input if n.label == "Vinyles à créditer").set_value(250).run()
     next(b for b in app.button if b.label == "🛠️ Créditer les Vinyles").click().run()
     assert solde_affiche(app) == 250 and bandeau(app)["vinyles_gagnes"]
@@ -992,8 +1030,7 @@ def compte_de(joueur: str | None, admin: str | None) -> AppTest:
 
 
 def ecran_admin() -> AppTest:
-    app = compte_de(ADMIN, ADMIN)
-    app.button(key="aller_admin").click().run()
+    app = aller(compte_de(ADMIN, ADMIN), "admin")
     assert not app.exception
     return app
 
@@ -1004,12 +1041,13 @@ def section(app: AppTest, titre: str) -> AppTest:
     return app
 
 
-def test_bouton_admin_absent_sans_secret_et_pour_les_autres_joueurs():
-    assert not any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, None).button)
-    assert not any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, "").button)
-    assert not any(b.label == TITRE_ADMIN for b in compte_de("autre-joueur", ADMIN).button)
-    assert not any(b.label == TITRE_ADMIN for b in compte_de(None, ADMIN).button)
-    assert any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, ADMIN).button)
+def test_onglet_admin_absent_sans_secret_et_pour_les_autres_joueurs():
+    assert "Administrateur" not in noms_des_onglets(compte_de(ADMIN, None))
+    assert "Administrateur" not in noms_des_onglets(compte_de(ADMIN, ""))
+    assert "Administrateur" not in noms_des_onglets(compte_de("autre-joueur", ADMIN))
+    assert "Administrateur" not in noms_des_onglets(compte_de(None, ADMIN))
+    assert "Administrateur" in noms_des_onglets(compte_de(ADMIN, ADMIN))
+    assert not any(b.label == TITRE_ADMIN for b in compte_de(ADMIN, ADMIN).button)  # plus de bouton dans le Compte
 
 
 def test_compte_affiche_l_identifiant_du_joueur():
@@ -1022,13 +1060,14 @@ def test_ecran_admin_inaccessible_en_forcant_la_navigation():
     app.session_state["joueur_id"] = "autre-joueur"
     app.session_state["ecran"] = "admin"
     app.run()
-    assert not any(t.value == "Réglages du jeu" for t in app.title)
+    assert not any(h.value == "Réglages du jeu" for h in app.header)
     assert not any(s.key == "admin_section" for s in app.selectbox)
 
 
 def test_ecran_admin_toutes_les_sections_sans_erreur():
     app = ecran_admin()
-    assert any(t.value == "Réglages du jeu" for t in app.title)
+    assert any(t.value == "Administrateur" for t in app.title)
+    assert any(h.value == "Réglages du jeu" for h in app.header)
     for titre in app.selectbox(key="admin_section").options:
         section(app, titre)
         assert app.number_input or app.toggle or app.selectbox, titre

@@ -268,6 +268,7 @@ def test_fixer_le_niveau_sous_le_seuil_masque_les_boosters_dans_l_app():
     from test_app import composants, joueur_connecte
 
     def fixer(app, niveau):
+        app.segmented_control(key="onglet").set_value("admin").run()  # outils de test
         next(n for n in app.number_input if n.label == "Niveau").set_value(niveau).run()
         next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
         assert not app.exception
@@ -276,8 +277,10 @@ def test_fixer_le_niveau_sous_le_seuil_masque_les_boosters_dans_l_app():
     app = joueur_connecte(mode_apercu=True)
     assert composants(app, "musytaste_booster")
     fixer(app, seuil - 1)
+    app.segmented_control(key="onglet").set_value("collection").run()
     assert not composants(app, "musytaste_booster")  # parcours terminé, mais le niveau ne suffit plus
     fixer(app, seuil)
+    app.segmented_control(key="onglet").set_value("collection").run()
     assert composants(app, "musytaste_booster")
 
 
@@ -319,6 +322,8 @@ def test_l_app_annonce_les_deblocages_a_la_montee_de_niveau():
     app = joueur_connecte(mode_apercu=True)
     assert not toasts(app)  # premier affichage : ce qui était déjà débloqué n'est pas annoncé
     depart = niveau_affiche(app)
+    app.segmented_control(key="onglet").set_value("admin").run()  # outils de test
+    assert not toasts(app)
     cible = TABLE["echanges"]
     next(n for n in app.number_input if n.label == "Niveau").set_value(cible).run()
     next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()

@@ -82,6 +82,8 @@ PRESENTATION_BOOSTERS = {
 # L'écran « compte » n'a pas d'onglet : on l'ouvre en touchant son pseudo dans le bandeau.
 ONGLETS = {
     "collection": ":material/collections_bookmark: Collection",
+    "amis": ":material/group: Amis",
+    "admin": ":material/admin_panel_settings: Administrateur",
 }
 SOURCES_XP = {
     "booster_quotidien": "booster du jour",
@@ -123,6 +125,22 @@ def est_admin() -> bool:
 def outils_de_test() -> bool:
     """Outils de test visibles : aperçu, et réservés à l'administrateur s'il est désigné."""
     return admin.outils_de_test_visibles(mode_apercu(), st.session_state.get("joueur_id"), admin_id())
+
+
+def acces_administration() -> bool:
+    """Onglet « Administrateur » : l'administrateur, ou, dans un aperçu sans administrateur désigné (app de
+    test, poste local), tout joueur qui voit les outils de test. Réglages du jeu et « Toutes les cartes »
+    y restent réservés à l'administrateur."""
+    return est_admin() or outils_de_test()
+
+
+def onglets_visibles(v: parcours.Visibles) -> dict[str, str]:
+    """Onglets de la barre de navigation : Collection toujours ; Amis selon le niveau et le parcours ;
+    Administrateur seulement pour qui y a accès."""
+    return {
+        cle: libelle for cle, libelle in ONGLETS.items()
+        if cle == "collection" or (cle == "amis" and v.amis) or (cle == "admin" and acces_administration())
+    }
 
 
 def config_supabase() -> tuple[str, str]:
@@ -173,10 +191,12 @@ def etat_base_actuel() -> EtatBase:
 
 
 def bandeau_erreur_base() -> None:
-    """Hors de l'écran Compte : une base en erreur doit se voir sans aller la chercher."""
+    """Hors de l'onglet Administrateur : une base en erreur doit se voir sans aller la chercher. Ses détails
+    sont dans l'onglet Administrateur, mentionné seulement à qui y a accès."""
     etat = etat_base_actuel()
     if etat.niveau == "erreur":
-        st.error(f"🔴 {etat.titre}. Détails dans l'écran Compte (touchez votre pseudo en haut).")
+        details = " Détails dans l'onglet Administrateur." if st.session_state.get("joueur_id") and acces_administration() else ""
+        st.error(f"🔴 {etat.titre}.{details}")
 
 
 def indicateur_base() -> None:
@@ -775,11 +795,14 @@ def bandeau_joueur() -> None:
 def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
     """Saisie du pseudo avec ses règles ; le refus (déjà pris, trop court…) s'affiche sous le champ."""
     conf = REGLAGES["joueurs"]["pseudo"]
-    texte = st.text_input(
-        "Pseudo", value=valeur, max_chars=conf["longueur_max"], key=cle,
-        help=f"{conf['longueur_min']} à {conf['longueur_max']} caractères : {conf['description_caracteres']}",
-    )
-    if st.button(bouton, key=f"{cle}_valider", type="primary"):
+    # Champ et bouton sur la même ligne, alignés en bas (le champ a son libellé au-dessus).
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        texte = st.text_input(
+            "Pseudo", value=valeur, max_chars=conf["longueur_max"], key=cle, width="stretch",
+            help=f"{conf['longueur_min']} à {conf['longueur_max']} caractères : {conf['description_caracteres']}",
+        )
+        valider = st.button(bouton, key=f"{cle}_valider", type="primary")
+    if valider:
         try:
             pseudo = choisir_pseudo(depot(), joueur_id, texte, REGLAGES)
         except (PseudoInvalide, PseudoPris) as refus:
@@ -797,7 +820,7 @@ def section_profil(joueur_id: str) -> None:
     st.subheader("Profil")
     if message := st.session_state.pop("pseudo_message", None):
         st.success(message)
-    champ_pseudo(joueur_id, fiche[0] or "", "pseudo_compte", "Enregistrer le pseudo")
+    champ_pseudo(joueur_id, fiche[0] or "", "pseudo_compte", "Modifier son pseudo")
     st.caption(f"Identifiant joueur : `{joueur_id}`")  # sert à désigner l'administrateur (docs/SETUP.md)
     etat = progression.etat_niveau(fiche[1], REGLAGES)
     if etat.est_max:
@@ -880,17 +903,14 @@ def bouton_deconnexion() -> None:
 
 
 def onglet_compte() -> None:
-    """Connexion Spotify, déconnexion, historique d'écoute et état de la base de données."""
+    """Profil, connexion Spotify, déconnexion et historique d'écoute. (Réglages du jeu et état de la base
+    sont dans l'onglet Administrateur.)"""
     st.title("Compte")
-    if est_admin() and st.button("⚙️ Réglages du jeu", key="aller_admin", width="stretch"):
-        st.session_state["ecran"] = "admin"
-        st.rerun()
     if VISIBLES.tutoriel:
         st.info("Bienvenue ! Votre compte est prêt. Ouvrez l'onglet **Collection** : vos premières cartes "
                 "à obtenir vous y attendent.")
     if joueur_id := st.session_state.get("joueur_id"):
         section_profil(joueur_id)
-    indicateur_base()
     onglet_spotify()
     if joueur_id := st.session_state.get("joueur_id"):
         try:
@@ -900,11 +920,32 @@ def onglet_compte() -> None:
             pass
 
 
+def onglet_amis() -> None:
+    """Onglet Amis : pas encore en jeu (section 5 du document de conception)."""
+    st.title("Amis")
+    echanges = REGLAGES["progression"]["deblocages"]["echanges"]
+    st.info(f"Bientôt : ajoutez vos amis, voyez leurs écoutes et leurs listes de souhaits. "
+            f"Les échanges de cartes entre amis se débloqueront au niveau {echanges}.")
+
+
+def onglet_administration() -> None:
+    """Onglet Administrateur : état de la base, outils de test, toutes les cartes et réglages du jeu.
+    Les deux derniers sont réservés à l'administrateur (vérifié aussi par la logique et la base)."""
+    st.title("Administrateur")
+    indicateur_base()
+    if outils_de_test():
+        outils_apercu()
+    if not est_admin():
+        return
+    cartes_du_jeu = catalogue()
+    possedees = collection_du_joueur(st.session_state["joueur_id"])[0] if cartes_du_jeu else {}
+    if touchee := toutes_les_cartes(cartes_du_jeu, possedees, collection.TOUS, collection.TOUTES):
+        ouvrir_fiche(touchee, possedees)
+    ecran_admin_du_jeu()
+
+
 def ecran_admin_du_jeu() -> None:
-    """Écran « Réglages du jeu », réservé à l'administrateur (vérifié aussi par la logique et la base)."""
-    if st.button("← Retour au compte", key="admin_retour", type="tertiary"):
-        st.session_state["ecran"] = "compte"
-        st.rerun()
+    """Section « Réglages du jeu » de l'onglet Administrateur, réservée à l'administrateur."""
     base = depot()
     memoire = isinstance(base, DepotMemoire)
     if memoire:  # en mémoire, pas de table `administrateur` : on recopie le secret
@@ -915,11 +956,6 @@ def ecran_admin_du_jeu() -> None:
     )
 
 
-def adresse_de_retour(conf: dict) -> None:
-    """Adresse technique de retour Spotify : jamais pour un invité, et seulement pour qui voit les outils de test."""
-    if outils_de_test():
-        st.caption("Aperçu : adresse de retour envoyée à Spotify (doit figurer à l'identique dans Redirect URIs) :")
-        st.code(conf["redirect_uri"], language=None)
 
 
 def lien_spotify(conf: dict, changer_de_compte: bool = False) -> str:
@@ -949,7 +985,6 @@ def onglet_spotify() -> None:
         st.success(f"Connecté : {depot().nom_joueur(joueur_id) or 'joueur'}")
         st.write("Reconnectez Spotify pour voir vos dernières écoutes.")
         st.link_button("Reconnecter Spotify", url, type="primary")
-        adresse_de_retour(conf)
         bouton_deconnexion()
         return
 
@@ -1329,9 +1364,7 @@ def filtres_actifs(type_carte: str, rarete: str) -> str:
 def onglet_collection(v: parcours.Visibles) -> None:
     """Boosters en haut, puis « Ma collection » (avec les filtres Type et Rareté) et « À obtenir » (pas
     encore obtenues mais déjà écoutées), masquées. Chaque section n'apparaît qu'à son étape du parcours
-    d'arrivée (`v`) ; la section « Toutes les cartes » est réservée à l'administrateur."""
-    if outils_de_test():
-        outils_apercu()
+    d'arrivée (`v`). Outils de test et « Toutes les cartes » sont dans l'onglet Administrateur."""
     if message := st.session_state.pop("import_message", None):
         st.success(message)
     if erreur := st.session_state.pop("import_erreur", None):
@@ -1402,8 +1435,6 @@ def onglet_collection(v: parcours.Visibles) -> None:
         fenetre_explicative()
     else:
         touchee = a_obtenir or touchee
-    if est_admin():
-        touchee = toutes_les_cartes(cartes_du_jeu, possedees, type_carte, rarete) or touchee
     if v.ma_collection:
         st.caption(f"À découvrir : {nombre(len(cartes_du_jeu))}")
     if v.aides:
@@ -1466,7 +1497,7 @@ def section_aides() -> None:
 
 
 def toutes_les_cartes(cartes_du_jeu: list, possedees: dict, type_carte: str, rarete: str) -> str | None:
-    """Outil de debug de l'administrateur : tout le catalogue, avec les noms, selon les filtres actifs."""
+    """Outil de debug de l'administrateur (onglet Administrateur) : tout le catalogue, avec les noms, par type."""
     ordre = REGLAGES["raretes"]["ordre"]
     touchee = None
     with st.expander("Toutes les cartes (administrateur)", expanded=False, key="toutes_admin"):
@@ -1502,7 +1533,8 @@ VISIBLES = ce_qui_est_visible()  # après la synchro : le niveau est à jour
 # `ecran` est l'écran affiché ; l'onglet sélectionné le suit (aucun sur l'écran Compte).
 # Le retour de Spotify et le bandeau changent `ecran` ; un appui sur un onglet aussi.
 # Un écran disparu (l'ancien écran Booster est dans Collection) ou propre au visiteur mène à Collection.
-if st.session_state.get("ecran") not in (*ONGLETS, "compte", "admin"):
+ONGLETS_DU_JOUEUR = onglets_visibles(VISIBLES)
+if st.session_state.get("ecran") not in (*ONGLETS_DU_JOUEUR, "compte"):
     st.session_state["ecran"] = "collection"
 garder_les_filtres()
 
@@ -1512,26 +1544,28 @@ def changer_d_onglet() -> None:
         st.session_state["ecran"] = choisi
 
 
-st.session_state["onglet"] = st.session_state["ecran"] if st.session_state["ecran"] in ONGLETS else None
+st.session_state["onglet"] = st.session_state["ecran"] if st.session_state["ecran"] in ONGLETS_DU_JOUEUR else None
 st.segmented_control(
     "Navigation",
-    list(ONGLETS),
-    format_func=ONGLETS.get,
+    list(ONGLETS_DU_JOUEUR),
+    format_func=ONGLETS_DU_JOUEUR.get,
     key="onglet",
     on_change=changer_d_onglet,
     label_visibility="collapsed",
     width="stretch",
 )
 ecran = st.session_state["ecran"]
-if ecran != "compte":
+if ecran != "admin":  # l'onglet Administrateur montre déjà l'état de la base
     bandeau_erreur_base()
 
 if ecran == "collection":
     # Page large pour la collection seulement : 8 cartes par ligne sur ordinateur.
     st.set_page_config(layout="wide")
     onglet_collection(VISIBLES)
-elif ecran == "admin" and est_admin():
-    ecran_admin_du_jeu()
+elif ecran == "amis":
+    onglet_amis()
+elif ecran == "admin":  # n'est dans ONGLETS_DU_JOUEUR que pour qui y a accès
+    onglet_administration()
 else:
     onglet_compte()
 

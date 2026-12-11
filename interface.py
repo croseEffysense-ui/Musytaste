@@ -209,8 +209,11 @@ def _css_paliers() -> str:
 
 
 STYLE = """<style>
-/* 3 colonnes à toutes les largeurs : minmax(0, 1fr) empêche un nom long d'élargir sa colonne. */
-.mt-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 1rem; }
+/* 3 colonnes à toutes les largeurs : minmax(0, 1fr) empêche un nom long d'élargir sa colonne.
+   grid-auto-rows: 1fr : toutes les lignes prennent la hauteur de la plus haute, sinon une ligne avec
+   une carte plus remplie (phares, carte des Vinyles) serait plus haute que les autres. */
+.mt-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px;
+  margin-bottom: 1rem; }
 /* Colonne flexible : la rareté reste collée en bas, toutes les cartes d'une ligne ont la même hauteur. */
 .mt-carte { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0;
   border: 3px solid; border-radius: 12px; padding: 8px 5px; text-align: center; line-height: 1.2; }

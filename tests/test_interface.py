@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 from interface import date_lisible, echapper_markdown, provenance
@@ -331,3 +332,12 @@ def test_carte_des_vinyles_sans_gain():
 
     code = carte_vinyles_html([], [])
     assert "Pas de doublon ni de bonus" in code
+
+
+def test_toutes_les_lignes_d_une_grille_ont_la_meme_hauteur():
+    """Booster et collection : une ligne avec une carte plus remplie (phares, carte des Vinyles) ne doit pas
+    être plus haute que les autres ; toutes prennent la hauteur de la plus haute."""
+    from interface import STYLE
+
+    regle = re.search(r"\.mt-grille \{([^}]*)\}", STYLE).group(1)
+    assert "grid-auto-rows: 1fr" in regle

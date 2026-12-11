@@ -31,6 +31,7 @@ from interface import (
     carte_html,
     carte_inconnue_html,
     carte_vinyles_html,
+    chiffres_cles_html,
     comment_gagner,
     donnees_bandeau,
     echapper_markdown,
@@ -40,10 +41,13 @@ from interface import (
     legende_raretes,
     messages_deblocages,
     nombre,
+    paliers_html,
+    profil_html,
     provenance,
+    tableau_rarete_type_html,
 )
 from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
-from musytaste import suppression
+from musytaste import statistiques, suppression
 from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -434,8 +438,10 @@ def traiter_retour_spotify(conf: dict) -> None:
     if "error" in params:
         st.session_state["spotify_erreur"] = "Connexion Spotify annulée."
         st.session_state["ecran"] = "compte"
+        st.session_state["plateforme_a_montrer"] = True
     elif "code" in params and "state" in params:
         st.session_state["ecran"] = "compte"  # le résultat de la connexion s'affiche dans l'écran Compte
+        st.session_state["plateforme_a_montrer"] = True  # section « Plateforme » ouverte pour ce résultat
         verificateur = demandes_spotify().consommer(params["state"])
         if verificateur is None:
             st.session_state["spotify_erreur"] = "Demande de connexion expirée : recommencez."
@@ -819,25 +825,76 @@ def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
         st.rerun()
 
 
-def section_profil(joueur_id: str) -> None:
-    """Écran Compte : pseudo modifiable et niveau. (Le journal des gains d'XP est dans l'onglet Administrateur.)"""
+def profil_joueur(joueur_id: str, animer: bool) -> None:
+    """Haut de l'écran Compte : icône dans un cercle dont le contour est la barre d'XP, badge du niveau,
+    pseudo. Même calcul que le bandeau (`progression.etat_niveau`). Base injoignable : rien n'est affiché."""
     fiche = fiche_joueur(joueur_id)
     if fiche is None:
         return
-    st.subheader("Profil")
-    if message := st.session_state.pop("pseudo_message", None):
-        st.success(message)
-    champ_pseudo(joueur_id, fiche[0] or "", "pseudo_compte", "Modifier son pseudo")
-    st.caption(f"Identifiant joueur : `{joueur_id}`")  # sert à désigner l'administrateur (docs/SETUP.md)
-    etat = progression.etat_niveau(fiche[1], REGLAGES)
-    if etat.est_max:
-        st.markdown(f"**Niveau {etat.niveau}** · niveau maximum · {nombre(etat.xp_totale)} XP")
-    else:
-        st.progress(
-            etat.part,
-            text=f"**Niveau {etat.niveau}** · {nombre(etat.xp_dans_niveau)} / {nombre(etat.xp_du_niveau)} XP "
-            f"vers le niveau {etat.niveau + 1} · {nombre(etat.xp_totale)} XP au total",
+    st.html(profil_html(fiche[0] or "Mon compte", progression.etat_niveau(fiche[1], REGLAGES), animer))
+
+
+def section_statistiques(joueur_id: str) -> None:
+    """Section « Statistiques », ouverte par défaut : onglets Collection et Niveau (bientôt)."""
+    with st.expander("Statistiques", expanded=True, key="compte_statistiques"):
+        collection_tab, niveau_tab = st.tabs(["Collection", "Niveau"])
+        with collection_tab:
+            statistiques_de_collection(joueur_id)
+        with niveau_tab:
+            st.info("Bientôt disponible.")
+
+
+def statistiques_de_collection(joueur_id: str) -> None:
+    """Chiffres clés, tableau rareté × type et paliers, à partir des données déjà lues pour la page."""
+    try:
+        stats = statistiques.statistiques_collection(
+            catalogue(), collection_du_joueur(joueur_id)[0], maitrises_du_joueur(joueur_id),
+            cartes_ecoutees(joueur_id), collection.creees_par(entites_du_catalogue(), joueur_id), REGLAGES,
         )
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        st.caption("Statistiques indisponibles pour l'instant.")
+        return
+    st.html(chiffres_cles_html(stats))
+    st.markdown("**Par rareté et par type** · possédées / catalogue public")
+    st.html(tableau_rarete_type_html(stats, REGLAGES))
+    st.markdown("**Par palier de maîtrise**")
+    st.html(paliers_html(stats.par_palier))
+
+
+def section_plateforme(joueur_id: str) -> None:
+    """Section « Plateforme » : la source d'écoute liée, son compte, l'historique et la déconnexion.
+    Ouverte seulement quand le joueur doit agir (reconnecter Spotify, erreur) ou revient de Spotify.
+    La clé suit cet état, comme pour la section des boosters."""
+    conf = config_spotify()
+    a_agir = st.session_state.pop("plateforme_a_montrer", False) or (conf is not None and (
+        "spotify_profil" not in st.session_state or "spotify_erreur" in st.session_state))
+    etat = "a_agir" if a_agir else "repos"
+    with st.expander("Plateforme", expanded=a_agir, key=f"compte_plateforme_{etat}"):
+        # Une seule source d'écoute pour l'instant ; les suivantes (section 7.2) auront chacune leur bloc
+        # sous celui-ci, avec leur nom, le compte relié et leurs boutons.
+        st.markdown("**Spotify**")
+        onglet_spotify()
+        try:
+            n = len(depot().historique(joueur_id))
+            st.caption(f"Historique d'écoute : {n} écoutes valides enregistrées.")
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            pass
+
+
+def section_options(joueur_id: str) -> None:
+    """Section « Options », tout en bas : pseudo modifiable, identifiant joueur et zone danger.
+    Ouverte pendant une suppression en cours et juste après un changement de pseudo (pour son message)."""
+    fiche = fiche_joueur(joueur_id)
+    message = st.session_state.pop("pseudo_message", None)
+    a_agir = bool(message) or bool(st.session_state.get("suppression_ouverte"))
+    etat = "a_agir" if a_agir else "repos"
+    with st.expander("Options", expanded=a_agir, key=f"compte_options_{etat}"):
+        if fiche is not None:
+            if message:
+                st.success(message)
+            champ_pseudo(joueur_id, fiche[0] or "", "pseudo_compte", "Modifier son pseudo")
+            st.caption(f"Identifiant joueur : `{joueur_id}`")  # sert à désigner l'administrateur (docs/SETUP.md)
+        zone_danger(joueur_id)
 
 
 def jeton_de_session() -> str | None:
@@ -931,27 +988,24 @@ def bouton_deconnexion() -> None:
         st.rerun()
 
 
-def onglet_compte() -> None:
-    """Profil, connexion Spotify, déconnexion et historique d'écoute. (Réglages du jeu et état de la base
-    sont dans l'onglet Administrateur.)"""
+def onglet_compte(arrivee: bool = False) -> None:
+    """Profil (cercle d'XP, niveau, pseudo), puis trois sections repliables : Statistiques, Plateforme
+    (Spotify, historique d'écoute, déconnexion) et Options (pseudo, suppression du compte).
+    `arrivee` : l'écran vient d'être ouvert, le contour d'XP se remplit. (Réglages du jeu et état de la
+    base sont dans l'onglet Administrateur.)"""
     st.title("Compte")
     if VISIBLES.tutoriel:
         st.info("Bienvenue ! Votre compte est prêt. Ouvrez l'onglet **Collection** : vos premières cartes "
                 "à obtenir vous y attendent.")
-    if joueur_id := st.session_state.get("joueur_id"):
-        section_profil(joueur_id)
-    onglet_spotify()
-    if joueur_id := st.session_state.get("joueur_id"):
-        try:
-            n = len(depot().historique(joueur_id))
-            st.caption(f"Historique d'écoute : {n} écoutes valides enregistrées.")
-        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
-            pass
-        zone_danger(joueur_id)
+    joueur_id = st.session_state["joueur_id"]  # l'écran Compte n'existe que pour un joueur connecté
+    profil_joueur(joueur_id, arrivee)
+    section_statistiques(joueur_id)
+    section_plateforme(joueur_id)
+    section_options(joueur_id)
 
 
 def zone_danger(joueur_id: str) -> None:
-    """Tout en bas de l'écran Compte : « Supprimer mon compte », avec une confirmation explicite où le joueur
+    """Tout en bas de l'écran Compte (section Options) : « Supprimer mon compte », avec une confirmation explicite où le joueur
     tape son pseudo (section 7.3). L'administrateur désigné ne peut pas supprimer son compte."""
     with st.container(border=True, key="zone_danger_compte"):
         st.markdown("**⚠️ Zone danger · Supprimer mon compte**")
@@ -1656,6 +1710,9 @@ st.segmented_control(
     width="stretch",
 )
 ecran = st.session_state["ecran"]
+# Vrai au premier affichage d'un écran (pas aux clics suivants) : le profil anime son contour d'XP.
+ARRIVEE = st.session_state.get("ecran_affiche") != ecran
+st.session_state["ecran_affiche"] = ecran
 if ecran != "admin":  # l'onglet Administrateur montre déjà l'état de la base
     bandeau_erreur_base()
 
@@ -1668,6 +1725,6 @@ elif ecran == "amis":
 elif ecran == "admin":  # n'est dans ONGLETS_DU_JOUEUR que pour qui y a accès
     onglet_administration()
 else:
-    onglet_compte()
+    onglet_compte(ARRIVEE)
 
 ecrire_cookie_en_attente()

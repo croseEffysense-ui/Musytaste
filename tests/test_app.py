@@ -746,6 +746,87 @@ def test_compte_affiche_l_historique():
     assert any("écoutes valides enregistrées" in c.value for c in app.caption)
 
 
+# --- Écran Compte : profil, Statistiques, Plateforme, Options ---
+
+
+def profil_affiche(app: AppTest) -> str:
+    """Le HTML du profil (cercle d'XP, badge du niveau, pseudo) en haut de l'écran Compte."""
+    (profil,) = [h.proto.body for h in app.get("html") if 'class="mt-profil' in h.proto.body]
+    return profil
+
+
+def test_compte_profil_puis_trois_sections_repliables():
+    app = aller(joueur_connecte(), "compte")
+    assert [e.label for e in app.expander] == ["Statistiques", "Plateforme", "Options"]
+    # Spotify n'est pas configuré ici : rien à faire dans « Plateforme », elle reste fermée.
+    assert {e.label: e.proto.expanded for e in app.expander} == {
+        "Statistiques": True, "Plateforme": False, "Options": False}
+    profil = profil_affiche(app)
+    assert f">{bandeau(app)['niveau']}</text>" in profil  # badge : le même niveau que le bandeau
+    assert f'class="mt-profil-pseudo">{pseudo_affiche(app)}<' in profil
+    assert [t.label for t in app.tabs] == ["Collection", "Niveau"]
+    assert [i.value for i in app.tabs[1].info] == ["Bientôt disponible."]
+
+
+def test_contour_anime_a_l_arrivee_sur_le_compte_seulement():
+    app = aller(joueur_connecte(), "compte")
+    assert "mt-profil-anime" in profil_affiche(app)
+    app.run()  # un clic sur l'écran (même écran) : pas de nouvelle animation
+    assert "mt-profil-anime" not in profil_affiche(app)
+    aller(aller(app, "collection"), "compte")
+    assert "mt-profil-anime" in profil_affiche(app)
+
+
+def test_statistiques_de_collection_dans_le_compte():
+    app = ouvrir(joueur_connecte())
+    app.session_state["booster"] = None  # booster rangé : le bandeau compte aussi les cartes pas retournées
+    aller(app, "compte")
+    corps = " ".join(h.proto.body for h in app.tabs[0].get("html"))
+    possedees = int(re.search(r"<b>(\d+)</b><span>cartes possédées", corps).group(1))
+    assert possedees == bandeau(app)["cartes"] > 0
+    assert re.search(r"<b>\d+</b><span>cartes écoutées", corps)
+    assert '<table class="mt-tableau">' in corps and 'class="mt-paliers"' in corps
+
+
+def test_plateforme_ouverte_pour_reconnecter_spotify():
+    app = AppTest.from_file("../app.py")
+    app.secrets["spotify"] = SPOTIFY
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    aller(app.run(), "compte")
+    plateforme = expander(app, "Plateforme")
+    assert plateforme.proto.expanded
+    assert any(s.value.startswith("Connecté : ") for s in plateforme.success)
+    assert any(m.value == "Reconnectez Spotify pour voir vos dernières écoutes." for m in plateforme.markdown)
+    assert any(c.value.startswith("Historique d'écoute : ") for c in plateforme.caption)
+    assert any(b.label == "Se déconnecter" for b in plateforme.button)
+
+
+def test_plateforme_fermee_quand_spotify_est_relie(monkeypatch):
+    from musytaste import spotify
+
+    monkeypatch.setattr(spotify, "ecoutes_recentes", lambda jeton: [])
+    app = AppTest.from_file("../app.py")
+    app.secrets["spotify"] = SPOTIFY
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    app.session_state["spotify_profil"] = {"id": "cam", "display_name": "Camille"}
+    app.session_state["spotify_jeton"] = "jeton"
+    aller(app.run(), "compte")
+    plateforme = expander(app, "Plateforme")
+    assert not plateforme.proto.expanded
+    assert any(s.value == "Compte relié : Camille" for s in plateforme.success)
+    assert not any("Reconnectez Spotify" in m.value for m in app.markdown)  # seulement quand c'est nécessaire
+
+
+def test_options_pseudo_et_zone_danger():
+    app = aller(joueur_connecte(), "compte")
+    options = expander(app, "Options")
+    assert any(t.key == "pseudo_compte" for t in options.text_input)
+    assert any(b.key == "suppression_ouvrir" for b in options.button)
+    next(b for b in app.button if b.key == "suppression_ouvrir").click().run()
+    assert expander(app, "Options").proto.expanded  # suppression en cours : la section reste ouverte
+    assert any(t.label.startswith("Pour confirmer") for t in expander(app, "Options").text_input)
+
+
 def preparer_import_spotify(monkeypatch, renouvellement):
     """Joueur reconnecté par le cookie, avec un accès Spotify gardé en base ; Spotify est simulé."""
     from datetime import datetime, timezone

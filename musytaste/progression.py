@@ -17,6 +17,7 @@ Pas encore branchées, faute de fonctionnalité : booster d'écoute, missions, �
 bonus de série de jours.
 """
 
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -59,6 +60,12 @@ class EtatNiveau:
     def part(self) -> float:
         """Avancement vers le niveau suivant, de 0 à 1 (1 au niveau maximum)."""
         return 1.0 if self.est_max else self.xp_dans_niveau / self.xp_du_niveau
+
+
+def angle_xp(etat: EtatNiveau) -> float:
+    """Angle du contour du profil (écran Compte), en radians : 2π × avancement dans le niveau en cours.
+    0 au début d'un niveau, π à mi-chemin, 2π (cercle complet) au niveau maximum."""
+    return 2 * math.pi * etat.part
 
 
 def niveau_max(reglages: dict) -> int:

@@ -23,7 +23,8 @@ from musytaste.collection import (
 )
 from musytaste.deblocages import Deblocage
 from musytaste.maitrise import Maitrise, seuils
-from musytaste.progression import etat_niveau, seuils_des_niveaux
+from musytaste.progression import EtatNiveau, angle_xp, etat_niveau, seuils_des_niveaux
+from musytaste.statistiques import Compte, StatistiquesCollection
 from musytaste.vinyles import MouvementVinyles
 
 # Une couleur par rareté (contour de la carte et icône). Contraste d'au moins 3:1 sur fond blanc
@@ -318,6 +319,32 @@ STYLE = """<style>
   .mt-lien { font-size: 0.8rem; }
   .mt-rarete { font-size: 0.7rem; }
 }
+/* Écran Compte : profil centré (cercle, contour d'XP, badge du niveau), puis pseudo et XP. */
+.mt-profil { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0.25rem 0 1rem; }
+.mt-profil svg { width: 148px; height: 148px; overflow: visible; }
+.mt-profil-pseudo { font-size: 1.35rem; font-weight: 700; margin-top: 4px; overflow-wrap: anywhere; text-align: center; }
+.mt-profil-xp { font-size: 0.85rem; opacity: 0.75; font-variant-numeric: tabular-nums; }
+/* Remplissage du contour à l'arrivée : seule la valeur de départ est donnée, l'arc va jusqu'à la sienne. */
+.mt-profil-anime .mt-arc { animation: mt-arc 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes mt-arc { from { stroke-dasharray: 0 100; } }
+@media (prefers-reduced-motion: reduce) { .mt-profil-anime .mt-arc { animation: none; } }
+/* Statistiques de l'écran Compte : chiffres clés, tableau rareté × type et paliers. */
+.mt-chiffres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 1rem; }
+.mt-chiffre { border: 1px solid #8888884d; border-radius: 10px; padding: 8px 10px; line-height: 1.25; }
+.mt-chiffre b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.mt-chiffre span { font-size: 0.75rem; opacity: 0.75; }
+.mt-tableau { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums;
+  margin-bottom: 1rem; table-layout: fixed; }
+.mt-tableau th, .mt-tableau td { padding: 4px 3px; text-align: center; border-bottom: 1px solid #88888833; }
+.mt-tableau th:first-child, .mt-tableau td:first-child { text-align: left; width: 30%; }
+.mt-tableau thead th { font-size: 0.7rem; font-weight: 700; opacity: 0.75; }
+.mt-tableau .mt-total { font-weight: 700; }
+.mt-tableau small { display: block; font-size: 0.68rem; opacity: 0.75; font-weight: 600; }
+.mt-tableau .mt-rarete-nom { font-weight: 700; overflow-wrap: anywhere; }
+.mt-paliers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; margin-bottom: 1rem;
+  font-size: 0.85rem; }
+.mt-paliers span { display: flex; justify-content: space-between; gap: 6px; }
+.mt-paliers b { font-variant-numeric: tabular-nums; -webkit-text-fill-color: currentColor; }
 __PALIERS__
 </style>"""
 STYLE = STYLE.replace("__OPACITE__", str(OPACITE_JAUGE)).replace("__PISTE__", PISTE_JAUGE).replace("__PALIERS__", _css_paliers())
@@ -736,3 +763,129 @@ def carte_vinyles_html(mouvements: list[MouvementVinyles], cartes_du_booster: li
         f'<div class="mt-rarete" style="color:{COULEUR_VINYLES};margin-top:0">Vinyles</div>'
         f'<div class="mt-vinyles-lignes">{lignes}</div></div>'
     )
+
+
+# --- Écran Compte : profil et statistiques ---
+
+COULEUR_XP = "#6c4ee6"  # violet de la barre d'XP du bandeau (composant_bandeau)
+# Icône du joueur tant qu'il n'a pas d'avatar : un casque audio (viewBox 24×24), dessiné dans le code.
+ICONE_JOUEUR = (
+    '<path d="M12 3a9 9 0 0 0-9 9v6.5A2.5 2.5 0 0 0 5.5 21H7a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H5v-1a7 7 0 0 1 14 0v1h-2'
+    'a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1.5a2.5 2.5 0 0 0 2.5-2.5V12a9 9 0 0 0-9-9z"/>'
+)
+# Géométrie du profil, en unités du viewBox (120 × 120) : grand cercle centré, contour d'XP sur son bord.
+PROFIL_CENTRE, PROFIL_RAYON, PROFIL_TRAIT = 60, 54, 6
+PROFIL_BADGE = 15  # rayon du petit cercle du niveau
+PISTE_PROFIL = "#88888840"  # partie vide du contour : gris à 25 %, plus marqué que la jauge des cartes (trait fin)
+
+
+def _anneau_holo() -> str:
+    """Dégradé irisé du contour au niveau maximum : les couleurs du palier Holo, adaptées au thème comme
+    le nom d'une carte Holo (première valeur : secours pour un navigateur sans `oklch(from …)`)."""
+    arrets = []
+    for i, (chroma, teinte) in enumerate(DEGRADE_HOLO):
+        secours = oklch_vers_hex(0.62, chroma, teinte)
+        couleur = _css_couleur("holo", chroma, teinte)
+        decalage = round(100 * i / (len(DEGRADE_HOLO) - 1))
+        arrets.append(f'<stop offset="{decalage}%" style="stop-color:{secours};stop-color:{couleur}"/>')
+    return f'<defs><linearGradient id="mt-anneau-holo" x1="0" y1="0" x2="1" y2="1">{"".join(arrets)}</linearGradient></defs>'
+
+
+def profil_html(pseudo: str, etat: EtatNiveau, animer: bool = False) -> str:
+    """Profil de l'écran Compte : icône dans un grand cercle dont le contour est la barre d'XP du niveau
+    en cours, badge du niveau en bas à droite, puis pseudo et XP. Au niveau maximum : contour complet
+    irisé (Holo) et badge doré. `animer` : le contour se remplit à l'affichage."""
+    c, r = PROFIL_CENTRE, PROFIL_RAYON
+    # Arc d'XP : `pathLength="100"` fait mesurer le trait 100 quelle que soit la taille du cercle, donc
+    # `stroke-dasharray="P 100"` en trace P % (P = angle / 2π × 100). En SVG, le trait d'un cercle part
+    # de 3 h et tourne dans le sens des aiguilles d'une montre : la rotation de −90° le fait partir de midi.
+    part = 100 * angle_xp(etat) / (2 * math.pi)
+    couleur = "url(#mt-anneau-holo)" if etat.est_max else COULEUR_XP
+    arc = ""
+    if part > 0:
+        bout = "butt" if part >= 100 else "round"  # bout arrondi, sauf sur un cercle complet (pas de jointure visible)
+        arc = (f'<circle class="mt-arc" cx="{c}" cy="{c}" r="{r}" fill="none" stroke="{couleur}" '
+               f'stroke-width="{PROFIL_TRAIT}" stroke-linecap="{bout}" pathLength="100" '
+               f'stroke-dasharray="{part:.2f} 100" transform="rotate(-90 {c} {c})"/>')
+    # Badge : sur le bord du grand cercle, à 45° vers le bas à droite (cos 45° = sin 45° = √2/2).
+    bx = by = round(c + r * math.sqrt(2) / 2, 2)
+    fond_badge, texte_badge = (COULEUR_VINYLES, "#1d1d1f") if etat.est_max else (COULEUR_XP, "#fff")
+    taille = 14 if etat.niveau < 100 else 11
+    icone = 56  # côté de l'icône, centrée dans le grand cercle
+    svg = (
+        f'<svg viewBox="0 0 120 120" role="img" aria-label="Niveau {etat.niveau}, '
+        f'{"niveau maximum" if etat.est_max else f"{pourcentage(etat.part)} % du niveau"}">'
+        + (_anneau_holo() if etat.est_max else "")
+        + f'<circle cx="{c}" cy="{c}" r="{r - PROFIL_TRAIT / 2}" fill="{COULEUR_XP}" fill-opacity="0.12"/>'
+        f'<circle cx="{c}" cy="{c}" r="{r}" fill="none" stroke="{PISTE_PROFIL}" stroke-width="{PROFIL_TRAIT}"/>'
+        + arc
+        + f'<svg x="{c - icone / 2}" y="{c - icone / 2}" width="{icone}" height="{icone}" viewBox="0 0 24 24" '
+        f'fill="{COULEUR_XP}">{ICONE_JOUEUR}</svg>'
+        f'<circle class="mt-badge-niveau" cx="{bx}" cy="{by}" r="{PROFIL_BADGE}" fill="{fond_badge}" '
+        f'stroke="#fff" stroke-width="2.5"/>'
+        f'<text x="{bx}" y="{by}" text-anchor="middle" dominant-baseline="central" font-size="{taille}" '
+        f'font-weight="800" fill="{texte_badge}">{etat.niveau}</text></svg>'
+    )
+    if etat.est_max:
+        xp = f"Niveau maximum · {nombre(etat.xp_totale)} XP"
+    else:
+        xp = f"{nombre(etat.xp_dans_niveau)} / {nombre(etat.xp_du_niveau)} XP vers le niveau {etat.niveau + 1}"
+    classes = "mt-profil mt-profil-anime" if animer else "mt-profil"
+    return (f'<div class="{classes}">{svg}<div class="mt-profil-pseudo">{html.escape(pseudo)}</div>'
+            f'<div class="mt-profil-xp">{xp}</div></div>')
+
+
+def texte_completion(part: float | None) -> str:
+    """« 42 % » ; « — » quand il n'y a rien à compléter (catalogue vide)."""
+    return "—" if part is None else texte_pourcentage(part)
+
+
+def _chiffre(valeur: str, legende: str) -> str:
+    return f'<div class="mt-chiffre"><b>{valeur}</b><span>{html.escape(legende)}</span></div>'
+
+
+def chiffres_cles_html(stats: StatistiquesCollection) -> str:
+    """Quatre cases : possédées, écoutées, créées et en double, avec complétion et copies en stock."""
+    return '<div class="mt-chiffres">' + "".join([
+        _chiffre(nombre(stats.possedees.possedees),
+                 f"cartes possédées · {texte_completion(stats.possedees.completion)} du catalogue public"),
+        _chiffre(nombre(stats.ecoutees.total),
+                 f"cartes écoutées · {texte_completion(stats.ecoutees.completion)} possédées"),
+        _chiffre(nombre(stats.creees), "cartes créées par vous"),
+        _chiffre(nombre(stats.en_double), f"cartes en double · {nombre(stats.copies_en_stock)} copies en stock"),
+    ]) + "</div>"
+
+
+def _case(compte: Compte, avec_completion: bool = False) -> str:
+    """« possédées/catalogue », avec la complétion en dessous pour les totaux."""
+    texte = f"{nombre(compte.possedees)}/{nombre(compte.total)}"
+    if avec_completion:
+        texte += f"<small>{texte_completion(compte.completion)}</small>"
+    return texte
+
+
+def tableau_rarete_type_html(stats: StatistiquesCollection, reglages: dict) -> str:
+    """Tableau croisé des cartes possédées / catalogue public : une ligne par rareté (dans sa couleur),
+    une colonne par type ; complétion sur les totaux de ligne, de colonne et le total général."""
+    types = list(stats.par_type)
+    entete = "".join(f"<th>{PLURIELS[t]}</th>" for t in types)
+    lignes = []
+    for rarete in reglages["raretes"]["ordre"]:
+        cases = "".join(f"<td>{_case(stats.par_rarete_type[(rarete, t)])}</td>" for t in types)
+        lignes.append(
+            f'<tr><td class="mt-rarete-nom" style="color:{COULEURS[rarete]}">{LIBELLES[rarete]}</td>{cases}'
+            f'<td class="mt-total">{_case(stats.par_rarete[rarete], True)}</td></tr>'
+        )
+    totaux = "".join(f'<td class="mt-total">{_case(stats.par_type[t], True)}</td>' for t in types)
+    lignes.append(f'<tr><td class="mt-total">Total</td>{totaux}'
+                  f'<td class="mt-total">{_case(stats.possedees, True)}</td></tr>')
+    return (f'<table class="mt-tableau"><thead><tr><th></th>{entete}<th>Total</th></tr></thead>'
+            f'<tbody>{"".join(lignes)}</tbody></table>')
+
+
+def paliers_html(par_palier: dict[str, int]) -> str:
+    """Cartes possédées par palier de maîtrise, chaque palier écrit dans sa couleur (comme la légende)."""
+    return '<div class="mt-paliers">' + "".join(
+        f'<span class="mt-p-{p}"><strong>{PALIERS[p].split(" ", 1)[1]}</strong><b>{nombre(n)}</b></span>'
+        for p, n in par_palier.items()
+    ) + "</div>"

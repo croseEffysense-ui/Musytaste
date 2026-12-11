@@ -341,3 +341,96 @@ def test_toutes_les_lignes_d_une_grille_ont_la_meme_hauteur():
 
     regle = re.search(r"\.mt-grille \{([^}]*)\}", STYLE).group(1)
     assert "grid-auto-rows: 1fr" in regle
+
+
+# --- Écran Compte : profil et statistiques ---
+
+
+def profil(xp: int, animer: bool = False, pseudo: str = "Camille") -> str:
+    from interface import profil_html
+    from musytaste.progression import etat_niveau
+
+    return profil_html(pseudo, etat_niveau(xp, REGLAGES), animer)
+
+
+def arc(html_profil: str) -> str | None:
+    """Le cercle de l'arc d'XP, s'il est tracé."""
+    trouve = re.search(r'<circle class="mt-arc"[^>]*/>', html_profil)
+    return trouve.group(0) if trouve else None
+
+
+def test_profil_contour_proportionnel_a_l_xp():
+    from musytaste.progression import etat_niveau, xp_pour_niveau
+
+    debut, suivant = xp_pour_niveau(4, REGLAGES), xp_pour_niveau(5, REGLAGES)
+    assert arc(profil(debut)) is None  # 0 % : aucun arc (un bout arrondi dessinerait un point)
+    quart = debut + (suivant - debut) // 4
+    trace = arc(profil(quart))
+    part = 100 * etat_niveau(quart, REGLAGES).part
+    assert f'stroke-dasharray="{part:.2f} 100"' in trace and 'pathLength="100"' in trace
+    assert 'transform="rotate(-90 60 60)"' in trace  # départ à midi
+
+
+def test_profil_badge_du_niveau_et_pseudo_echappe():
+    from musytaste.progression import xp_pour_niveau
+
+    texte = profil(xp_pour_niveau(12, REGLAGES), pseudo="<b>Cam</b>")
+    assert re.search(r"<text[^>]*>12</text>", texte)
+    assert "&lt;b&gt;Cam&lt;/b&gt;" in texte and "<b>Cam</b>" not in texte
+    assert "vers le niveau 13" in texte
+    assert "<img" not in texte and "http" not in texte.replace("http://www.w3.org", "")  # rien du web
+
+
+def test_profil_au_niveau_maximum():
+    trace = profil(10**9)
+    assert 'stroke-dasharray="100.00 100"' in arc(trace)
+    assert 'url(#mt-anneau-holo)' in arc(trace) and "<linearGradient" in trace  # contour irisé
+    assert "Niveau maximum" in trace
+    assert re.search(rf"<text[^>]*>{REGLAGES['progression']['niveau_max']}</text>", trace)
+
+
+def test_profil_animation_a_l_arrivee_seulement_et_reduite_sur_demande():
+    from interface import STYLE
+
+    assert "mt-profil-anime" in profil(500, animer=True)
+    assert "mt-profil-anime" not in profil(500)
+    assert re.search(r"prefers-reduced-motion: reduce\) \{ \.mt-profil-anime \.mt-arc \{ animation: none", STYLE)
+
+
+def stats_fictives():
+    from musytaste.catalogue import Carte
+    from musytaste.statistiques import statistiques_collection
+
+    catalogue = [Carte("artiste:a", "A", "artiste", "Artiste", "rare"), Carte("album:b", "B", "album", "Album", "commune")]
+    return statistiques_collection(catalogue, {"artiste:a": 3}, {}, {"artiste:a"}, set(), REGLAGES)
+
+
+def test_tableau_rarete_type_couleurs_et_completion():
+    from interface import COULEURS, tableau_rarete_type_html
+
+    tableau = tableau_rarete_type_html(stats_fictives(), REGLAGES)
+    assert tableau.count("<tr>") == 1 + len(REGLAGES["raretes"]["ordre"]) + 1  # en-tête, raretés, total
+    assert f'style="color:{COULEURS["rare"]}">Rare' in tableau  # même couleur que dans la collection
+    assert "1/1<small>100 %</small>" in tableau  # rareté Rare complète
+    assert "1/2<small>50 %</small>" in tableau  # total général
+    assert "0/0<small>—</small>" in tableau  # rien à compléter : pas de pourcentage
+
+
+def test_chiffres_cles_et_paliers():
+    from interface import chiffres_cles_html, paliers_html
+
+    chiffres = chiffres_cles_html(stats_fictives())
+    assert "cartes possédées · 50 % du catalogue public" in chiffres
+    assert "2 copies en stock" in chiffres
+    paliers = paliers_html(stats_fictives().par_palier)
+    assert '<span class="mt-p-vierge"><strong>Vierge</strong><b>1</b></span>' in paliers
+    assert paliers.count("<span") == len(REGLAGES["maitrise"]["paliers"])
+
+
+def test_statistiques_avec_catalogue_vide():
+    from interface import chiffres_cles_html, tableau_rarete_type_html
+    from musytaste.statistiques import statistiques_collection
+
+    vide = statistiques_collection([], {}, {}, set(), set(), REGLAGES)
+    assert "— du catalogue public" in chiffres_cles_html(vide)
+    assert "%" not in tableau_rarete_type_html(vide, REGLAGES)

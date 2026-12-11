@@ -1,5 +1,6 @@
 """Niveaux et XP des joueurs (section 6 du document de conception)."""
 
+import math
 import random
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -312,3 +313,29 @@ def test_reglages_d_xp_coherents():
     from musytaste.coherence import xp  # règle partagée avec l'écran d'administration
 
     assert xp(REGLAGES) == []
+
+
+# --- Contour d'XP du profil (écran Compte) ---
+
+
+@pytest.mark.parametrize("dans_niveau, attendu", [(0, 0), (25, math.pi / 2), (50, math.pi), (100, 2 * math.pi)])
+def test_angle_du_contour_proportionnel_a_l_xp_du_niveau(dans_niveau, attendu):
+    """0 % = 0, 25 % = π/2, 50 % = π, 100 % = 2π (cercle complet)."""
+    etat = progression.EtatNiveau(niveau=3, xp_totale=1000 + dans_niveau, xp_dans_niveau=dans_niveau,
+                                  xp_du_niveau=100, est_max=False)
+    assert progression.angle_xp(etat) == pytest.approx(attendu)
+
+
+def test_angle_du_contour_avec_les_vrais_niveaux():
+    debut, suivant = progression.xp_pour_niveau(4, REGLAGES), progression.xp_pour_niveau(5, REGLAGES)
+    assert progression.angle_xp(progression.etat_niveau(debut, REGLAGES)) == 0  # début du niveau : vide
+    milieu = progression.etat_niveau((debut + suivant) // 2, REGLAGES)
+    assert progression.angle_xp(milieu) == pytest.approx(2 * math.pi * milieu.part)
+    assert math.pi * 0.95 < progression.angle_xp(milieu) < math.pi * 1.05
+
+
+def test_angle_du_contour_au_niveau_maximum():
+    maximum = progression.niveau_max(REGLAGES)
+    for xp in (progression.xp_pour_niveau(maximum, REGLAGES), 10**9):  # l'XP continue de s'accumuler
+        etat = progression.etat_niveau(xp, REGLAGES)
+        assert etat.est_max and progression.angle_xp(etat) == pytest.approx(2 * math.pi)

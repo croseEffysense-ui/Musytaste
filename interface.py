@@ -14,6 +14,8 @@ from zoneinfo import ZoneInfo
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, Entite
 from musytaste.collection import (
     MASQUE,
+    TOUS,
+    TOUTES,
     CarteInconnue,
     Phares,
     palier_des_points,
@@ -44,6 +46,8 @@ LIBELLES = {
     "legendaire": "Légendaire",
 }
 PLURIELS = {"artiste": "Artistes", "album": "Albums", "morceau": "Morceaux"}
+# Lettre de chaque rareté sur son bouton de filtre (« U » : Peu commune, le « C » étant pris par Commune).
+INITIALES_RARETES = {"commune": "C", "peu_commune": "U", "rare": "R", "epique": "E", "legendaire": "L"}
 PALIERS = {
     "vierge": "⚪ Vierge",
     "bronze": "🥉 Bronze",
@@ -77,6 +81,11 @@ LUMINOSITE_PALIERS = {"clair": 0.42, "sombre": 0.86}
 LUMINOSITE_GRIS_BLANC = {"clair": 0.50, "sombre": 0.80}
 TEXTE_DU_THEME = {"clair": "#31333f", "sombre": "#fafafa"}
 FOND_DU_THEME = {"clair": "#ffffff", "sombre": "#0e1117"}
+# Taille des gommettes du haut de la carte (« 1er », « ×2 », « New »), en rem : le seul réglage à changer pour
+# les redimensionner. La bande réservée en haut des cartes de la collection en découle, ainsi que la
+# gommette du type, en bas de la carte, plus petite dans ce rapport.
+TAILLE_GOMMETTES = 0.5
+RAPPORT_GOMMETTE_TYPE = 0.85
 OPACITE_JAUGE = 0.15  # partie remplie de la jauge : la couleur du palier visé, estompée sous le texte
 PISTE_JAUGE = "#8888881f"  # partie vide de la jauge : gris à 12 %, neutre dans les deux thèmes
 
@@ -201,7 +210,7 @@ def _css_paliers() -> str:
 /* Holo : le dégradé irisé remplit le texte. -webkit-text-fill-color (et pas color) rend le texte
    transparent : currentColor garde la couleur du thème, dont le dégradé tire sa luminosité.
    Le dégradé glisse lentement, sauf si le téléphone demande moins d'animations. */
-.mt-p-holo {{ background: linear-gradient(90deg, {secours}) 0 0 / 200% 100%;
+.mt-p-holo, .mt-defile.mt-p-holo .mt-texte {{ background: linear-gradient(90deg, {secours}) 0 0 / 200% 100%;
   background: linear-gradient(90deg, {arrets}) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
   animation: mt-holo 8s linear infinite; }}
@@ -240,22 +249,38 @@ STYLE = """<style>
 .mt-jauge b { position: relative; display: block; font-size: 0.6rem; line-height: 13px; font-weight: 800;
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mt-icone { width: 30px; height: 30px; fill: currentColor; flex-shrink: 0; }
+/* Type de la carte : icône dans une pastille ronde, teintée (20 %) et cerclée de la couleur de rareté,
+   plus marquée que le fond de la carte (10 %). La couleur vient du style de la pastille (currentColor). */
+.mt-pastille { display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box;
+  width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid currentColor; }
+.mt-pastille .mt-icone { width: 26px; height: 26px; }
 /* Nom : 2 lignes au plus, puis « … » ; un mot sans espace est coupé plutôt que de déborder. */
 .mt-nom { font-weight: 600; font-size: 0.8rem; margin-top: 4px; max-width: 100%; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* Album et artiste liés, album et morceau phares d'un artiste : 1 ligne, puis « … ». */
 .mt-lien { font-size: 0.68rem; opacity: 0.8; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-lien svg { width: 0.95em; height: 0.95em; fill: currentColor; vertical-align: -0.12em; margin-right: 2px; }
-.mt-rarete { margin-top: auto; padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
+/* Bas de la carte (rareté, gommette du type, jauge) : collé en bas, toutes les cartes d'une ligne alignées. */
+.mt-pied { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.mt-rarete { padding-top: 4px; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; }
 .mt-badge { font-size: 0.65rem; font-weight: 600; }
-/* Gommettes rétro (« New », « 1er ») : autocollant de travers posé dans un coin, à l'intérieur de la
-   carte (rien ne dépasse de sa case). -webkit-text-fill-color : lisibles même sur un nom Holo. */
+/* Gommettes rétro (« New », « ×2 », « 1er ») : autocollant de travers posé dans un coin, à l'intérieur de la
+   carte (rien ne dépasse de sa case). -webkit-text-fill-color : lisibles même sur un nom Holo.
+   --mt-gommette : leur taille, réglée par TAILLE_GOMMETTES (interface.py). */
 .mt-carte { position: relative; }
+.mt-carte { --mt-gommette: __GOMMETTE__rem; }
 .mt-gommette { position: absolute; top: 3px; z-index: 1; padding: 1px 5px; border-radius: 4px;
-  font-size: 0.58rem; font-weight: 900; letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase;
+  font-size: var(--mt-gommette); font-weight: 900; letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase;
   -webkit-text-fill-color: currentColor; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
 .mt-gommette-new { right: 3px; transform: rotate(10deg); background: #e0582a; color: #fff; }
 .mt-gommette-premier { left: 3px; transform: rotate(-8deg); background: #d4a017; color: #1d1d1f; }
+.mt-gommette-exemplaires { right: 3px; transform: rotate(8deg); background: #2b2f36; color: #fff; }
+/* Gommette du type, en bas : plus petite, dans le flux (elle ne peut rien recouvrir), blanche et liserée
+   de la couleur de rareté, lisible dans les deux thèmes. */
+.mt-gommette-type { padding: 1px 5px; border-radius: 4px; border: 1.5px solid; background: #fff; color: #1d1d1f;
+  -webkit-text-fill-color: currentColor; font-size: calc(var(--mt-gommette) * __RAPPORT_TYPE__); font-weight: 900;
+  letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase; transform: rotate(-3deg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); white-space: nowrap; max-width: 100%; overflow: hidden; }
 /* Légendes des raretés et des paliers (écran collection). */
 .mt-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; margin-bottom: 0.5rem; }
 .mt-legende span { white-space: nowrap; }
@@ -264,19 +289,51 @@ STYLE = """<style>
    (requête de conteneur), pas celle de l'écran : le résultat reste juste quelle que soit la mise en page. */
 .mt-zone { container-type: inline-size; }
 .mt-grille.mt-collection { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.mt-collection .mt-carte { position: relative; padding: 18px 4px 6px; border-width: 2px; }
-/* Pastilles dans les coins : exemplaires (ou cadenas) à droite. */
-.mt-collection .mt-exemplaires { position: absolute; top: 2px; right: 4px; }
+/* Bande du haut réservée aux gommettes (hauteur d'une gommette, d'après sa taille, et sa marge) : elles ne
+   recouvrent jamais la pastille du type ni le nom, même sur une carte étroite. */
+.mt-collection .mt-carte { position: relative; padding: calc(var(--mt-gommette) * 1.3 + 10px) 4px 6px; border-width: 2px; }
+/* Cadenas d'une carte inconnue, en haut à droite. */
 .mt-collection .mt-cadenas { position: absolute; top: 2px; right: 4px; }
+/* Défilement : dans la collection, le nom tient sur une ligne, comme l'album et les phares. Un texte trop
+   long est d'abord coupé par « … ». La grille (composant_grille) mesure chaque ligne : si le texte déborde,
+   elle pose la classe mt-defile et la distance à parcourir (--decalage) et la durée (--duree) ; le texte
+   défile alors au lieu d'être coupé. Les textes courts ne reçoivent rien et ne bougent pas. */
+.mt-collection .mt-nom { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: normal; }
+/* Album, artiste, phares : l'icône reste fixe à gauche, seul le texte (.mt-ligne) défile. */
+.mt-collection .mt-lien { display: flex; justify-content: center; align-items: center; }
+.mt-collection .mt-lien svg { flex-shrink: 0; }
+.mt-collection .mt-ligne { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-collection .mt-defile { text-overflow: clip; }
+/* Seule la propriété transform est animée : le navigateur la confie à la carte graphique, sans recalculer
+   la mise en page. inline-block : un élément « inline » ne peut pas être déplacé par transform. */
+.mt-defile .mt-texte { display: inline-block; animation: mt-defile var(--duree) linear infinite; }
+/* Pause au début (0-15 %), lecture lente (15-75 %), pause à la fin (75-90 %), retour rapide. La part de
+   lecture (60 %) sert au calcul de la durée dans composant_grille (PART_LECTURE). */
+@keyframes mt-defile {
+  0%, 15% { transform: translateX(0); }
+  75%, 90% { transform: translateX(calc(-1 * var(--decalage))); }
+  100% { transform: translateX(0); }
+}
+/* Carte hors de l'écran (posé par composant_grille) : son texte s'arrête, rien à animer pour rien. */
+.mt-hors-ecran .mt-texte { animation-play-state: paused; }
+/* Nom Holo : le dégradé passe du nom au texte qui défile (sinon le texte déplacé peut sortir du dégradé
+   et devenir invisible) ; les deux animations, défilement et reflets, tournent ensemble. Sélecteurs
+   précédés de .mt-collection : ils passent avant la règle Holo des paliers, écrite plus bas (__PALIERS__). */
+.mt-collection .mt-defile.mt-p-holo { background: none; -webkit-text-fill-color: currentColor; animation: none; }
+.mt-collection .mt-defile.mt-p-holo .mt-texte { animation: mt-defile var(--duree) linear infinite, mt-holo 8s linear infinite; }
+/* Moins d'animations demandées par le système : la grille ne pose pas mt-defile (le texte reste coupé
+   par « … ») et la retire si le réglage change pendant que la page est ouverte. Sécurité en plus : */
+@media (prefers-reduced-motion: reduce) { .mt-collection .mt-defile .mt-texte { animation: none; } }
 /* Carte étroite : on garde icône, nom, artiste et phares ; l'album d'un morceau et la rareté écrite
    passent dans la fiche au toucher. */
 @container (max-width: 719px) {
-  .mt-collection .mt-icone { width: 26px; height: 26px; }
+  .mt-collection .mt-pastille { width: 34px; height: 34px; }
+  .mt-collection .mt-pastille .mt-icone { width: 22px; height: 22px; }
   .mt-collection .mt-nom { font-size: 0.68rem; }
   .mt-collection .mt-lien { font-size: 0.6rem; }
   .mt-collection .mt-lien-album, .mt-collection .mt-rarete { display: none; }
   .mt-collection .mt-badge { font-size: 0.6rem; }
-  .mt-collection .mt-jauge { margin-top: auto; }  /* rareté écrite masquée : la jauge reste en bas */
 }
 @container (min-width: 720px) {
   .mt-grille.mt-collection { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
@@ -290,6 +347,24 @@ STYLE = """<style>
 .mt-vinyles-ligne { display: flex; gap: 4px; font-size: 0.68rem; text-align: left; }
 .mt-vinyles-ligne span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-vinyles-ligne b { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+/* Filtres de « Ma collection » (composant_filtres) : une ligne de boutons-icônes par filtre (Type, Rareté,
+   Palier), qui se partagent la largeur, assez grands pour le doigt (40 px de haut, 38 px de large au moins).
+   Le bouton coché : contour épais de sa couleur (thème, ou rareté) et fond plus marqué. */
+.mt-filtres { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.mt-filtres-ligne { display: flex; gap: 4px; }
+.mt-filtre { flex: 1 1 0; min-width: 38px; height: 40px; display: flex; align-items: center; justify-content: center;
+  padding: 0; border-radius: 10px; border: 1px solid #88888866; background: transparent; color: inherit;
+  font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.mt-filtre[aria-checked="true"] { border: 2.5px solid currentColor; background-color: #8888883d !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.mt-filtre:focus-visible { outline: 3px solid #d4a017; outline-offset: 1px; }
+.mt-filtre svg { width: 22px; height: 22px; fill: currentColor; }
+.mt-filtre b { font-size: 1.05rem; font-weight: 800; }
+.mt-infini { font-size: 1.4rem; line-height: 1; }
+/* Pastille d'un palier, dans sa couleur ; Holo : son dégradé, immobile (pas de texte à remplir). */
+.mt-pastille-palier { display: block; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px #8888884d; }
+.mt-pastille-palier:not(.mt-p-holo) { background: currentColor; }
+.mt-pastille-palier.mt-p-holo { -webkit-background-clip: border-box; background-clip: border-box; animation: none; }
 /* Composants invisibles qui lisent et écrivent les cookies : aucune place à l'écran. */
 [class*="st-key-cookie_lecture"], [class*="st-key-cookie_ecriture"] { display: none; }
 /* Carte annotée de la fenêtre explicative : numéros posés sur chaque élément, légende en dessous. */
@@ -314,7 +389,8 @@ STYLE = """<style>
 @media (min-width: 640px) {
   .mt-grille { gap: 12px; }
   .mt-carte { padding: 12px 8px; }
-  .mt-icone { width: 40px; height: 40px; }
+  .mt-pastille { width: 52px; height: 52px; }
+  .mt-pastille .mt-icone { width: 34px; height: 34px; }
   .mt-nom { font-size: 0.95rem; }
   .mt-lien { font-size: 0.8rem; }
   .mt-rarete { font-size: 0.7rem; }
@@ -347,6 +423,7 @@ STYLE = """<style>
 .mt-paliers b { font-variant-numeric: tabular-nums; -webkit-text-fill-color: currentColor; }
 __PALIERS__
 </style>"""
+STYLE = STYLE.replace("__GOMMETTE__", str(TAILLE_GOMMETTES)).replace("__RAPPORT_TYPE__", str(RAPPORT_GOMMETTE_TYPE))
 STYLE = STYLE.replace("__OPACITE__", str(OPACITE_JAUGE)).replace("__PISTE__", PISTE_JAUGE).replace("__PALIERS__", _css_paliers())
 
 
@@ -468,8 +545,40 @@ def lignes_phares(phares: Phares | None) -> str:
     if phares is None:
         return ""
     return "".join(
-        f'<div class="mt-lien mt-phare mt-phare-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>'
+        lien_html(cat, nom, f"mt-phare mt-phare-{cat}")
         for cat, nom in (("album", phares.album), ("morceau", phares.morceau)) if nom
+    )
+
+
+def texte_html(texte: str) -> str:
+    """Texte d'une ligne de la carte (nom, album, morceau), dans le <span> que la grille de la collection
+    fait défiler quand il est trop long (`composant_grille`)."""
+    return f'<span class="mt-texte">{html.escape(texte)}</span>'
+
+
+def lien_html(categorie: str, nom: str, classe: str) -> str:
+    """Ligne d'un élément lié (album, artiste, phare) : icône fixe, puis le texte dans sa propre zone."""
+    return f'<div class="mt-lien {classe}">{icone_svg(categorie, "")}<span class="mt-ligne">{texte_html(nom)}</span></div>'
+
+
+def pastille_type(carte: Carte) -> str:
+    """Icône du type dans une pastille ronde, teintée et cerclée de la couleur de rareté."""
+    couleur = COULEURS[carte.rarete]
+    return f'<span class="mt-pastille" style="color:{couleur};background:{couleur}33">{icone_svg(carte.categorie)}</span>'
+
+
+def gommette_type(carte: Carte) -> str:
+    """Petite gommette du type (« Album »), en bas de la carte, au-dessus de la jauge, liserée de la rareté."""
+    couleur = COULEURS[carte.rarete]
+    return f'<span class="mt-gommette-type" style="border-color:{couleur}">{html.escape(carte.categorie_label)}</span>'
+
+
+def pied_html(carte: Carte, jauge: str) -> str:
+    """Bas de la carte, collé en bas : rareté écrite, gommette du type, puis la jauge."""
+    couleur = COULEURS[carte.rarete]
+    return (
+        f'<div class="mt-pied"><div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>'
+        f'{gommette_type(carte)}{jauge}</div>'
     )
 
 
@@ -479,55 +588,49 @@ def carte_html(
     reglages: dict | None = None, nouvelle: bool = False,
 ) -> str:
     """Une carte ; grisée si le joueur ne la possède pas encore. Le nom prend la couleur du palier de
-    maîtrise ; `progression` ajoute la jauge de maîtrise sous la rareté, avec les points accumulés.
+    maîtrise ; `progression` ajoute la jauge de maîtrise en bas, avec les points accumulés.
     `phares` : album et morceau phares, sous le nom d'une carte artiste.
-    Gommettes : « New » en haut à droite si la carte vient d'entrer dans la collection (`nouvelle`, booster
-    ouvert), « 1er » en haut à gauche si personne ne l'avait encore tirée (`premier`)."""
+    Gommettes : « 1er » en haut à gauche si personne ne l'avait encore tirée (`premier`) ; en haut à
+    droite, « New » si la carte vient d'entrer dans la collection (`nouvelle`, booster ouvert) ou le nombre
+    d'exemplaires (« ×2 ») s'il y en a plusieurs (collection ; le booster ne le passe pas)."""
     couleur = COULEURS[carte.rarete]
     lies = liens(carte)
     noms_phares = [nom for nom in (phares.album, phares.morceau) if nom] if phares else []
     # Nom complet visible au survol (ordinateur) quand il est tronqué.
     complet = " · ".join([carte.nom, *(nom for _, nom in lies), *noms_phares])
-    lignes = "".join(
-        f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in lies
-    ) + lignes_phares(phares)
+    lignes = "".join(lien_html(cat, nom, f"mt-lien-{cat}") for cat, nom in lies) + lignes_phares(phares)
     gommettes = ""
     if nouvelle:
         gommettes += '<span class="mt-gommette mt-gommette-new" title="Nouvelle dans votre collection">New</span>'
+    elif exemplaires > 1:
+        gommettes += (f'<span class="mt-gommette mt-gommette-exemplaires" '
+                      f'title="{exemplaires} exemplaires">×{exemplaires}</span>')
     if premier:
         gommettes += ('<span class="mt-gommette mt-gommette-premier" '
                       'title="1er tirage du jeu : personne ne l’avait encore tirée">1er</span>')
-    badges = ""
-    if exemplaires > 1:
-        badges += f'<div class="mt-badge mt-exemplaires">× {exemplaires}</div>'
     # Pas de saut de ligne ni d'indentation : st.markdown lirait du Markdown au lieu du HTML.
     return (
         f'<div class="mt-carte{"" if possedee else " mt-absente"}" title="{html.escape(complet)}" '
-        f'style="border-color:{couleur};background:{couleur}1a">{gommettes}'
-        f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
-        f'<div class="mt-nom {classe_nom(maitrise)}">{html.escape(carte.nom)}</div>{lignes}'
-        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>'
-        f'{jauge_maitrise(maitrise, progression, reglages)}{badges}</div>'
+        f'style="border-color:{couleur};background:{couleur}1a">{gommettes}{pastille_type(carte)}'
+        f'<div class="mt-nom {classe_nom(maitrise)}">{texte_html(carte.nom)}</div>{lignes}'
+        f'{pied_html(carte, jauge_maitrise(maitrise, progression, reglages))}</div>'
     )
 
 
 def carte_inconnue_html(inconnue: CarteInconnue, reglages: dict) -> str:
-    """Carte inconnue, déjà masquée par `musytaste.collection` : contour et icône à la couleur de sa
-    rareté, fond rayé, cadenas, nom gris-blanc et jauge de pré-maîtrise en pourcentage du plafond,
-    dans la couleur de Bronze. Ni phares, ni nombre de points, ni info-bulle."""
+    """Carte inconnue, déjà masquée par `musytaste.collection` : contour et pastille du type à la couleur
+    de sa rareté, fond rayé, cadenas, nom gris-blanc et jauge de pré-maîtrise en pourcentage du plafond,
+    dans la couleur de Bronze. Ni phares, ni nombre de points, ni info-bulle. Le type et la rareté sont
+    les seules informations visibles : la gommette du type n'en dévoile pas d'autre."""
     carte = inconnue.carte
     couleur = COULEURS[carte.rarete]
-    lignes = "".join(
-        f'<div class="mt-lien mt-lien-{cat}">{icone_svg(cat, "")}{html.escape(nom)}</div>' for cat, nom in liens(carte)
-    )
+    lignes = "".join(lien_html(cat, nom, f"mt-lien-{cat}") for cat, nom in liens(carte))
     jauge = jauge_html(inconnue.progression, texte_pourcentage(inconnue.progression), palier_des_points(None, reglages))
     rayures = f"repeating-linear-gradient(135deg,{couleur}2e 0 6px,{couleur}0d 6px 12px)"
     return (
         f'<div class="mt-carte mt-inconnue" style="border-color:{couleur};background:{rayures}">'
-        f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>'
-        f'<div class="mt-nom {classe_nom(None)}">{html.escape(carte.nom)}</div>{lignes}'
-        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}</div>{jauge}'
-        '<div class="mt-badge mt-cadenas">🔒</div></div>'
+        f'{pastille_type(carte)}<div class="mt-nom {classe_nom(None)}">{texte_html(carte.nom)}</div>{lignes}'
+        f'{pied_html(carte, jauge)}<div class="mt-badge mt-cadenas">🔒</div></div>'
     )
 
 
@@ -543,17 +646,18 @@ def carte_annotee_html(carte: Carte, maitrise: Maitrise, progression: float, reg
     carte_html_annotee = (
         f'<div class="mt-grille mt-seule mt-annotee"><div class="mt-carte" '
         f'style="border-color:{couleur};background:{couleur}1a">{_num(2, "mt-num-coin")}'
-        f'<span style="color:{couleur}">{icone_svg(carte.categorie)}</span>{_num(1)}'
+        f'{pastille_type(carte)}{_num(1)}'
         f'<div class="mt-nom {classe_nom(maitrise)}">{html.escape(carte.nom)}{_num(4)}{_num(7)}</div>'
         f'<div class="mt-lien">{icone_svg("album", "")}{html.escape(liens_cartes.get("album", ""))}{_num(5)}</div>'
         f'<div class="mt-lien">{icone_svg("artiste", "")}{html.escape(liens_cartes.get("artiste", ""))}{_num(6)}</div>'
-        f'<div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}{_num(3)}</div>'
-        f'{jauge_maitrise(maitrise, progression, reglages)}<div style="margin-top:2px">{_num(8)}</div></div></div>'
+        f'<div class="mt-pied"><div class="mt-rarete" style="color:{couleur}">{LIBELLES[carte.rarete]}{_num(3)}</div>'
+        f'{gommette_type(carte)}{jauge_maitrise(maitrise, progression, reglages)}'
+        f'<div style="margin-top:2px">{_num(8)}</div></div></div></div>'
     )
     conf = reglages["maitrise"]
     paliers = " → ".join(PALIERS[p] for p in conf["paliers"])
     legendes = [
-        "**Type** de la carte, par son icône : artiste, album ou morceau.",
+        "**Type** de la carte, par son icône en pastille et son nom en bas : artiste, album ou morceau.",
         "**Contour et couleur** : la rareté, de la plus courante à la plus rare : "
         + ", ".join(LIBELLES[r] for r in reglages["raretes"]["ordre"]) + ".",
         "**Nom de la rareté**, écrit en bas de la carte.",
@@ -619,6 +723,51 @@ def grille_html(
         )
         for carte in cartes
     ) + "</div>"
+
+
+INFINI = '<span class="mt-infini" aria-hidden="true">∞</span>'  # bouton « Tous » de chaque ligne de filtres
+
+
+def ligne_filtres_html(filtre: str, nom: str, boutons: list[tuple[str, str, str, str]], actif: str) -> str:
+    """Une ligne de boutons-icônes de « Ma collection » : un seul coché (`actif`, le premier s'il n'est pas
+    dans la ligne). Chaque bouton n'a qu'une icône : son libellé est donné aux lecteurs d'écran
+    (aria-label) et au survol (title). `boutons` : (valeur, libellé, contenu HTML, style)."""
+    if actif not in [valeur for valeur, *_ in boutons]:
+        actif = boutons[0][0]
+    code = ""
+    for valeur, libelle, contenu, style in boutons:
+        coche = "true" if valeur == actif else "false"
+        attribut_style = f' style="{style}"' if style else ""
+        code += (
+            f'<button type="button" class="mt-filtre" role="radio" aria-checked="{coche}" '
+            f'data-valeur="{html.escape(valeur)}" aria-label="{html.escape(libelle)}" '
+            f'title="{html.escape(libelle)}"{attribut_style}>{contenu}</button>'
+        )
+    return (f'<div class="mt-filtres-ligne" role="radiogroup" aria-label="{html.escape(nom)}" '
+            f'data-filtre="{html.escape(filtre)}">{code}</div>')
+
+
+def boutons_type() -> list[tuple[str, str, str, str]]:
+    """Tous, puis l'icône de chaque type (les mêmes que sur les cartes)."""
+    return [(TOUS, "Tous les types", INFINI, "")] + [
+        (cat, PLURIELS[cat], icone_svg(cat, ""), "") for cat in CATEGORIES_DYNAMIQUES
+    ]
+
+
+def boutons_rarete(reglages: dict) -> list[tuple[str, str, str, str]]:
+    """Toutes, puis la lettre de chaque rareté, dans sa couleur, sur un fond teinté de sa couleur."""
+    return [(TOUTES, "Toutes les raretés", INFINI, "")] + [
+        (r, LIBELLES[r], f'<b aria-hidden="true">{INITIALES_RARETES[r]}</b>', f"color:{COULEURS[r]};background:{COULEURS[r]}14")
+        for r in reglages["raretes"]["ordre"]
+    ]
+
+
+def boutons_palier(reglages: dict) -> list[tuple[str, str, str, str]]:
+    """Tous, puis une pastille de la couleur de chaque palier (celle du nom des cartes, qui suit le thème)."""
+    return [(TOUS, "Tous les paliers", INFINI, "")] + [
+        (p, PALIERS[p].split(" ", 1)[1], f'<i class="mt-pastille-palier mt-p-{p}" aria-hidden="true"></i>', "")
+        for p in reglages["maitrise"]["paliers"]
+    ]
 
 
 MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]

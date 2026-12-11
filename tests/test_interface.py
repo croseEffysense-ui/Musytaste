@@ -1,4 +1,5 @@
 import re
+import pytest
 from datetime import datetime, timezone
 
 from interface import date_lisible, echapper_markdown, provenance
@@ -229,7 +230,7 @@ def test_carte_de_collection_hierarchie_des_informations():
 
     carte = Carte("morceau:x", "Titre", "morceau", "Morceau", "rare", "Artiste", "Album")
     code = carte_html(carte, exemplaires=2)
-    assert 'mt-lien-album' in code and 'mt-lien-artiste' in code and "mt-exemplaires" in code
+    assert 'mt-lien-album' in code and 'mt-lien-artiste' in code and "mt-gommette-exemplaires" in code
     # Sur une carte étroite, l'album et la rareté écrite passent dans la fiche.
     assert ".mt-collection .mt-lien-album, .mt-collection .mt-rarete { display: none; }" in STYLE
     assert "repeat(4, minmax(0, 1fr))" in STYLE and "repeat(8, minmax(0, 1fr))" in STYLE
@@ -252,7 +253,7 @@ def test_gommettes_new_et_premier_tirage():
     from musytaste.catalogue import Carte
 
     carte = Carte("morceau:x", "Titre", "morceau", "Morceau", "rare", "Artiste", "Album")
-    assert "mt-gommette" not in carte_html(carte)
+    assert 'class="mt-gommette ' not in carte_html(carte)  # ni « New », ni « 1er », ni « ×2 »
     nouvelle = carte_html(carte, nouvelle=True)
     assert 'mt-gommette-new' in nouvelle and ">New<" in nouvelle and "mt-gommette-premier" not in nouvelle
     premiere = carte_html(carte, premier=True)
@@ -434,3 +435,131 @@ def test_statistiques_avec_catalogue_vide():
     vide = statistiques_collection([], {}, {}, set(), set(), REGLAGES)
     assert "— du catalogue public" in chiffres_cles_html(vide)
     assert "%" not in tableau_rarete_type_html(vide, REGLAGES)
+
+
+# --- Gommettes, pastille du type, défilement et boutons de filtres (« Ma collection ») ---
+
+
+def carte_test(categorie: str = "morceau", rarete: str = "rare"):
+    from musytaste.catalogue import Carte
+
+    album = "Album" if categorie == "morceau" else ""
+    return Carte(f"{categorie}:x", "Titre", categorie, categorie.title(), rarete, "Auteur Secret", album)
+
+
+def test_gommette_exemplaires_remplace_la_mention_x2():
+    from interface import carte_html
+
+    code = carte_html(carte_test(), exemplaires=3, premier=True)
+    assert '<span class="mt-gommette mt-gommette-exemplaires" title="3 exemplaires">×3</span>' in code
+    assert "mt-gommette-premier" in code  # les deux gommettes ensemble, dans deux coins
+    assert "mt-exemplaires" not in code.replace("mt-gommette-exemplaires", "") and "× 3" not in code
+    assert "mt-gommette-exemplaires" not in carte_html(carte_test(), exemplaires=1)
+
+
+def test_taille_des_gommettes_reglee_a_un_seul_endroit():
+    import re
+
+    from interface import RAPPORT_GOMMETTE_TYPE, STYLE, TAILLE_GOMMETTES
+
+    assert f"--mt-gommette: {TAILLE_GOMMETTES}rem;" in STYLE
+    assert len(re.findall(r"--mt-gommette:", STYLE)) == 1
+    gommette = re.search(r"\.mt-gommette \{([^}]*)\}", STYLE).group(1)
+    assert "font-size: var(--mt-gommette)" in gommette
+    # La gommette du type est plus petite, dans ce rapport ; la bande du haut suit la taille des gommettes.
+    assert 0 < RAPPORT_GOMMETTE_TYPE < 1
+    assert f"font-size: calc(var(--mt-gommette) * {RAPPORT_GOMMETTE_TYPE})" in STYLE
+    assert "padding: calc(var(--mt-gommette) * 1.3 + 10px) 4px 6px" in STYLE
+    # Aucune taille écrite en dur dans les règles des gommettes : toutes partent de --mt-gommette.
+    tailles = re.findall(r"font-size: ([^;]+);", " ".join(re.findall(r"\.mt-gommette[-\w]* \{([^}]*)\}", STYLE)))
+    assert tailles and all("var(--mt-gommette)" in t for t in tailles)
+
+
+@pytest.mark.parametrize("categorie", ["artiste", "album", "morceau"])
+def test_type_en_pastille_et_en_gommette(categorie):
+    from interface import COULEURS, carte_html, carte_inconnue_html
+    from musytaste.collection import inconnues
+    from musytaste.maitrise import Maitrise
+
+    couleur = COULEURS["epique"]
+    carte = carte_test(categorie, "epique")
+    for code in (carte_html(carte), carte_inconnue_html(inconnues([carte], {}, {carte.id: Maitrise(1, None, None, None, 1)},
+                                                                    REGLAGES, "x-")[0], REGLAGES)):
+        assert f'<span class="mt-pastille" style="color:{couleur};background:{couleur}33"><svg class="mt-icone"' in code
+        gommette = f'<span class="mt-gommette-type" style="border-color:{couleur}">{categorie.title()}</span>'
+        assert gommette in code
+        # En bas : après le nom, au-dessus de la jauge (dans le pied de la carte).
+        assert code.index("mt-nom") < code.index("mt-pied") < code.index(gommette)
+    inconnue = carte_inconnue_html(inconnues([carte], {}, {carte.id: Maitrise(1, None, None, None, 1)}, REGLAGES, "x-")[0],
+                                   REGLAGES)
+    assert "Titre" not in inconnue and "Auteur Secret" not in inconnue  # le type ne dévoile rien d'autre
+
+
+def test_gommette_du_type_au_dessus_de_la_jauge():
+    from interface import carte_html
+    from musytaste.maitrise import Maitrise
+
+    code = carte_html(carte_test(), maitrise=Maitrise(3, "bronze", 10, "argent"), progression=0.3, reglages=REGLAGES)
+    assert code.index("mt-gommette-type") < code.index("mt-jauge")
+
+
+def test_textes_de_la_carte_prets_a_defiler():
+    """Nom, album, artiste et phares : chacun dans sa ligne, le texte dans un <span> que la grille déplace."""
+    from interface import carte_html
+    from musytaste.collection import Phares
+
+    code = carte_html(carte_test("artiste"), phares=Phares("Album phare", "Morceau phare"))
+    assert '<div class="mt-nom mt-p-vierge"><span class="mt-texte">Titre</span></div>' in code
+    assert '<span class="mt-ligne"><span class="mt-texte">Album phare</span></span>' in code
+    assert '<span class="mt-ligne"><span class="mt-texte">Morceau phare</span></span>' in code
+
+
+def test_defilement_seulement_si_trop_long_et_sans_mouvement_si_demande():
+    from composant_grille import JS
+    from interface import STYLE
+
+    # Une ligne : coupée par « … » tant que la grille ne l'a pas mesurée trop longue.
+    assert ".mt-collection .mt-nom { display: block; width: 100%; white-space: nowrap; overflow: hidden; " \
+           "text-overflow: ellipsis;" in STYLE
+    assert ".mt-collection .mt-ligne { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in STYLE
+    assert ".mt-defile .mt-texte { display: inline-block; animation: mt-defile var(--duree) linear infinite; }" in STYLE
+    assert "@keyframes mt-defile" in STYLE and "translateX(calc(-1 * var(--decalage)))" in STYLE
+    # La grille ne marque que les textes qui débordent, et aucun si le système demande moins d'animations.
+    assert "if (decalages[i] <= 1) return;" in JS
+    assert 'matchMedia("(prefers-reduced-motion: reduce)")' in JS and "if (MOINS_D_ANIMATIONS.matches) return;" in JS
+    assert "@media (prefers-reduced-motion: reduce) { .mt-collection .mt-defile .mt-texte { animation: none; } }" in STYLE
+    # Cartes hors de l'écran : en pause.
+    assert "IntersectionObserver" in JS and ".mt-hors-ecran .mt-texte { animation-play-state: paused; }" in STYLE
+
+
+def test_boutons_de_filtres_un_seul_coche_et_nommes():
+    import re
+
+    from interface import boutons_palier, boutons_rarete, boutons_type, ligne_filtres_html
+
+    for boutons in (boutons_type(), boutons_rarete(REGLAGES), boutons_palier(REGLAGES)):
+        valeurs = [b[0] for b in boutons]
+        for actif in [*valeurs, "inconnu"]:
+            code = ligne_filtres_html("filtre_x", "Ligne", boutons, actif)
+            coches = re.findall(r'aria-checked="true" data-valeur="([^"]+)"', code)
+            assert coches == [actif if actif in valeurs else valeurs[0]]  # un seul, « Tous » par défaut
+            assert code.count('aria-checked="false"') == len(boutons) - 1
+        # Sans texte visible : chaque bouton est nommé (lecteur d'écran et info-bulle).
+        code = ligne_filtres_html("filtre_x", "Ligne", boutons, valeurs[0])
+        libelles = re.findall(r'aria-label="([^"]+)" title="([^"]+)"', code)
+        assert len(libelles) == len(boutons) and all(a == t and a for a, t in libelles)
+        assert boutons[0][2] == '<span class="mt-infini" aria-hidden="true">∞</span>'  # « Tous » : ∞
+
+
+def test_boutons_de_rarete_et_de_palier_dans_leur_couleur():
+    from interface import COULEURS, INITIALES_RARETES, boutons_palier, boutons_rarete
+
+    lettres = {valeur: (contenu, style) for valeur, _, contenu, style in boutons_rarete(REGLAGES)[1:]}
+    assert [INITIALES_RARETES[r] for r in REGLAGES["raretes"]["ordre"]] == ["C", "U", "R", "E", "L"]
+    for rarete, (contenu, style) in lettres.items():
+        assert f">{INITIALES_RARETES[rarete]}<" in contenu and f"color:{COULEURS[rarete]}" in style
+    for palier, (_, libelle, contenu, _) in zip(REGLAGES["maitrise"]["paliers"], boutons_palier(REGLAGES)[1:]):
+        assert f"mt-p-{palier}" in contenu and libelle == PALIERS_NOMS[palier]
+
+
+PALIERS_NOMS = {"vierge": "Vierge", "bronze": "Bronze", "argent": "Argent", "or": "Or", "platine": "Platine", "holo": "Holo"}

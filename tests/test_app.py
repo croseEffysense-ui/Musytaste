@@ -128,11 +128,26 @@ def possedees_annoncees(app: AppTest) -> tuple[int, int]:
     return int(x), int(y)
 
 
-def filtrer(app: AppTest, type_carte: str = "tous", rarete: str = "toutes") -> AppTest:
-    app.selectbox(key="filtre_type").set_value(type_carte)
-    app.selectbox(key="filtre_rarete").set_value(rarete).run()
+def filtrer(app: AppTest, type_carte: str = "tous", rarete: str = "toutes", palier: str = "tous") -> AppTest:
+    """Choisit les filtres de « Ma collection ». AppTest ne sait pas toucher un bouton du composant des
+    filtres : on écrit le choix là où le toucher l'écrit (`appliquer_le_filtre_touche`), dans la session."""
+    app.session_state["filtre_type"] = type_carte
+    app.session_state["filtre_rarete"] = rarete
+    app.session_state["filtre_palier"] = palier
+    app.run()
     assert not app.exception
     return app
+
+
+def filtres_affiches(bloc) -> str:
+    """HTML des trois lignes de boutons-icônes de filtres affichées dans ce bloc (vide s'il n'y en a pas)."""
+    return "".join(
+        json.loads(c.proto.json)["html"] for c in bloc.get("bidi_component") if c.proto.component_name == "musytaste_filtres"
+    )
+
+
+def filtres_choisis(app: AppTest) -> tuple[str, str, str]:
+    return tuple(app.session_state[cle] for cle in ("filtre_type", "filtre_rarete", "filtre_palier"))
 
 
 def simuler_cookie(monkeypatch, jeton: str) -> None:
@@ -1354,21 +1369,27 @@ def collection_garnie() -> AppTest:
     return ouvrir(joueur_qui_a_ecoute())
 
 
-def test_filtres_dans_ma_collection_sur_une_seule_ligne():
+def test_filtres_en_boutons_icones_dans_ma_collection():
+    """Trois lignes (Type, Rareté, Palier), « Tous » coché par défaut sur chacune ; plus de liste déroulante."""
     app = collection_garnie()
     section = expander(app, "Ma collection")
-    assert [s.key for s in section.selectbox] == ["filtre_type", "filtre_rarete"]
-    assert [s.label for s in section.selectbox] == ["Type", "Rareté"]
-    assert app.selectbox(key="filtre_type").value == "tous"
-    assert app.selectbox(key="filtre_type").options == ["Tous", "Artistes", "Albums", "Morceaux"]
-    assert app.selectbox(key="filtre_rarete").value == "toutes"
-    ligne = next(b for b in section.children.values() if getattr(b, "type", None) == "flex_container")
-    assert ligne.proto.flex_container.direction == ligne.proto.flex_container.HORIZONTAL
-    assert not ligne.proto.flex_container.wrap  # côte à côte, même sur téléphone
+    assert not section.selectbox
+    code = filtres_affiches(section)
+    lignes = re.findall(r'role="radiogroup" aria-label="([^"]+)" data-filtre="([^"]+)">(.*?)</div>', code)
+    assert [(nom, cle) for nom, cle, _ in lignes] == [
+        ("Type", "filtre_type"), ("Rareté", "filtre_rarete"), ("Palier de maîtrise", "filtre_palier")
+    ]
+    nombres = [len(re.findall("<button", boutons)) for *_, boutons in lignes]
+    assert nombres == [4, 1 + len(REGLAGES["raretes"]["ordre"]), 1 + len(REGLAGES["maitrise"]["paliers"])]
+    for *_, boutons in lignes:
+        coches = re.findall(r'aria-checked="true" data-valeur="([^"]+)"', boutons)
+        assert coches in (["tous"], ["toutes"])
+    assert filtres_choisis(app) == ("tous", "toutes", "tous")
 
 
 def ids_de_ma_collection(app: AppTest) -> list[str]:
-    grilles = [json.loads(c.proto.json) for c in expander(app, "Ma collection").get("bidi_component")]
+    grilles = [json.loads(c.proto.json) for c in expander(app, "Ma collection").get("bidi_component")
+               if c.proto.component_name == "musytaste_grille"]
     return [carte["id"] for g in grilles for carte in g["cartes"]]
 
 
@@ -1410,10 +1431,11 @@ def test_filtres_gardes_entre_les_relances_et_les_ecrans(retournees):
     app = filtrer(collection_garnie(), "album", "commune")
     retournees.append(0)  # un retournement de carte relance l'app
     app.run()
-    assert (app.selectbox(key="filtre_type").value, app.selectbox(key="filtre_rarete").value) == ("album", "commune")
+    assert filtres_choisis(app) == ("album", "commune", "tous")
+    assert 'aria-checked="true" data-valeur="album"' in filtres_affiches(expander(app, "Ma collection"))
     aller(app, "compte")
     aller(app, "collection")
-    assert (app.selectbox(key="filtre_type").value, app.selectbox(key="filtre_rarete").value) == ("album", "commune")
+    assert filtres_choisis(app) == ("album", "commune", "tous")
     assert all(i.startswith("album:") for i in ids_de_ma_collection(app))
 
 
@@ -1426,7 +1448,7 @@ def test_onglets_creations_ecoutes_bac_sous_les_filtres(monkeypatch):
     app = collection_garnie()
     onglet = app.segmented_control(key="onglet_collection")
     assert onglet.value == "toutes"
-    assert [s.key for s in expander(app, "Ma collection").selectbox] == ["filtre_type", "filtre_rarete"]
+    assert filtres_affiches(expander(app, "Ma collection"))  # les onglets sont sous les filtres
     toutes = ids_de_ma_collection(app)
     assert len(toutes) >= 3
     # Le joueur fictif a fait entrer et écouté tout le catalogue : on lui en attribue seulement une partie.

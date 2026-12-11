@@ -15,6 +15,7 @@ import streamlit as st
 
 import composant_bandeau
 import composant_booster
+import composant_filtres
 import composant_grille
 import composant_session
 import ecran_admin
@@ -27,6 +28,9 @@ from interface import (
     PLURIELS,
     STYLE,
     aide_paliers,
+    boutons_palier,
+    boutons_rarete,
+    boutons_type,
     carte_annotee_html,
     carte_html,
     carte_inconnue_html,
@@ -39,6 +43,7 @@ from interface import (
     grille_html,
     legende_paliers,
     legende_raretes,
+    ligne_filtres_html,
     messages_deblocages,
     nombre,
     paliers_html,
@@ -1459,32 +1464,42 @@ ONGLETS_COLLECTION = {
     collection.ONGLET_ECOUTES: ("Écoutes", "cartes que vous avez écoutées, créations comprises"),
     collection.ONGLET_BAC: ("Bac", "cartes que vous n'avez pas écoutées, venues de l'écoute des autres"),
 }
-# clé de session → défaut
-FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES,
-           "onglet_collection": collection.ONGLET_TOUTES}
+CLE_BOUTONS_FILTRES = "boutons_filtres"  # clé du composant des trois lignes de filtres
+
+
+def options_des_filtres() -> dict[str, list[str]]:
+    """Clé de session → choix possibles ; le premier est le défaut (« tous », « toutes »)."""
+    return {"filtre_type": collection.options_type(), "filtre_rarete": collection.options_rarete(REGLAGES),
+            "filtre_palier": collection.options_palier(REGLAGES), "onglet_collection": list(collection.ONGLETS)}
 
 
 def garder_les_filtres() -> None:
-    """Recopiés à chaque affichage : sans cela, Streamlit oublie la valeur d'une liste déroulante dès
+    """Recopiés à chaque affichage : sans cela, Streamlit oublie la valeur d'un widget (les onglets) dès
     qu'un écran (Compte) ne l'affiche pas. Une valeur devenue invalide (rareté retirée) revient au défaut."""
-    valides = {"filtre_type": collection.options_type(), "filtre_rarete": collection.options_rarete(REGLAGES),
-               "onglet_collection": list(collection.ONGLETS)}
-    for cle, defaut in FILTRES.items():
-        valeur = st.session_state.get(cle, defaut)
-        st.session_state[cle] = valeur if valeur in valides[cle] else defaut
+    for cle, options in options_des_filtres().items():
+        st.session_state[cle] = collection.choix_valide(st.session_state.get(cle, options[0]), options)
+
+
+def appliquer_le_filtre_touche() -> None:
+    """Bouton de filtre touché : sa valeur remplace le choix de sa ligne, avant le nouvel affichage."""
+    if (touche := composant_filtres.choix_touche(CLE_BOUTONS_FILTRES)) is None:
+        return
+    filtre, valeur = touche
+    options = options_des_filtres()
+    if filtre in options and filtre != "onglet_collection":
+        st.session_state[filtre] = collection.choix_valide(valeur, options[filtre])
 
 
 def filtres_collection() -> None:
-    """Type et Rareté, côte à côte même sur téléphone (st.columns les empilerait)."""
-    with st.container(horizontal=True, wrap=False):
-        st.selectbox(
-            "Type", collection.options_type(), key="filtre_type",
-            format_func=lambda t: PLURIELS.get(t, "Tous"), width="stretch",
-        )
-        st.selectbox(
-            "Rareté", collection.options_rarete(REGLAGES), key="filtre_rarete",
-            format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch",
-        )
+    """Type, Rareté et Palier : trois lignes de boutons-icônes, chacune avec un seul choix à la fois."""
+    etat = st.session_state
+    composant_filtres.boutons_filtres(
+        ligne_filtres_html("filtre_type", "Type", boutons_type(), etat["filtre_type"])
+        + ligne_filtres_html("filtre_rarete", "Rareté", boutons_rarete(REGLAGES), etat["filtre_rarete"])
+        + ligne_filtres_html("filtre_palier", "Palier de maîtrise", boutons_palier(REGLAGES), etat["filtre_palier"]),
+        CLE_BOUTONS_FILTRES,
+        appliquer_le_filtre_touche,
+    )
 
 
 def cartes_ecoutees(joueur_id: str) -> set[str]:
@@ -1516,8 +1531,17 @@ def filtres_actifs(type_carte: str, rarete: str) -> str:
     return ", ".join(actifs)
 
 
+def texte_compteurs(compteurs: collection.Compteurs, palier: str, au_palier: int) -> str:
+    """« Possédées : X / Y » (catalogue). Avec un palier choisi, seules les cartes possédées en ont un :
+    « Au palier Or : X sur N possédées » (N : possédées qui passent Type et Rareté)."""
+    if palier == collection.TOUS:
+        return f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}"
+    nom = PALIERS[palier].split(" ", 1)[1]
+    return f"Au palier {nom} : {nombre(au_palier)} sur {nombre(compteurs.possedees)} possédées"
+
+
 def onglet_collection(v: parcours.Visibles) -> None:
-    """Boosters en haut, puis « Ma collection » (avec les filtres Type et Rareté) et « À obtenir » (pas
+    """Boosters en haut, puis « Ma collection » (avec les filtres Type, Rareté et Palier) et « À obtenir » (pas
     encore obtenues mais déjà écoutées), masquées. Chaque section n'apparaît qu'à son étape du parcours
     d'arrivée (`v`). Outils de test et « Toutes les cartes » sont dans l'onglet Administrateur."""
     if message := st.session_state.pop("import_message", None):
@@ -1539,10 +1563,11 @@ def onglet_collection(v: parcours.Visibles) -> None:
 
     possedees = collection_du_joueur(joueur_id)[0] if cartes_du_jeu else {}
     # Avant « Ma collection », pas de filtres à l'écran : « À obtenir » montre tout.
-    type_carte, rarete = (
-        (st.session_state["filtre_type"], st.session_state["filtre_rarete"]) if v.ma_collection
-        else (collection.TOUS, collection.TOUTES)
+    type_carte, rarete, palier = (
+        (st.session_state["filtre_type"], st.session_state["filtre_rarete"], st.session_state["filtre_palier"])
+        if v.ma_collection else (collection.TOUS, collection.TOUTES, collection.TOUS)
     )
+    # Le palier ne filtre que les cartes possédées : « À obtenir » n'en a pas (et n'en dévoile pas).
     choisies = collection.filtrer(cartes_du_jeu, type_carte, rarete, REGLAGES)
     cachees = collection.inconnues(choisies, possedees, maitrises_du_joueur(joueur_id), REGLAGES, "inconnue-")
 
@@ -1551,18 +1576,20 @@ def onglet_collection(v: parcours.Visibles) -> None:
         # Onglets : d'où viennent les cartes (créées, écoutées, catalogue commun).
         onglet = st.session_state["onglet_collection"]
         creees, ecoutees = collection.creees_par(entites_du_catalogue(), joueur_id), cartes_ecoutees(joueur_id)
-        mes_cartes = collection.possedees(choisies, possedees, REGLAGES)
+        paliers = collection.paliers_atteints(possedees, maitrises_du_joueur(joueur_id), REGLAGES)
+        mes_cartes = collection.possedees(
+            collection.filtrer(choisies, collection.TOUS, collection.TOUTES, REGLAGES, palier, paliers), possedees, REGLAGES
+        )
         nombres = {o: len(collection.dans_l_onglet(mes_cartes, o, creees, ecoutees)) for o in collection.ONGLETS}
         a_moi = collection.dans_l_onglet(mes_cartes, onglet, creees, ecoutees)
-        compteurs = collection.compter(
-            collection.dans_l_onglet(cartes_du_jeu, onglet, creees, ecoutees), possedees, type_carte, rarete, REGLAGES
-        )
+        dans_l_onglet = collection.dans_l_onglet(cartes_du_jeu, onglet, creees, ecoutees)
+        compteurs = collection.compter(dans_l_onglet, possedees, type_carte, rarete, REGLAGES)
         # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
         with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
             filtres_collection()
             onglets_collection(nombres)
             rappel_onglet = ONGLETS_COLLECTION[onglet][1]
-            st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}"
+            st.caption(f"{texte_compteurs(compteurs, palier, len(a_moi))}"
                        f"{f' · {rappel_onglet}' if rappel_onglet else ''}")
             if a_moi:
                 touchee = afficher_cartes(a_moi, possedees, "grille_possedees", GRILLE_COLLECTION)

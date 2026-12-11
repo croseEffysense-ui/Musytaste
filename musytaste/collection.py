@@ -16,7 +16,7 @@ from musytaste.catalogue import CATEGORIES_DYNAMIQUES, Carte, Entite, id_carte
 from musytaste.maitrise import Maitrise, plafond_pre_maitrise
 
 MASQUE = "???"
-TOUS = "tous"      # filtre Type sans restriction
+TOUS = "tous"      # filtres Type et Palier sans restriction
 TOUTES = "toutes"  # filtre Rareté sans restriction
 
 
@@ -95,21 +95,55 @@ def options_rarete(reglages: dict) -> list[str]:
     return [TOUTES, *reglages["raretes"]["ordre"]]
 
 
-def filtrer(cartes: list[Carte], type_carte: str, rarete: str, reglages: dict) -> list[Carte]:
-    """Cartes qui passent les deux filtres à la fois, dans l'ordre reçu."""
+def options_palier(reglages: dict) -> list[str]:
+    """Valeurs du filtre Palier : « tous », puis chaque palier de maîtrise, du premier (Vierge) au dernier."""
+    return [TOUS, *reglages["maitrise"]["paliers"]]
+
+
+def choix_valide(valeur: str, options: list[str]) -> str:
+    """Un seul choix par ligne de filtre : la valeur si elle est dans la ligne, sinon le premier choix
+    (« tous », « toutes ») ; une valeur devenue invalide (rareté ou palier retiré des réglages) y revient."""
+    return valeur if valeur in options else options[0]
+
+
+def paliers_atteints(exemplaires: dict, maitrises: dict[str, Maitrise], reglages: dict) -> dict[str, str]:
+    """Palier de chaque carte possédée, pour le filtre Palier. Une carte possédée sans aucun point n'a pas
+    de maîtrise calculée : elle est au premier palier (Vierge), donné à l'obtention. Une carte non
+    possédée n'y est pas : elle n'a pas de palier."""
+    premier = reglages["maitrise"]["paliers"][0]
+    return {carte_id: palier_du_nom(maitrises.get(carte_id)) or premier for carte_id in exemplaires}
+
+
+def filtrer(
+    cartes: list[Carte], type_carte: str, rarete: str, reglages: dict,
+    palier: str = TOUS, paliers: dict[str, str] | None = None,
+) -> list[Carte]:
+    """Cartes qui passent les trois filtres à la fois, dans l'ordre reçu.
+
+    `paliers` : palier de chaque carte possédée (`paliers_atteints`) ; une carte qui n'y est pas ne passe
+    aucun filtre de palier autre que « tous »."""
     if type_carte not in options_type():
         raise ValueError(f"Type inconnu : {type_carte}")
     if rarete not in options_rarete(reglages):
         raise ValueError(f"Rareté inconnue : {rarete}")
+    if palier not in options_palier(reglages):
+        raise ValueError(f"Palier inconnu : {palier}")
+    paliers = paliers or {}
     return [
         c for c in cartes
         if type_carte in (TOUS, c.categorie) and rarete in (TOUTES, c.rarete)
+        and (palier == TOUS or paliers.get(c.id) == palier)
     ]
 
 
-def compter(cartes: list[Carte], exemplaires: dict, type_carte: str, rarete: str, reglages: dict) -> Compteurs:
-    """« Possédées : X / Y » : cartes du joueur et cartes du catalogue qui passent les filtres."""
-    choisies = filtrer(cartes, type_carte, rarete, reglages)
+def compter(
+    cartes: list[Carte], exemplaires: dict, type_carte: str, rarete: str, reglages: dict,
+    palier: str = TOUS, paliers: dict[str, str] | None = None,
+) -> Compteurs:
+    """« Possédées : X / Y » : cartes du joueur et cartes du catalogue qui passent les filtres. Avec un
+    palier choisi, seules les cartes possédées ont un palier : Y vaut alors X (l'écran Collection affiche
+    plutôt « au palier » parmi les possédées)."""
+    choisies = filtrer(cartes, type_carte, rarete, reglages, palier, paliers)
     return Compteurs(sum(c.id in exemplaires for c in choisies), len(choisies))
 
 

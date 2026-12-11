@@ -17,6 +17,29 @@ CSS = """
 """
 
 JS = """
+// Défilement des textes trop longs (nom, album, morceau) des cartes de la collection : le CSS
+// (interface.STYLE, « Défilement ») anime les lignes marquées mt-defile ; ici, on décide lesquelles.
+const VITESSE = 30;         // px par seconde : lent, lisible
+const PART_LECTURE = 0.6;   // part de l'animation où le texte avance (keyframes mt-defile : 15 % → 75 %)
+const DUREE_MIN = 4;        // s : un petit débordement garde des pauses assez longues pour lire
+const MOINS_D_ANIMATIONS = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function mesurer(grille) {
+  if (!grille.classList.contains("mt-collection")) return;
+  const lignes = [...grille.querySelectorAll(".mt-nom, .mt-ligne")];
+  // Trois passes (retirer, mesurer, écrire) : une seule mise en page pour toute la grille, au lieu
+  // d'une par ligne si on alternait lecture et écriture.
+  lignes.forEach((l) => l.classList.remove("mt-defile"));
+  if (MOINS_D_ANIMATIONS.matches) return;  // texte coupé par « … », sans mouvement
+  const decalages = lignes.map((l) => l.scrollWidth - l.clientWidth);
+  lignes.forEach((l, i) => {
+    if (decalages[i] <= 1) return;  // texte court : il ne bouge pas
+    l.style.setProperty("--decalage", `${decalages[i]}px`);
+    l.style.setProperty("--duree", `${Math.max(DUREE_MIN, decalages[i] / VITESSE / PART_LECTURE).toFixed(1)}s`);
+    l.classList.add("mt-defile");
+  });
+}
+
 export default function ({ data, parentElement, setTriggerValue }) {
   let grille = parentElement.querySelector(".mt-grille");
   if (!grille) {
@@ -26,18 +49,30 @@ export default function ({ data, parentElement, setTriggerValue }) {
     grille = document.createElement("div");
     zone.appendChild(grille);
     parentElement.appendChild(zone);
+    // Nouvelle mesure quand la largeur change (rotation du téléphone, fenêtre redimensionnée) ou quand le
+    // réglage « moins d'animations » change ; le ResizeObserver fait aussi la première mesure.
+    const remesurer = () => requestAnimationFrame(() => mesurer(grille));
+    new ResizeObserver(remesurer).observe(grille);
+    MOINS_D_ANIMATIONS.addEventListener("change", remesurer);
+    document.fonts.ready.then(remesurer);  // la police chargée après coup change la largeur des textes
+    // Cartes hors de l'écran : leur texte s'arrête de défiler (classe mt-hors-ecran).
+    grille.visibles = new IntersectionObserver((entrees) => entrees.forEach(
+      (e) => e.target.classList.toggle("mt-hors-ecran", !e.isIntersecting)));
   }
   grille.className = data.classe;
   // Cartes (interface.carte_html) et identifiants déjà échappés côté Python.
   grille.innerHTML = data.cartes.map((c) => `
     <div class="mg-carte" role="button" tabindex="0" data-id="${c.id}" aria-label="Voir le détail">${c.html}</div>`).join("");
+  grille.visibles.disconnect();
   grille.querySelectorAll(".mg-carte").forEach((carte) => {
     const choisir = () => setTriggerValue("carte", carte.dataset.id);
     carte.addEventListener("click", choisir);
     carte.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(); }
     });
+    grille.visibles.observe(carte);
   });
+  requestAnimationFrame(() => mesurer(grille));  // nouvelles cartes, même largeur : le ResizeObserver ne dirait rien
 }
 """
 

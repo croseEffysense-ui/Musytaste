@@ -14,15 +14,18 @@ from musytaste.collection import (
     TOUTES,
     Compteurs,
     Phares,
+    choix_valide,
     compter,
     filtrer,
     inconnues,
     liees_pour_joueur,
     masquer,
+    options_palier,
     options_rarete,
     options_type,
     palier_des_points,
     palier_du_nom,
+    paliers_atteints,
     phares_des_artistes,
     possedees,
     pourcentage,
@@ -288,11 +291,14 @@ def test_filtre_inconnu_refuse():
         filtrer(cartes_variees(), "label", TOUTES, REGLAGES)
     with pytest.raises(ValueError):
         filtrer(cartes_variees(), TOUS, "mythique", REGLAGES)
+    with pytest.raises(ValueError):
+        filtrer(cartes_variees(), TOUS, TOUTES, REGLAGES, "diamant", {})
 
 
 def test_options_des_filtres():
     assert options_type() == [TOUS, "artiste", "album", "morceau"]
     assert options_rarete(REGLAGES) == [TOUTES, *REGLAGES["raretes"]["ordre"]]
+    assert options_palier(REGLAGES) == [TOUS, *REGLAGES["maitrise"]["paliers"]]
 
 
 def test_compteurs_suivent_les_filtres():
@@ -314,6 +320,92 @@ def test_compteurs_par_type_et_par_rarete_font_le_total():
         assert sum(p.possedees for p in parts) == tout.possedees
         assert sum(p.total for p in parts) == tout.total
         assert all(p.possedees <= p.total for p in parts)
+
+
+# --- Filtre Palier (troisième ligne de boutons de « Ma collection ») ---
+
+PALIERS = REGLAGES["maitrise"]["paliers"]
+
+
+def au_palier(palier: str) -> Maitrise:
+    return Maitrise(1, palier, None, None)
+
+
+def collection_avec_paliers() -> tuple[list[Carte], dict[str, int], dict[str, str]]:
+    """Catalogue varié ; le joueur possède une carte sur deux, chacune à un palier (tour à tour), sauf
+    « album:commune », possédée sans aucun point (pas de maîtrise calculée : premier palier)."""
+    du_jeu = cartes_variees()
+    a_moi = {c.id: 1 for c in du_jeu[::2]} | {"album:commune": 2}
+    maitrises = {carte_id: au_palier(PALIERS[i % len(PALIERS)]) for i, carte_id in enumerate(a_moi)}
+    del maitrises["album:commune"]
+    maitrises["morceau:epique"] = pre(5)  # non possédée, avec des points : n'a pas de palier
+    return du_jeu, a_moi, paliers_atteints(a_moi, maitrises, REGLAGES)
+
+
+def test_paliers_atteints_des_cartes_possedees_seulement():
+    du_jeu, a_moi, paliers = collection_avec_paliers()
+    assert set(paliers) == set(a_moi)  # une carte non possédée n'a pas de palier
+    assert paliers["album:commune"] == PALIERS[0]  # possédée sans point : Vierge
+    assert "morceau:epique" not in paliers
+
+
+@pytest.mark.parametrize("palier", PALIERS)
+def test_filtre_palier_seul(palier):
+    du_jeu, a_moi, paliers = collection_avec_paliers()
+    choisies = filtrer(du_jeu, TOUS, TOUTES, REGLAGES, palier, paliers)
+    assert [c.id for c in choisies] == [c.id for c in du_jeu if paliers.get(c.id) == palier]
+    assert all(c.id in a_moi for c in choisies)  # jamais une carte non possédée
+
+
+def test_filtre_palier_ne_garde_aucune_carte_non_possedee():
+    du_jeu, _, _ = collection_avec_paliers()
+    for palier in PALIERS:
+        assert filtrer(du_jeu, TOUS, TOUTES, REGLAGES, palier, {}) == []
+        assert filtrer(du_jeu, TOUS, TOUTES, REGLAGES, palier) == []
+
+
+def test_trois_filtres_combines():
+    """Album + Épique + Or : les albums épiques au palier Or, et rien d'autre."""
+    du_jeu = cartes_variees()
+    paliers = {"album:epique": "or", "album:epique-2": "argent", "morceau:epique": "or", "album:rare": "or"}
+    assert [c.id for c in filtrer(du_jeu, "album", "epique", REGLAGES, "or", paliers)] == ["album:epique"]
+    assert [c.id for c in filtrer(du_jeu, "album", "epique", REGLAGES, "argent", paliers)] == ["album:epique-2"]
+    assert filtrer(du_jeu, "artiste", "epique", REGLAGES, "or", paliers) == []
+
+
+def test_tous_sur_chaque_ligne_ne_filtre_rien():
+    """« Tous » sur une ligne : le résultat des deux autres lignes seules."""
+    du_jeu, _, paliers = collection_avec_paliers()
+    assert filtrer(du_jeu, TOUS, TOUTES, REGLAGES, TOUS, paliers) == du_jeu
+    assert filtrer(du_jeu, TOUS, "epique", REGLAGES, "or", paliers) == [
+        c for c in du_jeu if c.rarete == "epique" and paliers.get(c.id) == "or"
+    ]
+    assert filtrer(du_jeu, "album", TOUTES, REGLAGES, "or", paliers) == [
+        c for c in du_jeu if c.categorie == "album" and paliers.get(c.id) == "or"
+    ]
+    assert filtrer(du_jeu, "album", "epique", REGLAGES, TOUS, paliers) == filtrer(du_jeu, "album", "epique", REGLAGES)
+
+
+def test_compteurs_suivent_le_filtre_palier():
+    du_jeu, a_moi, paliers = collection_avec_paliers()
+    tout = compter(du_jeu, a_moi, TOUS, TOUTES, REGLAGES)
+    assert compter(du_jeu, a_moi, TOUS, TOUTES, REGLAGES, TOUS, paliers) == tout
+    for type_carte in options_type():
+        for rarete in options_rarete(REGLAGES):
+            sans_palier = compter(du_jeu, a_moi, type_carte, rarete, REGLAGES)
+            parts = [compter(du_jeu, a_moi, type_carte, rarete, REGLAGES, p, paliers) for p in PALIERS]
+            # Chaque carte possédée est à un seul palier : les paliers font le total des possédées.
+            assert sum(p.possedees for p in parts) == sans_palier.possedees
+            # Seules les cartes possédées ont un palier : avec un palier choisi, X / Y donne X = Y.
+            assert all(p.possedees == p.total for p in parts)
+
+
+def test_un_seul_choix_par_ligne():
+    for options in (options_type(), options_rarete(REGLAGES), options_palier(REGLAGES)):
+        assert choix_valide(options[0], options) == options[0]  # « Tous » par défaut
+        assert all(choix_valide(o, options) == o for o in options)
+        assert choix_valide("disparu", options) == options[0]   # valeur invalide : retour à « Tous »
+        assert choix_valide(options[1:], options) == options[0]  # jamais plusieurs choix à la fois
 
 
 # --- Album et morceau phares d'un artiste ---
@@ -403,7 +495,7 @@ def test_carte_inconnue_ne_devoile_rien():
     du_jeu, maitrises = catalogue_et_maitrises(30)
     for inconnue in inconnues(du_jeu, {}, maitrises, REGLAGES, "x-"):
         code = carte_inconnue_html(inconnue, REGLAGES)
-        assert f'class="mt-nom mt-p-{GRIS_BLANC}">{MASQUE}<' in code  # nom masqué, gris-blanc
+        assert f'class="mt-nom mt-p-{GRIS_BLANC}"><span class="mt-texte">{MASQUE}<' in code  # nom masqué, gris-blanc
         assert "mt-phare" not in code and "pts" not in code             # ni phares, ni nombre de points
         assert not any(secret in code for secret in NOMS_SECRETS)
 

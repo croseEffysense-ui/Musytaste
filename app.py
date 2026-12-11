@@ -1262,17 +1262,23 @@ def contenu_boosters(
 
 
 GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 sur ordinateur
-TOUTES_MES_CARTES, MON_CATALOGUE = "toutes", "mon_catalogue"
-ONGLETS_COLLECTION = {TOUTES_MES_CARTES: "Toutes mes cartes", MON_CATALOGUE: "Mon catalogue"}
+# Onglets de « Ma collection » : nom court (téléphone) et rappel sous les filtres.
+ONGLETS_COLLECTION = {
+    collection.ONGLET_TOUTES: ("Toutes", ""),
+    collection.ONGLET_DECOUVERTES: ("Découvertes", "cartes entrées dans le jeu grâce à vos écoutes"),
+    collection.ONGLET_ECOUTES: ("Écoutes", "cartes que vous avez écoutées, découvertes comprises"),
+    collection.ONGLET_COMMUN: ("Commun", "cartes que vous n'avez pas écoutées, venues de l'écoute des autres"),
+}
 # clé de session → défaut
-FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES, "onglet_collection": TOUTES_MES_CARTES}
+FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES,
+           "onglet_collection": collection.ONGLET_TOUTES}
 
 
 def garder_les_filtres() -> None:
     """Recopiés à chaque affichage : sans cela, Streamlit oublie la valeur d'une liste déroulante dès
     qu'un écran (Compte) ne l'affiche pas. Une valeur devenue invalide (rareté retirée) revient au défaut."""
     valides = {"filtre_type": collection.options_type(), "filtre_rarete": collection.options_rarete(REGLAGES),
-               "onglet_collection": list(ONGLETS_COLLECTION)}
+               "onglet_collection": list(collection.ONGLETS)}
     for cle, defaut in FILTRES.items():
         valeur = st.session_state.get(cle, defaut)
         st.session_state[cle] = valeur if valeur in valides[cle] else defaut
@@ -1291,12 +1297,25 @@ def filtres_collection() -> None:
         )
 
 
-def onglets_collection() -> None:
-    """Sous les filtres : « Toutes mes cartes » ou « Mon catalogue » (les cartes que le joueur a fait entrer
-    dans le catalogue par ses écoutes). Boutons côte à côte, même sur téléphone ; toujours un choisi."""
+def cartes_ecoutees(joueur_id: str) -> set[str]:
+    """Cartes écoutées par le joueur (périmètre du booster « Mon catalogue »), lues une fois par affichage."""
+    if "ecoutees" not in LECTURES:
+        try:
+            LECTURES["ecoutees"] = set(jeu.perimetre_mon_catalogue(
+                depot(), joueur_id, catalogue(), entites_du_catalogue(), REGLAGES
+            ))
+        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+            LECTURES["ecoutees"] = set()
+    return LECTURES["ecoutees"]
+
+
+def onglets_collection(nombres: dict[str, int]) -> None:
+    """Sous les filtres : Toutes · Découvertes · Écoutes · Commun, avec le nombre de cartes possédées de
+    chacun (filtres compris). Boutons côte à côte, même sur téléphone ; toujours un choisi."""
     st.segmented_control(
-        "Cartes affichées", list(ONGLETS_COLLECTION), key="onglet_collection", required=True,
-        format_func=ONGLETS_COLLECTION.get, label_visibility="collapsed", width="stretch",
+        "Cartes affichées", list(collection.ONGLETS), key="onglet_collection", required=True,
+        format_func=lambda o: f"{ONGLETS_COLLECTION[o][0]} {nombre(nombres[o])}",
+        label_visibility="collapsed", width="stretch",
     )
 
 
@@ -1341,24 +1360,27 @@ def onglet_collection(v: parcours.Visibles) -> None:
 
     touchee = None
     if v.ma_collection:
-        # Onglet « Mon catalogue » : seulement les cartes que le joueur a fait entrer dans le catalogue.
-        mon_catalogue = st.session_state["onglet_collection"] == MON_CATALOGUE
-        creees = collection.creees_par(entites_du_catalogue(), joueur_id) if mon_catalogue else None
-        de_l_onglet = cartes_du_jeu if creees is None else [c for c in cartes_du_jeu if c.id in creees]
-        compteurs = collection.compter(de_l_onglet, possedees, type_carte, rarete, REGLAGES)
-        a_moi = collection.possedees([c for c in choisies if creees is None or c.id in creees], possedees, REGLAGES)
+        # Onglets : d'où viennent les cartes (créées, écoutées, catalogue commun).
+        onglet = st.session_state["onglet_collection"]
+        creees, ecoutees = collection.creees_par(entites_du_catalogue(), joueur_id), cartes_ecoutees(joueur_id)
+        mes_cartes = collection.possedees(choisies, possedees, REGLAGES)
+        nombres = {o: len(collection.dans_l_onglet(mes_cartes, o, creees, ecoutees)) for o in collection.ONGLETS}
+        a_moi = collection.dans_l_onglet(mes_cartes, onglet, creees, ecoutees)
+        compteurs = collection.compter(
+            collection.dans_l_onglet(cartes_du_jeu, onglet, creees, ecoutees), possedees, type_carte, rarete, REGLAGES
+        )
         # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
         with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
             filtres_collection()
-            onglets_collection()
-            rappel_onglet = " · cartes entrées dans le jeu grâce à vos écoutes" if mon_catalogue else ""
-            st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}{rappel_onglet}")
+            onglets_collection(nombres)
+            rappel_onglet = ONGLETS_COLLECTION[onglet][1]
+            st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}"
+                       f"{f' · {rappel_onglet}' if rappel_onglet else ''}")
             if a_moi:
                 touchee = afficher_cartes(a_moi, possedees, "grille_possedees", GRILLE_COLLECTION)
-            elif mon_catalogue:
-                st.caption("Aucune carte de votre catalogue possédée avec ces filtres.")
             else:
-                st.caption("Aucune carte possédée avec ces filtres.")
+                st.caption("Aucune carte possédée dans cet onglet avec ces filtres." if rappel_onglet
+                           else "Aucune carte possédée avec ces filtres.")
     rappel = filtres_actifs(type_carte, rarete)
     exemples = demo.exemples_a_obtenir(REGLAGES) if v.exemples and not cachees else []
     a_obtenir = None

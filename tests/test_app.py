@@ -1244,29 +1244,35 @@ def test_filtres_gardes_entre_les_relances_et_les_ecrans(retournees):
 # --- Onglet « Mon catalogue » et gommette « 1er » dans la collection ---
 
 
-def test_onglet_mon_catalogue_sous_les_filtres(monkeypatch):
-    from musytaste import collection
+def test_onglets_decouvertes_ecoutes_commun_sous_les_filtres(monkeypatch):
+    from musytaste import collection, jeu
 
     app = collection_garnie()
     onglet = app.segmented_control(key="onglet_collection")
     assert onglet.value == "toutes"
     assert [s.key for s in expander(app, "Ma collection").selectbox] == ["filtre_type", "filtre_rarete"]
     toutes = ids_de_ma_collection(app)
-    assert len(toutes) >= 2
-    # Le joueur fictif a fait entrer tout le catalogue : on ne lui en attribue qu'une partie.
-    creees = set(toutes[: len(toutes) // 2])
+    assert len(toutes) >= 3
+    # Le joueur fictif a fait entrer et écouté tout le catalogue : on lui en attribue seulement une partie.
+    creees, ecoutees = set(toutes[:1]), set(toutes[:2])
     monkeypatch.setattr(collection, "creees_par", lambda entites, joueur_id: creees)
-    onglet.set_value("mon_catalogue").run()
-    assert not app.exception
-    assert set(ids_de_ma_collection(app)) == creees
-    assert len(creees) == sections(app)[0] == possedees_annoncees(app)[0]
-    assert any("grâce à vos écoutes" in c.value for c in expander(app, "Ma collection").caption)
+    monkeypatch.setattr(jeu, "perimetre_mon_catalogue", lambda *args: {i: 1 for i in ecoutees})
+    app.run()
+    n = len(toutes)
+    assert app.segmented_control(key="onglet_collection").options == [
+        f"Toutes {n}", "Découvertes 1", "Écoutes 2", f"Commun {n - 2}"
+    ]
+    attendus = {"decouvertes": creees, "ecoutes": ecoutees, "commun": set(toutes) - ecoutees, "toutes": set(toutes)}
+    for nom, ids in attendus.items():
+        app.segmented_control(key="onglet_collection").set_value(nom).run()
+        assert not app.exception
+        assert set(ids_de_ma_collection(app)) == ids
+        assert len(ids) == sections(app)[0] == possedees_annoncees(app)[0]
     # Le choix est gardé entre les écrans, comme les filtres.
+    app.segmented_control(key="onglet_collection").set_value("commun").run()
     aller(app, "compte")
     aller(app, "collection")
-    assert app.segmented_control(key="onglet_collection").value == "mon_catalogue"
-    app.segmented_control(key="onglet_collection").set_value("toutes").run()
-    assert set(ids_de_ma_collection(app)) == set(toutes)
+    assert app.segmented_control(key="onglet_collection").value == "commun"
 
 
 def test_gommette_premier_dans_la_collection():

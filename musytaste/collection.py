@@ -113,12 +113,36 @@ def compter(cartes: list[Carte], exemplaires: dict, type_carte: str, rarete: str
     return Compteurs(sum(c.id in exemplaires for c in choisies), len(choisies))
 
 
+# Onglets de « Ma collection » : d'où viennent les cartes possédées.
+ONGLET_TOUTES = "toutes"
+ONGLET_DECOUVERTES = "decouvertes"  # cartes que le joueur a fait entrer dans le catalogue
+ONGLET_ECOUTES = "ecoutes"          # cartes qu'il a écoutées, découvertes comprises
+ONGLET_COMMUN = "commun"            # cartes qu'il n'a jamais écoutées : l'écoute des autres joueurs
+ONGLETS = (ONGLET_TOUTES, ONGLET_DECOUVERTES, ONGLET_ECOUTES, ONGLET_COMMUN)
+
+
 def creees_par(entites: list, joueur_id: str | None) -> set[str]:
-    """Cartes de « Mon catalogue » (onglet de « Ma collection ») : celles que ce joueur a fait entrer dans
-    le catalogue par ses écoutes (`Entite.cree_par`)."""
+    """Cartes que ce joueur a fait entrer dans le catalogue par ses écoutes (`Entite.cree_par`)."""
     if joueur_id is None:
         return set()
     return {e.carte_id for e in entites if e.cree_par == joueur_id}
+
+
+def dans_l_onglet(cartes: list[Carte], onglet: str, creees: set[str], ecoutees: set[str]) -> list[Carte]:
+    """Cartes d'un onglet de « Ma collection », dans l'ordre reçu.
+
+    Découvertes : créées par le joueur (`creees_par`). Écoutes : écoutées par lui, découvertes comprises
+    (périmètre du booster « Mon catalogue », `maitrise.cartes_ecoutees`). Commun : ni créées ni écoutées.
+    """
+    if onglet == ONGLET_TOUTES:
+        return list(cartes)
+    if onglet == ONGLET_DECOUVERTES:
+        return [c for c in cartes if c.id in creees]
+    if onglet == ONGLET_ECOUTES:
+        return [c for c in cartes if c.id in ecoutees or c.id in creees]
+    if onglet == ONGLET_COMMUN:
+        return [c for c in cartes if c.id not in ecoutees and c.id not in creees]
+    raise ValueError(f"Onglet inconnu : {onglet}")
 
 
 def possedees(cartes: list[Carte], exemplaires: dict, reglages: dict) -> list[Carte]:

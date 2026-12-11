@@ -422,3 +422,21 @@ def test_mon_catalogue_cartes_creees_par_le_joueur():
     ]
     assert creees_par(entites, "moi") == {"artiste:sim:a", "morceau:sim:c"}
     assert creees_par(entites, None) == set()
+
+
+def test_onglets_decouvertes_ecoutes_commun():
+    from musytaste.collection import ONGLETS, dans_l_onglet
+
+    a, b, c, d = (Carte(f"artiste:sim:{x}", x.upper(), "artiste", "Artiste", "commune") for x in "abcd")
+    mes_cartes = [a, b, c, d]
+    creees, ecoutees = {"artiste:sim:a"}, {"artiste:sim:a", "artiste:sim:b"}
+    ids = {o: [x.id for x in dans_l_onglet(mes_cartes, o, creees, ecoutees)] for o in ONGLETS}
+    assert ids["toutes"] == [x.id for x in mes_cartes]
+    assert ids["decouvertes"] == ["artiste:sim:a"]
+    assert ids["ecoutes"] == ["artiste:sim:a", "artiste:sim:b"]  # découvertes comprises
+    assert ids["commun"] == ["artiste:sim:c", "artiste:sim:d"]
+    # Une carte créée compte comme écoutée, même si l'historique ne l'a pas (gardée hors de « Commun »).
+    assert [x.id for x in dans_l_onglet([a], "ecoutes", creees, set())] == ["artiste:sim:a"]
+    assert dans_l_onglet([a], "commun", creees, set()) == []
+    with pytest.raises(ValueError):
+        dans_l_onglet(mes_cartes, "inconnu", creees, ecoutees)

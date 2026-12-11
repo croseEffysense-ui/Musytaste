@@ -11,6 +11,7 @@ from streamlit.testing.v1 import AppTest
 import composant_booster
 from interface import LIBELLES, nombre, nombre_court
 from musytaste import progression
+from musytaste.booster import nombre_de_cartes
 from musytaste.reglages import charger
 from musytaste.sessions import NOM_COOKIE
 
@@ -183,8 +184,9 @@ def test_simulation_construit_le_catalogue():
     choix = booster(app)
     assert choix["etat"] == "choix"
     assert [o["titre"] for o in choix["options"]] == ["Mon catalogue", "Catalogue commun"]
+    attendues = cartes_du_joueur(app, "catalogue_commun")
     ouvrir(app)
-    assert len(app.session_state["booster"]) == REGLAGES["boosters"]["catalogue_commun"]["cartes"]
+    assert len(app.session_state["booster"]) == attendues
     assert any("1er tirage du jeu" in c for c in booster(app)["cartes"])
     assert cartes_affichees(aller(app, "collection"))
 
@@ -782,7 +784,7 @@ def test_compte_profil_puis_trois_sections_repliables():
     assert f">{bandeau(app)['niveau']}</text>" in profil  # badge : le même niveau que le bandeau
     assert f'class="mt-profil-pseudo">{pseudo_affiche(app)}<' in profil
     assert [t.label for t in app.tabs] == ["Collection", "Niveau"]
-    assert [i.value for i in app.tabs[1].info] == ["Bientôt disponible."]
+    assert any('class="mt-stats-groupe"' in h.proto.body for h in app.tabs[1].get("html"))
 
 
 def test_contour_anime_a_l_arrivee_sur_le_compte_seulement():
@@ -947,6 +949,11 @@ def test_spotify_indisponible_n_empeche_pas_de_jouer(monkeypatch):
 
 
 # --- Bandeau du joueur, XP et pseudo ---
+
+
+def cartes_du_joueur(app: AppTest, type_booster: str) -> int:
+    """Cartes d'un booster de ce type pour le joueur affiché : sa statistique au niveau du bandeau."""
+    return nombre_de_cartes(type_booster, bandeau(app)["niveau"], REGLAGES)
 
 
 def bandeau(app: AppTest) -> dict:
@@ -1177,7 +1184,8 @@ def test_bandeau_affiche_le_solde_de_vinyles():
 def test_booster_d_un_joueur_connecte_a_une_7e_carte_des_vinyles():
     app = ouvrir_booster_du_jour(mode_apercu=False)
     contenu = booster(app)
-    tirees = len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"])
+    tirees = len(app.session_state["booster"])
+    assert tirees == cartes_du_joueur(app, "catalogue_commun")
     assert len(contenu["cartes"]) == tirees + 1
     assert "mt-carte-vinyles" in contenu["cartes"][-1]  # face cachée comme les autres, en dernier
     assert contenu["dos"][-1].startswith("<svg") and contenu["dos"][0] == ""  # "" : dos commun
@@ -1296,15 +1304,14 @@ def test_valeur_refusee_affiche_la_raison_et_n_enregistre_rien():
 
 def test_modification_enregistree_appliquee_tout_de_suite_et_historisee():
     remplir_catalogue()
-    app = section(ecran_admin(), "Taux de rareté et garanties")
-    app.button(key="admin:boosters.demo.emplacements:ajouter:0").click().run()
-    assert app.session_state["admin_brouillon"]["boosters.demo.cartes"] == 7  # suit les emplacements
-    assert app.button(key="admin_enregistrer").label == "Enregistrer (2)"
+    app = section(ecran_admin(), "Boosters")
+    app.number_input(key="admin:boosters.demo.cartes::0").set_value(7).run()
+    assert app.session_state["admin_brouillon"]["boosters.demo.cartes"] == 7
+    assert app.button(key="admin_enregistrer").label == "Enregistrer (1)"
     app.button(key="admin_enregistrer").click().run()
     assert not app.exception
     assert any("réglage(s) enregistré(s)" in s.value for s in app.success)
-    assert any("Emplacements" in c.value and "6 emplacements" in c.value and "→ 7 emplacements" in c.value
-               for c in app.caption)
+    assert any("Cartes par booster" in c.value and "6 → 7" in c.value for c in app.caption)
     assert any("Modifié" in c.value and "défaut : 6" in c.value for c in app.caption)
     # Un autre joueur voit tout de suite le booster à 7 cartes, sans redémarrer l'app.
     visiteur = AppTest.from_file("../app.py").run()
@@ -1358,7 +1365,7 @@ def test_choix_des_deux_boosters_du_jour_avec_leurs_cartes_et_stickers():
     options = {o["type"]: o for o in choix["options"]}
     for type_booster in ("mon_catalogue", "catalogue_commun"):
         conf = REGLAGES["boosters"][type_booster]
-        assert options[type_booster]["nombre"] == conf["cartes"] and options[type_booster]["disponible"]
+        assert options[type_booster]["nombre"] == cartes_du_joueur(app, type_booster) and options[type_booster]["disponible"]
         assert 0 < len(options[type_booster]["stickers"]) <= conf["stickers"]
         # Un sticker ne porte jamais d'identifiant de carte (ni donc de la source d'écoute).
         assert all(set(s) == {"categorie", "nom", "masque", "rotation", "couleur", "icone"}
@@ -1382,11 +1389,12 @@ def test_choisir_mon_catalogue_changer_d_avis_puis_ouvrir():
     choisir(app, "mon_catalogue")
     paquet = booster(app)
     assert (paquet["etat"], paquet["titre"], paquet["theme"]) == ("ferme", "Mon catalogue", "mon_catalogue")
-    assert paquet["nombre"] == REGLAGES["boosters"]["mon_catalogue"]["cartes"] and paquet["stickers"]
+    attendues = cartes_du_joueur(app, "mon_catalogue")
+    assert paquet["nombre"] == attendues and paquet["stickers"]
     next(b for b in app.button if b.label == "← Changer de booster").click().run()
     assert booster(app)["etat"] == "choix"
     ouvrir(app, "mon_catalogue")
-    assert len(app.session_state["booster"]) == REGLAGES["boosters"]["mon_catalogue"]["cartes"]
+    assert len(app.session_state["booster"]) == attendues
     # Nouvelle visite le même jour : l'autre booster n'est plus proposé ; le paquet ouvert rappelle le choix.
     retour = AppTest.from_file("../app.py")
     retour.session_state["joueur_id"] = app.session_state["joueur_id"]

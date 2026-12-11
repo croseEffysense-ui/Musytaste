@@ -33,7 +33,7 @@ def enregistrer(depot, brouillon: dict, joueur: str = ADMIN, admin_id: str = ADM
 
 def test_charger_reste_le_fichier_seul_et_toujours_le_meme():
     assert charger() is charger()  # mis en cache : les tests et simulations lisent reglages.json seul
-    assert charger()["boosters"]["catalogue_commun"]["cartes"] == 8
+    assert charger()["progression"]["statistiques"]["cartes_par_booster"]["catalogue_commun"]["1"] == 8
 
 
 def test_appliquer_ecrit_au_chemin_sans_toucher_aux_valeurs_par_defaut():
@@ -89,7 +89,10 @@ def test_effectifs_ignore_un_reglage_disparu_du_fichier():
 
 
 def test_les_chiffres_du_jeu_sont_modifiables():
-    for chemin in ("boosters.mon_catalogue.cartes_min", "boosters.catalogue_commun.emplacements", "boosters.ecoute.minutes_par_booster",
+    for chemin in ("boosters.mon_catalogue.cartes_min", "boosters.catalogue_commun.garanties", "boosters.demo.cartes",
+                   "progression.statistiques.cartes_par_booster.catalogue_commun", "progression.statistiques.recharge.ecoute",
+                   "progression.statistiques.reserve.ecoute", "progression.statistiques.echanges_par_jour",
+                   "progression.statistiques.liste_souhaits_max",
                    "raretes.taux_standard.legendaire", "tirage.reserves.ecoute_ami", "tirage.usure.plancher",
                    "tirage.pitie.max_pct", "maitrise.seuils.artiste", "maitrise.points.morceau_par_ecoute",
                    "progression.xp.booster_quotidien", "progression.xp.nouvelle_carte.rare",
@@ -114,7 +117,11 @@ def test_genre_type_et_bornes():
     assert CHAMPS["echanges.meme_rarete"].genre == "booleen"
     assert CHAMPS["tirage.pitie.rarete_visee"].choix == tuple(REGLAGES["raretes"]["ordre"])
     assert CHAMPS["maitrise.seuils.artiste"].elements == ("Vierge", "Bronze", "Argent", "Or", "Platine", "Holo")
-    assert CHAMPS["boosters.catalogue_commun.cartes"].lecture_seule  # suit le nombre d'emplacements
+    assert CHAMPS["boosters.catalogue_commun.garanties"].genre == "garanties"
+    statistique = CHAMPS["progression.statistiques.cartes_par_booster.catalogue_commun"]
+    assert statistique.genre == "paliers" and statistique.min == 1 and statistique.max == 12
+    assert statistique.section == "Statistiques du joueur"
+    assert not CHAMPS["boosters.demo.cartes"].lecture_seule  # nombre fixe de la démo, modifiable
     assert all(c.min is not None and c.min >= 0 for c in CHAMPS.values() if c.genre in ("nombre", "liste"))
 
 
@@ -171,9 +178,17 @@ def test_motifs():
     ("tirage.pitie.rarete_visee", "mythique", "choix possible"),
     ("maitrise.seuils.morceau", [0, 5, 20], "6 valeurs"),
     ("maitrise.seuils.morceau", [0, 5, 10, 20, 50, 100.5], "entier"),
-    ("boosters.catalogue_commun.emplacements", [], "au moins 1"),
-    ("boosters.catalogue_commun.emplacements", [{"taux": "standard"}] * 13, "au plus 12"),
-    ("boosters.catalogue_commun.emplacements", [{"taux": {"rare": 120}}], "entre 0 et 100"),
+    ("boosters.catalogue_commun.garanties", [{"taux": "standard"}] * 13, "au plus 12"),
+    ("boosters.catalogue_commun.garanties", [{"taux": {"rare": 120}}], "entre 0 et 100"),
+    # Statistiques du joueur : niveaux de 1 au maximum, valeurs positives, entières, sans baisse.
+    ("progression.statistiques.echanges_par_jour", {"1": 3, "60": 4}, "pas un niveau entre 1 et 50"),
+    ("progression.statistiques.echanges_par_jour", {"1": 0}, "sous le minimum"),
+    ("progression.statistiques.echanges_par_jour", {"1": 2.5}, "entier"),
+    ("progression.statistiques.echanges_par_jour", {"5": 3}, "valeur au niveau 1"),
+    ("progression.statistiques.echanges_par_jour", {"1": 4, "10": 3}, "ne baisse jamais"),
+    ("progression.statistiques.recharge.ecoute", {"1": 45, "10": 60}, "ne remonte jamais"),
+    ("progression.statistiques.cartes_par_booster.catalogue_commun", {"1": 13}, "dépasse le maximum"),
+    ("progression.statistiques.liste_souhaits_max", {}, "au moins un palier"),
     ("tirage.inconnu", 3, "pas un réglage modifiable"),
     ("raretes.ordre", ["a"], "pas un réglage modifiable"),
 ])
@@ -193,10 +208,15 @@ def test_ecoute_ami_reste_superieure_a_decouverte():
     assert any("Écoute ami" in r for r in raisons)
 
 
-def test_emplacement_ajoute_valide_si_cartes_suit():
-    emplacements = REGLAGES["boosters"]["catalogue_commun"]["emplacements"] + [{"taux": {"epique": 90, "legendaire": 10}}]
-    assert any("9 emplacements" in r for r in admin.valider(REGLAGES, {"boosters.catalogue_commun.emplacements": emplacements}))
-    assert admin.valider(REGLAGES, {"boosters.catalogue_commun.emplacements": emplacements, "boosters.catalogue_commun.cartes": 9}) == []
+def test_garantie_ajoutee_refusee_si_le_booster_n_a_pas_assez_de_cartes():
+    garanties = REGLAGES["boosters"]["mon_catalogue"]["garanties"] * 3  # 6 garanties pour 5 cartes au niveau 1
+    assert any("mon_catalogue" in r for r in admin.valider(REGLAGES, {"boosters.mon_catalogue.garanties": garanties}))
+    assert admin.valider(REGLAGES, {"boosters.mon_catalogue.garanties": garanties,
+                                    "progression.statistiques.cartes_par_booster.mon_catalogue": {"1": 6, "25": 7}}) == []
+
+
+def test_statistique_modifiee_acceptee():
+    assert admin.valider(REGLAGES, {"progression.statistiques.echanges_par_jour": {"1": 2, "5": 3, "50": 6}}) == []
 
 
 # --- Brouillon, accès et historique ---
@@ -276,19 +296,21 @@ def test_un_reglage_disparu_peut_etre_efface():
     assert depot.reglages_modifies() == {}
 
 
-def test_emplacement_ajoute_change_le_booster():
+def test_garantie_et_statistique_modifiees_changent_le_booster():
     import random
 
     from musytaste.booster import tirer_booster
     from musytaste.catalogue import Carte
 
     depot = depot_admin()
-    emplacements = REGLAGES["boosters"]["catalogue_commun"]["emplacements"] + [{"taux": {"legendaire": 100}}]
-    enregistrer(depot, {"boosters.catalogue_commun.emplacements": emplacements, "boosters.catalogue_commun.cartes": 9})
+    garanties = REGLAGES["boosters"]["catalogue_commun"]["garanties"] + [{"taux": {"legendaire": 100}}]
+    enregistrer(depot, {"boosters.catalogue_commun.garanties": garanties,
+                        "progression.statistiques.cartes_par_booster.catalogue_commun": {"1": 9, "30": 11}})
     reglages, _ = effectifs(depot)
     catalogue = [Carte(f"t:{r}", r, "morceau", "Morceau", r) for r in REGLAGES["raretes"]["ordre"]]
-    tirees = tirer_booster("catalogue_commun", catalogue, reglages, random.Random(1))
+    tirees = tirer_booster("catalogue_commun", catalogue, reglages, random.Random(1), niveau=1)
     assert len(tirees) == 9 and tirees[-1].rarete == "legendaire"
+    assert len(tirer_booster("catalogue_commun", catalogue, reglages, random.Random(1), niveau=30)) == 11
 
 
 # --- Les deux dépôts ---

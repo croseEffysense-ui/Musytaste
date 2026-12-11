@@ -281,6 +281,7 @@ def ouvrir_booster_quotidien(
     « Mon catalogue » tire d'abord dans les cartes écoutées par le joueur (repli : `booster.reserve_de_repli`) ;
     s'il en a écouté moins que `cartes_min`, lève CatalogueTropPetit et rien n'est ouvert.
 
+    Nombre de cartes : statistique du joueur (`cartes_par_booster`) à son niveau au moment de l'ouverture.
     Applique la pitié du joueur, augmente le compteur de tirages de chaque carte et marque le
     « premier tirage » des cartes que personne n'avait encore tirées.
     Tout est enregistré en une seule opération (`depot.ouvrir_booster`) : cartes, Vinyles (doublons
@@ -304,8 +305,9 @@ def ouvrir_booster_quotidien(
     """
     if type_booster not in TYPES_QUOTIDIENS:
         raise TypeDeBoosterInconnu(f"Booster du jour inconnu : {type_booster!r}.")
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)  # donne aussi le nombre de cartes (statistique du joueur)
     if offert is None and not ignorer_limite:
-        deblocages.exiger("booster_quotidien", niveau_du_joueur(depot, joueur_id, reglages), reglages)
+        deblocages.exiger("booster_quotidien", niveau, reglages)
     if not catalogue:
         raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
     if offert is not None and offert not in depot.boosters_offerts(joueur_id):
@@ -321,7 +323,7 @@ def ouvrir_booster_quotidien(
             raise CatalogueTropPetit(len(ecoutees), reglages["boosters"][MON_CATALOGUE]["cartes_min"])
         perimetre = set(ecoutees)
     pitie = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
-    tirees = tirer_booster(type_booster, catalogue, reglages, rng, pitie, perimetre)
+    tirees = tirer_booster(type_booster, catalogue, reglages, rng, pitie, perimetre, niveau)
     # Clé du booster : la même pour les deux boosters du jour ; chaque booster de test est distinct.
     # Booster offert : sa propre clé (une ouverture par don).
     if offert is not None:

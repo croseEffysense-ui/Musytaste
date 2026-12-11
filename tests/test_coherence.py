@@ -34,8 +34,8 @@ def test_aucune_incoherence_dans_reglages_json():
 
 @pytest.mark.parametrize("reglages,attendu", [
     (modifie(raretes__taux_standard__commune=61), "Taux standard : les taux totalisent 99 %"),
-    (modifie(boosters__catalogue_commun__emplacements__4__taux={"rare": 50, "epique": 49}), "emplacement 5"),
-    (modifie(boosters__catalogue_commun__emplacements__0__taux={"mythique": 100}), "rareté inconnue"),
+    (modifie(boosters__catalogue_commun__garanties__1__taux={"rare": 50, "epique": 49}), "garantie 2"),
+    (modifie(boosters__catalogue_commun__garanties__0__taux={"mythique": 100}), "rareté inconnue"),
     (modifie(catalogue__rarete_creation__morceau__rare=20), "Rareté à la création (morceau)"),
 ])
 def test_taux_a_100(reglages, attendu):
@@ -47,14 +47,18 @@ def test_taux_decimaux_acceptes():
     assert coherence.taux_a_100(modifie(raretes__taux_standard=taux)) == []
 
 
-def test_cartes_egal_au_nombre_d_emplacements():
-    reglages = modifie(boosters__catalogue_commun__cartes=9)
-    assert "9 cartes annoncées pour 8 emplacements" in coherence.emplacements_des_boosters(reglages)[0]
-    reglages["boosters"]["catalogue_commun"]["emplacements"].append({"taux": "standard"})
-    assert coherence.emplacements_des_boosters(reglages) == []
-    assert "au moins un emplacement" in coherence.emplacements_des_boosters(
-        modifie(boosters__ecoute__emplacements=[], boosters__ecoute__cartes=0)
-    )[0]
+def test_assez_de_cartes_pour_les_garanties():
+    """À chaque palier, un booster a au moins une carte par garantie (et au moins une carte)."""
+    assert coherence.cartes_des_boosters(REGLAGES) == []
+    trop_peu = modifie(progression__statistiques__cartes_par_booster__catalogue_commun={"1": 1, "10": 9})
+    assert "catalogue_commun" in coherence.cartes_des_boosters(trop_peu)[0]
+    assert coherence.cartes_des_boosters(modifie(boosters__demo__cartes=1))
+    assert coherence.cartes_des_boosters(modifie(boosters__ecoute__garanties=[],
+                                                 progression__statistiques__cartes_par_booster__ecoute={"1": 0}))
+    # Un booster sans statistique « cartes par booster » est signalé.
+    sans = copy.deepcopy(REGLAGES)
+    del sans["progression"]["statistiques"]["cartes_par_booster"]["ecoute"]
+    assert "ecoute" in coherence.cartes_des_boosters(sans)[0]
 
 
 def test_ecoute_ami_reste_superieur_a_decouverte():

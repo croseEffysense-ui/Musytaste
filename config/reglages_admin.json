@@ -9,13 +9,12 @@
   ],
 
   "sections": [
-    { "titre": "Boosters", "aide": "Chaque jour, le joueur choisit UN booster : « Mon catalogue » (cartes qu'il a écoutées) ou « Catalogue commun » (tout le catalogue). Recharge et réserve du booster d'écoute, stickers des emballages.",
+    { "titre": "Boosters", "aide": "Chaque jour, le joueur choisit UN booster : « Mon catalogue » (cartes qu'il a écoutées) ou « Catalogue commun » (tout le catalogue). Booster d'écoute au-delà du plein rendement, stickers des emballages, cartes du booster de démo. Cartes par booster, recharge et réserve : section « Statistiques du joueur ».",
       "motifs": ["boosters.*.cartes", "boosters.*.par_jour", "boosters.*.cartes_min", "boosters.*.stickers",
-                 "boosters.ecoute.minutes_par_booster",
                  "boosters.ecoute.plein_rendement_par_jour", "boosters.ecoute.minutes_par_booster_au_dela",
-                 "boosters.ecoute.max_par_jour", "boosters.ecoute.reserve_max_non_reclames"] },
-    { "titre": "Taux de rareté et garanties", "aide": "Chaque emplacement d'un booster tire une rareté : ses taux totalisent 100 %. Le nombre d'emplacements donne le nombre de cartes.",
-      "motifs": ["raretes.taux_standard.**", "boosters.*.emplacements", "boosters.*.filet_legendaire_apres",
+                 "boosters.ecoute.max_par_jour"] },
+    { "titre": "Taux de rareté et garanties", "aide": "Chaque carte d'un booster tire une rareté. Les premières suivent les taux standard ; les garanties, placées en dernier, ont leurs propres taux (total 100 % chacune). Le nombre de cartes est une statistique du joueur.",
+      "motifs": ["raretes.taux_standard.**", "boosters.*.garanties", "boosters.*.filet_legendaire_apres",
                  "catalogue.rarete_creation.**"] },
     { "titre": "Réserves de tirage", "aide": "Parts des réserves (total 100 %, Écoute ami au-dessus de Découverte), fenêtres et poids.",
       "motifs": ["tirage.reserves.**", "tirage.fenetre_*", "tirage.fenetre_*.**", "tirage.poids_*", "tirage.sans_ami_vers"] },
@@ -29,6 +28,8 @@
       "motifs": ["progression.xp.tutoriel", "parcours.**"] },
     { "titre": "Déblocages par niveau", "aide": "Niveau requis pour chaque fonctionnalité (section 6.3), entre 1 et le niveau maximum. Les fonctionnalités pas encore codées ont déjà leur niveau.",
       "motifs": ["progression.deblocages.**"] },
+    { "titre": "Statistiques du joueur", "aide": "Valeurs qui s'améliorent avec le niveau du joueur (section 6.6) : une table de paliers par statistique. Le joueur les voit dans l'onglet « Niveau » de l'écran Compte.",
+      "motifs": ["progression.statistiques.**"] },
     { "titre": "XP et niveaux", "aide": "Gains d'XP (boosters, cartes, paliers, missions) et courbe des niveaux.",
       "motifs": ["progression.**"] },
     { "titre": "Vinyles et doublons", "aide": "Valeur des doublons, coût de fabrication et bonus des boosters.",
@@ -69,18 +70,44 @@
     "prestige_holo_prisme": "Prestige : finition Holo prisme et titre"
   },
 
+  "statistiques": {
+    "explication": "Onglet « Niveau » de l'écran Compte et annonce des montées de niveau : groupes, libellés (court dans l'onglet, long dans l'annonce) et unités des statistiques du joueur. Un groupe « bientot » concerne une fonctionnalité pas encore en jeu. Une clé absente des réglages n'est pas affichée.",
+    "groupes": [
+      { "titre": "Boosters du jour", "icone": "🎁",
+        "cles": ["reserve.boosters_du_jour", "recharge.boosters_du_jour", "cartes_par_booster.mon_catalogue", "cartes_par_booster.catalogue_commun"] },
+      { "titre": "Booster d'écoute", "icone": "🎵", "bientot": true,
+        "cles": ["cartes_par_booster.ecoute", "recharge.ecoute", "reserve.ecoute"] },
+      { "titre": "Social", "icone": "👥", "bientot": true,
+        "cles": ["echanges_par_jour", "liste_souhaits_max"] },
+      { "titre": "Création de cartes", "icone": "✨",
+        "cles": ["cartes_creees_par_jour", "chance_obtenir_creation_pct"] }
+    ],
+    "libelles": {
+      "reserve.boosters_du_jour": { "court": "Boosters en réserve", "long": "Réserve des boosters du jour" },
+      "recharge.boosters_du_jour": { "court": "Recharge", "long": "Recharge des boosters du jour", "unite": " h" },
+      "cartes_par_booster.mon_catalogue": { "court": "Cartes · Mon catalogue", "long": "Cartes par booster (Mon catalogue)" },
+      "cartes_par_booster.catalogue_commun": { "court": "Cartes · Catalogue commun", "long": "Cartes par booster (Catalogue commun)" },
+      "cartes_par_booster.ecoute": { "court": "Cartes par booster", "long": "Cartes par booster d'écoute" },
+      "recharge.ecoute": { "court": "Recharge", "long": "Recharge du booster d'écoute", "unite": " min d'écoute" },
+      "reserve.ecoute": { "court": "Boosters en réserve", "long": "Réserve de boosters d'écoute" },
+      "echanges_par_jour": { "court": "Échanges par jour", "long": "Échanges par jour" },
+      "liste_souhaits_max": { "court": "Liste de souhaits", "long": "Liste de souhaits", "unite": " cartes" },
+      "cartes_creees_par_jour": { "court": "Cartes créées par jour", "long": "Cartes créées par jour" },
+      "chance_obtenir_creation_pct": { "court": "Obtenir une carte à sa création", "long": "Chance d'obtenir une carte à sa création", "unite": " %" }
+    }
+  },
+
   "champs": [
     { "motif": "**", "min": 0 },
     { "motif": "**.*_pct", "max": 100 },
 
     { "motif": "boosters.*", "libelle": "{nom}" },
-    { "motif": "boosters.*.cartes", "libelle": "Cartes par booster", "lecture_seule": true,
-      "aide": "Suit le nombre d'emplacements (section Taux de rareté)." },
+    { "motif": "boosters.demo.cartes", "libelle": "Cartes par booster", "min": 1, "max": 12,
+      "aide": "Booster de démo seulement : pour les joueurs, c'est une statistique (section Statistiques du joueur)." },
     { "motif": "boosters.*.par_jour", "libelle": "Boosters par jour", "min": 1 },
-    { "motif": "boosters.*.emplacements", "libelle": "Emplacements", "min": 1, "max": 12,
-      "aide": "Une carte par emplacement. « Taux standard » reprend les taux standard ; sinon, taux propres à l'emplacement." },
+    { "motif": "boosters.*.garanties", "libelle": "Garanties de rareté", "min": 0, "max": 12,
+      "aide": "Les dernières cartes du booster, chacune avec ses taux propres (par exemple Rare ou mieux). Les autres cartes suivent les taux standard ; le booster a au moins autant de cartes que de garanties." },
     { "motif": "boosters.*.filet_legendaire_apres", "libelle": "Légendaire garantie après (boosters)", "min": 1 },
-    { "motif": "boosters.ecoute.minutes_par_booster", "libelle": "Minutes d'écoute par booster", "min": 1 },
     { "motif": "boosters.*.cartes_min", "libelle": "Cartes écoutées nécessaires", "min": 1,
       "aide": "En dessous, le booster « Mon catalogue » est indisponible et l'app explique pourquoi." },
     { "motif": "boosters.*.stickers", "libelle": "Stickers sur l'emballage", "max": 6,
@@ -88,7 +115,6 @@
     { "motif": "boosters.ecoute.plein_rendement_par_jour", "libelle": "Boosters à plein rendement par jour" },
     { "motif": "boosters.ecoute.minutes_par_booster_au_dela", "libelle": "Minutes par booster au-delà", "min": 1 },
     { "motif": "boosters.ecoute.max_par_jour", "libelle": "Maximum par jour" },
-    { "motif": "boosters.ecoute.reserve_max_non_reclames", "libelle": "Boosters non réclamés gardés au maximum" },
 
     { "motif": "raretes.taux_standard", "libelle": "Taux standard (%)", "aide": "Total : 100 %." },
     { "motif": "raretes.taux_standard.*", "decimal": true, "max": 100 },
@@ -141,6 +167,15 @@
     { "motif": "progression.exposant", "libelle": "Courbe : exposant", "decimal": true, "min": 0.1 },
     { "motif": "progression.niveau_max", "libelle": "Niveau maximum", "min": 1, "max": 1000 },
     { "motif": "progression.deblocages", "libelle": "Niveau requis" },
+    { "motif": "progression.statistiques.**", "min": 1,
+      "aide": "Niveau → valeur ; la valeur tient jusqu'au palier suivant. Le palier 1 est obligatoire et la valeur ne baisse jamais avec le niveau (un temps de recharge ne remonte jamais)." },
+    { "motif": "progression.statistiques.cartes_par_booster", "libelle": "Cartes par booster" },
+    { "motif": "progression.statistiques.cartes_par_booster.*", "libelle": "{nom}", "max": 12 },
+    { "motif": "progression.statistiques.recharge", "libelle": "Recharge" },
+    { "motif": "progression.statistiques.recharge.ecoute", "libelle": "Booster d'écoute (minutes d'écoute par booster)" },
+    { "motif": "progression.statistiques.reserve", "libelle": "Réserve (boosters gardés au maximum)" },
+    { "motif": "progression.statistiques.echanges_par_jour", "libelle": "Échanges par jour" },
+    { "motif": "progression.statistiques.liste_souhaits_max", "libelle": "Cartes dans la liste de souhaits au maximum" },
     { "motif": "progression.deblocages.*", "min": 1 },
     { "motif": "progression.deblocages.booster_quotidien", "aide": "Atteint grâce à l'XP de tutoriel, à la fin de la fenêtre explicative." },
     { "motif": "progression.xp.tutoriel", "libelle": "XP de tutoriel (fenêtre explicative)", "min": 1,
@@ -181,12 +216,10 @@
     { "motif": "doublons.carte_recue_par_echange_donne_bonus", "libelle": "Une carte reçue par échange donne le bonus de doublon" },
 
     { "motif": "echanges.amitie_min_heures", "libelle": "Amitié depuis au moins (heures)" },
-    { "motif": "echanges.par_jour", "libelle": "Échanges par jour" },
     { "motif": "echanges.legendaires_par_semaine", "libelle": "Légendaires échangées par semaine" },
     { "motif": "echanges.meme_rarete", "libelle": "Échange entre cartes de même rareté seulement" },
     { "motif": "echanges.dernier_exemplaire_echangeable", "libelle": "Dernier exemplaire échangeable" },
     { "motif": "echanges.xp_par_echange", "libelle": "XP par échange" },
-    { "motif": "echanges.liste_souhaits_max", "libelle": "Cartes dans la liste de souhaits au maximum" },
 
     { "motif": "anti_triche.ecoute_valide_secondes", "libelle": "Écoute valide à partir de (secondes)" },
     { "motif": "anti_triche.morceau_max_par_heure", "libelle": "Écoutes d'un même morceau comptées par heure" },

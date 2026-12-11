@@ -16,6 +16,7 @@ from musytaste.admin import AccesRefuse
 from musytaste.depot import DepotMemoire, DepotSupabase
 from musytaste.suppression import JoueurInconnu
 from musytaste.jeu import CATALOGUE_COMMUN, MON_CATALOGUE, BoosterDejaOuvert, CatalogueTropPetit, ouvrir_booster_quotidien
+from joueurs_de_test import cartes_attendues
 from test_boosters_du_jour import MAINTENANT, REGLAGES, ecoutes_de_chaque_rarete, joueur_avec_ecoutes
 
 ADMIN = "admin-1"
@@ -73,7 +74,7 @@ def test_booster_offert_apres_le_booster_du_jour_sans_changer_le_compte_a_rebour
     [offert] = depot.boosters_offerts(joueur)
     plus_tard = MAINTENANT + timedelta(hours=2)
     ouvert = ouvrir(depot, joueur, catalogue, type_offert, offert, plus_tard)
-    assert len(ouvert) == REGLAGES["boosters"][type_offert]["cartes"]
+    assert len(ouvert) == cartes_attendues(depot, joueur, type_offert, REGLAGES)
     assert depot.boosters_offerts(joueur) == []
     # Le booster du jour reste celui choisi, le suivant arrive toujours à minuit.
     assert jeu.choix_du_jour(depot, joueur, plus_tard, REGLAGES) == MON_CATALOGUE
@@ -264,7 +265,7 @@ def test_le_joueur_ouvre_son_booster_offert_apres_celui_du_jour(base):
     ouvrir_dans_l_app(app, CATALOGUE_COMMUN)
     assert not app.exception
     assert depot.boosters_offerts(joueur) == []
-    assert len(app.session_state["booster"]) == REGLAGES["boosters"][CATALOGUE_COMMUN]["cartes"]
+    assert len(app.session_state["booster"]) == cartes_attendues(depot, joueur, CATALOGUE_COMMUN, REGLAGES)
     app.session_state["booster"] = None
     app.run()
     assert expander(app, "Boosters").label == "Boosters (0)"
@@ -284,7 +285,7 @@ def test_booster_offert_a_un_seul_joueur_qui_l_ouvre_quand_il_veut():
     don = jeu.offrir_booster(avec_admin(depot), ADMIN, joueur, ADMIN, MAINTENANT)
     assert depot.boosters_offerts(joueur) == [don] and depot.boosters_offerts(autre) == []
     ouvert = ouvrir(depot, joueur, catalogue, offert=don, moment=MAINTENANT + timedelta(hours=1))
-    assert len(ouvert) == REGLAGES["boosters"][CATALOGUE_COMMUN]["cartes"]
+    assert len(ouvert) == cartes_attendues(depot, joueur, CATALOGUE_COMMUN, REGLAGES)
     assert depot.boosters_offerts(joueur) == []
     with pytest.raises(BoosterDejaOuvert):
         ouvrir(depot, joueur, catalogue, offert=don)

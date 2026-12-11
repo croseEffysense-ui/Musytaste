@@ -29,33 +29,51 @@ def _total_a_100(taux: dict, nom: str, ordre: list[str]) -> list[str]:
 
 
 def taux_a_100(r: dict) -> list[str]:
-    """Taux standard, taux de chaque emplacement et rareté à la création : 100 % chacun."""
+    """Taux standard, taux de chaque garantie et rareté à la création : 100 % chacun."""
     ordre = r["raretes"]["ordre"]
     problemes = _total_a_100(r["raretes"]["taux_standard"], "Taux standard", ordre)
     for type_booster, booster in r["boosters"].items():
-        for i, emplacement in enumerate(booster["emplacements"], start=1):
-            taux = emplacement.get("taux")
+        for i, garantie in enumerate(booster["garanties"], start=1):
+            taux = garantie.get("taux")
             if taux == "standard":
                 continue
             if not isinstance(taux, dict) or not taux:
-                problemes.append(f"Booster {type_booster}, emplacement {i} : taux absents.")
+                problemes.append(f"Booster {type_booster}, garantie {i} : taux absents.")
                 continue
-            problemes += _total_a_100(taux, f"Booster {type_booster}, emplacement {i}", ordre)
+            problemes += _total_a_100(taux, f"Booster {type_booster}, garantie {i}", ordre)
     for categorie, poids in r["catalogue"]["rarete_creation"].items():
         problemes += _total_a_100(poids, f"Rareté à la création ({categorie})", ordre)
     return problemes
 
 
-def emplacements_des_boosters(r: dict) -> list[str]:
-    """Au moins un emplacement par booster, et `cartes` égal au nombre d'emplacements."""
+def cartes_des_boosters(r: dict) -> list[str]:
+    """Chaque booster a de la place pour ses garanties : la démo à son nombre fixe de cartes, les autres à
+    chaque palier de leur statistique `cartes_par_booster`."""
+    from musytaste.stats_joueur import StatistiqueInconnue, paliers  # import local : pas de dépendance circulaire
+
     problemes = []
     for type_booster, booster in r["boosters"].items():
-        n = len(booster["emplacements"])
-        if n == 0:
-            problemes.append(f"Booster {type_booster} : il faut au moins un emplacement.")
-        if booster.get("cartes", n) != n:
-            problemes.append(f"Booster {type_booster} : {booster['cartes']} cartes annoncées pour {n} emplacements.")
+        garanties = len(booster["garanties"])
+        if type_booster == "demo":
+            valeurs = [booster["cartes"]]
+        else:
+            try:
+                valeurs = [v for _, v in paliers(f"cartes_par_booster.{type_booster}", r)]
+            except StatistiqueInconnue:
+                problemes.append(f"Booster {type_booster} : il lui faut une statistique « cartes par booster ».")
+                continue
+        if any(not isinstance(v, int) or v < max(1, garanties) for v in valeurs):
+            problemes.append(
+                f"Booster {type_booster} : il faut au moins {max(1, garanties)} carte(s) (une par garantie, au moins une)."
+            )
     return problemes
+
+
+def statistiques_du_joueur(r: dict) -> list[str]:
+    """Statistiques du joueur (section 6.6) : voir `stats_joueur.erreurs`."""
+    from musytaste.stats_joueur import erreurs
+
+    return erreurs(r)
 
 
 def reserves_de_tirage(r: dict) -> list[str]:
@@ -236,7 +254,7 @@ def parcours(r: dict) -> list[str]:
     return problemes
 
 
-REGLES = (taux_a_100, emplacements_des_boosters, reserves_de_tirage, maitrise, xp, vinyles,
+REGLES = (taux_a_100, cartes_des_boosters, statistiques_du_joueur, reserves_de_tirage, maitrise, xp, vinyles,
           boosters_du_jour, boosters_d_ecoute, tirage, pseudo, deblocages, parcours, cartes_resistantes)
 
 

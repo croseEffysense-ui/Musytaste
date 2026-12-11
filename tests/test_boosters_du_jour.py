@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from musytaste import coherence, jeu, stickers
-from musytaste.booster import reserve_de_repli, par_rarete, tirer_booster
+from musytaste.booster import emplacements as booster_emplacements, reserve_de_repli, par_rarete, tirer_booster
 from musytaste.catalogue import Carte, Entite, cartes
 from musytaste.collection import MASQUE
 from musytaste.depot import BoosterEnCours, DepotMemoire
@@ -26,7 +26,8 @@ from musytaste.jeu import (
 )
 from musytaste.maitrise import cartes_ecoutees
 from musytaste.reglages import charger
-from joueurs_de_test import debloquer_boosters
+from musytaste.stats_joueur import stat_joueur
+from joueurs_de_test import cartes_attendues, debloquer_boosters
 
 REGLAGES = charger()
 ORDRE = REGLAGES["raretes"]["ordre"]
@@ -164,7 +165,7 @@ def test_nombre_de_cartes_xp_et_vinyles_de_chaque_booster_du_jour(type_booster):
     avant = depot.xp_joueur(joueur)
     ouvert = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT,
                                       type_booster=type_booster)
-    assert len(ouvert) == REGLAGES["boosters"][type_booster]["cartes"]
+    assert len(ouvert) == cartes_attendues(depot, joueur, type_booster, REGLAGES)
     assert ouvert.type_booster == type_booster
     # même XP pour les deux
     assert depot.xp_joueur(joueur) - avant == REGLAGES["progression"]["xp"]["booster_quotidien"]
@@ -250,15 +251,15 @@ def test_mon_catalogue_s_ouvre_au_minimum_exact():
         **REGLAGES["boosters"][MON_CATALOGUE], "cartes_min": 6}}}
     ouvert = ouvrir_booster_quotidien(depot, joueur, catalogue, reglages, random.Random(1), MAINTENANT,
                                       type_booster=MON_CATALOGUE)
-    assert len(ouvert) == REGLAGES["boosters"][MON_CATALOGUE]["cartes"]  # doublons possibles, jamais de plantage
+    assert len(ouvert) == cartes_attendues(depot, joueur, MON_CATALOGUE, REGLAGES)  # doublons possibles, jamais de plantage
 
 
 @pytest.mark.parametrize("type_booster", jeu.TYPES_QUOTIDIENS)
 def test_catalogue_minuscule_ou_vide_sans_plantage(type_booster):
     une = [Carte("morceau:t:1", "Seule", "morceau", "Morceau", "commune")]
     for graine in range(50):
-        assert len(tirer_booster(type_booster, une, REGLAGES, random.Random(graine), perimetre={"morceau:t:1"})) == \
-            REGLAGES["boosters"][type_booster]["cartes"]
+        assert len(tirer_booster(type_booster, une, REGLAGES, random.Random(graine), perimetre={"morceau:t:1"},
+                                 niveau=1)) == stat_joueur(f"cartes_par_booster.{type_booster}", 1, REGLAGES)
     depot, joueur, _ = joueur_avec_ecoutes([])
     with pytest.raises(CatalogueVide):
         ouvrir_booster_quotidien(depot, joueur, [], REGLAGES, random.Random(1), MAINTENANT, type_booster=type_booster)
@@ -268,8 +269,8 @@ def test_catalogue_minuscule_ou_vide_sans_plantage(type_booster):
 
 
 def taux_attendus(type_booster: str) -> dict[str, float]:
-    """Part de chaque rareté par carte : la moyenne des taux de ses emplacements."""
-    emplacements = REGLAGES["boosters"][type_booster]["emplacements"]
+    """Part de chaque rareté par carte : la moyenne des taux de ses emplacements (au niveau 1)."""
+    emplacements = booster_emplacements(type_booster, 1, REGLAGES)
     attendus = {r: 0.0 for r in ORDRE}
     for emplacement in emplacements:
         taux = REGLAGES["raretes"]["taux_standard"] if emplacement["taux"] == "standard" else emplacement["taux"]
@@ -285,7 +286,7 @@ def test_simulation_1000_boosters_par_type(type_booster):
     rng = random.Random(2026)
     vus = {r: 0 for r in ORDRE}
     for _ in range(1000):
-        tirees = tirer_booster(type_booster, catalogue, REGLAGES, rng, perimetre=perimetre)
+        tirees = tirer_booster(type_booster, catalogue, REGLAGES, rng, perimetre=perimetre, niveau=1)
         if perimetre is not None:
             assert {c.id for c in tirees} <= perimetre
         for carte in tirees:
@@ -366,10 +367,10 @@ def test_moins_de_stickers_quand_le_perimetre_est_petit_et_rotation_bornee():
 def test_les_stickers_ne_changent_pas_le_tirage():
     """Les stickers ont leur propre générateur : afficher l'emballage ne dit rien des cartes à venir."""
     depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
-    sans = tirer_booster(CATALOGUE_COMMUN, catalogue, REGLAGES, random.Random(9))
+    sans = tirer_booster(CATALOGUE_COMMUN, catalogue, REGLAGES, random.Random(9), niveau=1)
     rng = random.Random(9)
     jeu.stickers_du_jour(CATALOGUE_COMMUN, joueur, catalogue, {}, {}, {}, MAINTENANT, REGLAGES)
-    assert tirer_booster(CATALOGUE_COMMUN, catalogue, REGLAGES, rng) == sans
+    assert tirer_booster(CATALOGUE_COMMUN, catalogue, REGLAGES, rng, niveau=1) == sans
 
 
 # --- Réglages et base ---

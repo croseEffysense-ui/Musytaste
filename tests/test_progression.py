@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from musytaste import progression
-from musytaste.booster import taux_emplacement, tirer_rarete
+from musytaste import deblocages, progression
+from musytaste.booster import emplacements, taux_emplacement, tirer_rarete
 from musytaste.catalogue import cartes, lot_depuis_ecoutes
 from musytaste.depot import DepotMemoire
 from musytaste.ecoutes import AlbumSource, ArtisteSource, Ecoute, MorceauSource
@@ -22,7 +22,8 @@ from musytaste.jeu import (
 from musytaste.maitrise import Maitrise
 from musytaste.progression import GainXP, etat_niveau, xp_pour_niveau
 from musytaste.reglages import charger
-from joueurs_de_test import boosters_des_le_niveau_1
+from musytaste.stats_joueur import stat_joueur
+from joueurs_de_test import boosters_des_le_niveau_1, boosters_ecoute_par_jour, minutes_d_ecoute
 
 # Ces tests comptent l'XP au point près, avec des joueurs neufs (niveau 1).
 REGLAGES = boosters_des_le_niveau_1(charger())
@@ -236,6 +237,8 @@ def simuler(profil: dict, rng: random.Random) -> dict[int, int]:
 
     Tirages réels des raretés dans un catalogue fictif : la part de cartes nouvelles baisse à mesure
     que la collection se remplit. Les sources pas encore codées sont modélisées avec leurs montants.
+    Statistiques du joueur au niveau du début de chaque jour : cartes par booster, boosters d'écoute (minutes
+    d'écoute du profil, fixes), échanges par jour (une fois débloqués).
     """
     conf = PROG["simulation"]
     poids = REGLAGES["catalogue"]["rarete_creation"]["morceau"]
@@ -243,16 +246,16 @@ def simuler(profil: dict, rng: random.Random) -> dict[int, int]:
     par_rarete: dict[str, list[int]] = {}
     for i, rarete in enumerate(raretes_catalogue):
         par_rarete.setdefault(rarete, []).append(i)
-    boosters = REGLAGES["boosters"]
-    ecoute_par_jour = min(profil["boosters_ecoute_par_jour"], boosters["ecoute"]["max_par_jour"])
+    minutes = minutes_d_ecoute(profil, REGLAGES)
 
     possedees: set[int] = set()
     xp, jours, niveau = 0, {}, 1
     for jour in range(1, conf["jours_max"] + 1):
+        ecoute_par_jour = boosters_ecoute_par_jour(minutes, niveau, REGLAGES)
         tirages = ["catalogue_commun"] + ["ecoute"] * ecoute_par_jour
         nouvelles = {}
         for type_booster in tirages:
-            for emplacement in boosters[type_booster]["emplacements"]:
+            for emplacement in emplacements(type_booster, niveau, REGLAGES):
                 rarete = tirer_rarete(taux_emplacement(emplacement, REGLAGES), rng)
                 carte = rng.choice(par_rarete.get(rarete) or range(len(raretes_catalogue)))
                 if carte not in possedees:
@@ -262,7 +265,9 @@ def simuler(profil: dict, rng: random.Random) -> dict[int, int]:
         xp += min(ecoute_par_jour, XP["booster_ecoute_max_par_jour"]) * XP["booster_ecoute"]
         xp += sum(g.montant for g in progression.gains_nouvelles_cartes(nouvelles, REGLAGES))
         xp += min(profil["missions_par_jour"], XP["missions_par_jour"]) * XP["mission_quotidienne"]
-        xp += min(profil["echanges_par_jour"], REGLAGES["echanges"]["par_jour"]) * REGLAGES["echanges"]["xp_par_echange"]
+        if deblocages.est_debloque("echanges", niveau, REGLAGES):
+            echanges = min(profil["echanges_par_jour"], stat_joueur("echanges_par_jour", niveau, REGLAGES))
+            xp += echanges * REGLAGES["echanges"]["xp_par_echange"]
         for palier, frequence in profil["paliers_par_jour"].items():
             fois = int(frequence) + (rng.random() < frequence % 1)
             xp += fois * XP["palier_maitrise"][palier]
@@ -307,6 +312,29 @@ def test_simulation_gros_auditeur_a_peine_plus_rapide(progressions):
     for niveau in (10, 25, 50):
         assert gros[niveau] <= regulier[niveau]
         assert regulier[niveau] <= 1.5 * gros[niveau]
+
+
+def cartes_par_jour(profil: dict, niveau: int) -> int:
+    """Cartes tirées en un jour par un profil (booster du jour « Catalogue commun » et boosters d'écoute)."""
+    ecoute = boosters_ecoute_par_jour(minutes_d_ecoute(profil, REGLAGES), niveau, REGLAGES)
+    return len(emplacements("catalogue_commun", niveau, REGLAGES)) + ecoute * len(emplacements("ecoute", niveau, REGLAGES))
+
+
+def test_cartes_gagnees_par_jour_du_niveau_1_au_niveau_max_sans_emballement(progressions):
+    """Statistiques du joueur : le nombre de cartes par jour monte avec le niveau, sans s'emballer (au plus
+    `cartes_par_jour_rapport_max` fois celui du niveau 1). Rapport (pytest -s) : niveau, cartes par jour et
+    jour où le joueur régulier atteint ce niveau."""
+    rapport_max = PROG["simulation"]["cartes_par_jour_rapport_max"]
+    print("\nCartes par jour (régulier / gros auditeur / léger) et jour atteint par le régulier")
+    for nom, profil in PROG["simulation"]["profils"].items():
+        serie = [cartes_par_jour(profil, n) for n in range(1, MAX + 1)]
+        assert all(a <= b for a, b in zip(serie, serie[1:])), nom  # jamais moins de cartes en montant
+        assert serie[-1] <= rapport_max * serie[0], f"{nom} : emballement ({serie[0]} → {serie[-1]} cartes par jour)"
+    regulier = progressions["regulier"]
+    for niveau in sorted({1, 5, 10, 15, 20, 25, 30, 35, 40, 45, MAX}):
+        print(f"  niveau {niveau:>2} : " + " / ".join(
+            f"{cartes_par_jour(p, niveau):>2}" for p in PROG["simulation"]["profils"].values()
+        ) + f" cartes · jour {regulier.get(niveau, 1)}")
 
 
 def test_reglages_d_xp_coherents():

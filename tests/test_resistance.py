@@ -234,7 +234,7 @@ def test_l_avance_rapide_ignore_les_taps():
 def test_booster_de_demo_avec_taps_sans_base():
     jeu = jeu_de_demo(REGLAGES)
     booster = ouvrir_booster_demo(jeu, REGLAGES, random.Random(5))
-    assert len(booster) == len(REGLAGES["boosters"]["demo"]["emplacements"]) == len(booster.taps)
+    assert len(booster) == REGLAGES["boosters"]["demo"]["cartes"] == len(booster.taps)
     assert not hasattr(booster, "vinyles") and not hasattr(booster, "booster_id")  # rien en base
     reglages = avec_table({r: [0, 100] for r in ORDRE})
     assert set(ouvrir_booster_demo(jeu, reglages, random.Random(5)).taps) == {2}

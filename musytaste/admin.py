@@ -19,11 +19,13 @@ from pathlib import Path
 from musytaste.coherence import incoherences
 from musytaste.reglages import appliquer, lire
 from musytaste.resistance import erreurs_table
+from musytaste.stats_joueur import RACINE as RACINE_STATISTIQUES, est_table_de_paliers
 
 CHEMIN_PRESENTATION = Path(__file__).resolve().parent.parent / "config" / "reglages_admin.json"
 SECTION_AUTRES = "Autres"
 DEFAUT = "__valeur_par_defaut__"  # dans un brouillon : revenir à la valeur de reglages.json
 TABLE_TAPS = "taps_pour_retourner"  # nom de la table des cartes qui résistent (genre « taps »)
+GARANTIES = "garanties"  # emplacements à taux propres d'un booster (genre « garanties »)
 
 
 class AccesRefuse(PermissionError):
@@ -40,12 +42,12 @@ class ReglagesRefuses(ValueError):
 
 @dataclass(frozen=True)
 class Champ:
-    chemin: str          # ex. "boosters.quotidien.par_jour"
+    chemin: str          # ex. "boosters.mon_catalogue.cartes_min"
     section: str
     groupe: str          # libellés des parents, ex. "Booster quotidien" ; vide au premier niveau
     libelle: str
     aide: str
-    genre: str           # "nombre", "booleen", "texte", "choix", "liste", "emplacements" ou "taps"
+    genre: str           # "nombre", "booleen", "texte", "choix", "liste", "garanties", "taps" ou "paliers"
     defaut: object
     decimal: bool = False
     min: float | None = None
@@ -142,12 +144,14 @@ def champs(defauts: dict, presentation: dict | None = None) -> list[Champ]:
             props = _proprietes(chemin, presentation)
             if cle == TABLE_TAPS and isinstance(valeur, dict):
                 genre = "taps"  # tableau raretés × taps, modifié d'un bloc (pas une liste par rareté)
+            elif chemin.startswith(RACINE_STATISTIQUES + ".") and est_table_de_paliers(valeur):
+                genre = "paliers"  # statistique du joueur : niveau → valeur, modifiée d'un bloc
             elif isinstance(valeur, dict):
                 # Le premier niveau (« boosters », « tirage »…) est déjà dit par la section.
                 parcourir(valeur, chemin + ".", groupes + ((props["libelle"],) if prefixe else ()))
                 continue
-            elif cle == "emplacements" and isinstance(valeur, list):
-                genre = "emplacements"
+            elif cle == GARANTIES and isinstance(valeur, list):
+                genre = "garanties"
             elif isinstance(valeur, list) and valeur and all(_est_nombre(v) for v in valeur):
                 genre = "liste"
             elif isinstance(valeur, bool):
@@ -209,26 +213,26 @@ def _erreur_nombre(champ: Champ, valeur, nom: str) -> str | None:
     return None
 
 
-def _erreurs_emplacements(champ: Champ, valeur, nom: str, ordre: list[str]) -> list[str]:
+def _erreurs_garanties(champ: Champ, valeur, nom: str, ordre: list[str]) -> list[str]:
     if not isinstance(valeur, list):
-        return [f"{nom} : une liste d'emplacements est attendue."]
+        return [f"{nom} : une liste de garanties est attendue."]
     erreurs = []
     if champ.min is not None and len(valeur) < champ.min:
-        erreurs.append(f"{nom} : au moins {champ.min:g} emplacement(s).")
+        erreurs.append(f"{nom} : au moins {champ.min:g} garantie(s).")
     if champ.max is not None and len(valeur) > champ.max:
-        erreurs.append(f"{nom} : au plus {champ.max:g} emplacements.")
+        erreurs.append(f"{nom} : au plus {champ.max:g} garanties.")
     for i, emplacement in enumerate(valeur, start=1):
         taux = emplacement.get("taux") if isinstance(emplacement, dict) else None
         if taux == "standard":
             continue
         if not isinstance(taux, dict) or not taux:
-            erreurs.append(f"{nom}, emplacement {i} : « standard » ou des taux par rareté sont attendus.")
+            erreurs.append(f"{nom}, garantie {i} : « standard » ou des taux par rareté sont attendus.")
             continue
         for rarete, t in taux.items():
             if rarete not in ordre:
-                erreurs.append(f"{nom}, emplacement {i} : rareté inconnue « {rarete} ».")
+                erreurs.append(f"{nom}, garantie {i} : rareté inconnue « {rarete} ».")
             elif not _est_nombre(t) or not 0 <= t <= 100:
-                erreurs.append(f"{nom}, emplacement {i} : le taux {_nom(rarete, charger_presentation())} est entre 0 et 100 %.")
+                erreurs.append(f"{nom}, garantie {i} : le taux {_nom(rarete, charger_presentation())} est entre 0 et 100 %.")
     return erreurs
 
 
@@ -241,6 +245,20 @@ def _erreurs_taps(champ: Champ, valeur, ordre: list[str]) -> list[str]:
             erreurs.append(f"{champ.libelle} : au moins {champ.min:g} colonne(s) de tap.")
         if champ.max is not None and colonnes > champ.max:
             erreurs.append(f"{champ.libelle} : au plus {champ.max:g} colonnes de tap.")
+    return erreurs
+
+
+def _erreurs_paliers(champ: Champ, valeur, nom: str, niveau_max: int) -> list[str]:
+    """Table niveau → valeur : niveaux entiers de 1 au niveau maximum, valeurs dans les bornes du champ
+    (palier 1 et progression : règle de cohérence `stats_joueur.erreurs`)."""
+    if not isinstance(valeur, dict) or not valeur:
+        return [f"{nom} : au moins un palier (niveau → valeur) est attendu."]
+    erreurs = []
+    for niveau, v in valeur.items():
+        if not (isinstance(niveau, str) and niveau.isdigit() and 1 <= int(niveau) <= niveau_max):
+            erreurs.append(f"{nom} : « {niveau} » n'est pas un niveau entre 1 et {niveau_max}.")
+        elif e := _erreur_nombre(champ, v, f"{nom} (niveau {niveau})"):
+            erreurs.append(e)
     return erreurs
 
 
@@ -262,7 +280,9 @@ def erreurs_valeur(champ: Champ, valeur, reglages: dict) -> list[str]:
         return [e for i, v in enumerate(valeur) if (e := _erreur_nombre(champ, v, f"{nom} ({champ.elements[i]})"))]
     if champ.genre == "taps":
         return _erreurs_taps(champ, valeur, reglages["raretes"]["ordre"])
-    return _erreurs_emplacements(champ, valeur, nom, reglages["raretes"]["ordre"])
+    if champ.genre == "paliers":
+        return _erreurs_paliers(champ, valeur, nom, reglages["progression"]["niveau_max"])
+    return _erreurs_garanties(champ, valeur, nom, reglages["raretes"]["ordre"])
 
 
 def valider(defauts: dict, modifiees: dict) -> list[str]:

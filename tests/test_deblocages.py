@@ -25,7 +25,7 @@ from musytaste.catalogue import cartes
 from musytaste.depot import DepotMemoire
 from musytaste.ecoutes import ecoutes_simulees
 from musytaste.reglages import appliquer, charger
-from joueurs_de_test import debloquer_boosters
+from joueurs_de_test import cartes_attendues, debloquer_boosters
 
 REGLAGES = charger()
 TABLE = REGLAGES["progression"]["deblocages"]
@@ -149,7 +149,7 @@ def test_ouvrir_un_booster_du_jour_au_niveau_requis():
     debloquer_boosters(depot, joueur, REGLAGES)
     assert jeu.niveau_du_joueur(depot, joueur, REGLAGES) == niveau_requis("booster_quotidien", REGLAGES)
     ouvert = jeu.ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT)
-    assert len(ouvert) == REGLAGES["boosters"][jeu.CATALOGUE_COMMUN]["cartes"]
+    assert len(ouvert) == cartes_attendues(depot, joueur, jeu.CATALOGUE_COMMUN, REGLAGES)
 
 
 def test_booster_offert_et_booster_de_test_libres_de_niveau():

@@ -54,28 +54,17 @@
 
   "boosters": {
     "mon_catalogue": {
-      "cartes": 5,
       "cartes_min": 5,
       "stickers": 3,
-      "emplacements": [
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
+      "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
         { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
       ],
       "filet_legendaire_apres": 25
     },
     "catalogue_commun": {
-      "cartes": 8,
       "stickers": 4,
-      "emplacements": [
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
+      "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
         { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
       ],
@@ -84,24 +73,16 @@
     "demo": {
       "cartes": 6,
       "stickers": 4,
-      "emplacements": [
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
+      "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
         { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
       ]
     },
     "ecoute": {
-      "cartes": 2,
-      "minutes_par_booster": 60,
       "plein_rendement_par_jour": 4,
       "minutes_par_booster_au_dela": 120,
       "max_par_jour": 6,
-      "reserve_max_non_reclames": 2,
-      "emplacements": [
-        { "taux": "standard" },
+      "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } }
       ]
     }
@@ -147,7 +128,7 @@
       "ecoute": { "probabilite_pct": 25, "montants": { "5": 80, "15": 18, "50": 2 }, "minimum": 1 }
     },
     "simulation": {
-      "explication": "Hypothèses de la simulation des gains (tests/test_vinyles.py), pas des règles du jeu. Les profils sont ceux de progression.simulation ; le booster d'écoute, pas encore codé, est modélisé avec ses emplacements et son bonus.",
+      "explication": "Hypothèses de la simulation des gains (tests/test_vinyles.py), pas des règles du jeu. Les profils sont ceux de progression.simulation ; le booster d'écoute, pas encore codé, est modélisé avec ses cartes (statistique du joueur), ses garanties et son bonus.",
       "tailles_catalogue": [3000, 800],
       "jours": 150,
       "graines": 30
@@ -170,12 +151,10 @@
 
   "echanges": {
     "amitie_min_heures": 48,
-    "par_jour": 3,
     "legendaires_par_semaine": 1,
     "meme_rarete": true,
     "dernier_exemplaire_echangeable": false,
-    "xp_par_echange": 30,
-    "liste_souhaits_max": 10
+    "xp_par_echange": 30
   },
 
   "progression": {
@@ -215,11 +194,29 @@
       "reserve_moments_historiques": 40,
       "prestige_holo_prisme": 50
     },
+    "statistiques": {
+      "explication": "Statistiques du joueur (section 6.6) : pour chacune, niveau → valeur ; la valeur tient jusqu'au palier suivant. Le palier « 1 » est obligatoire. Une valeur ne baisse jamais avec le niveau, sauf un temps de recharge, qui ne remonte jamais.",
+      "cartes_par_booster": {
+        "explication": "Hors démo (boosters.demo.cartes). Un booster de N cartes a N − (nombre de garanties) emplacements au taux standard, puis ses garanties (boosters.<type>.garanties) en dernier.",
+        "mon_catalogue": { "1": 5, "10": 6, "25": 7 },
+        "catalogue_commun": { "1": 8, "10": 9, "25": 10 },
+        "ecoute": { "1": 2, "25": 3 }
+      },
+      "recharge": {
+        "ecoute": { "1": 60, "15": 50, "35": 45 }
+      },
+      "reserve": {
+        "ecoute": { "1": 2, "20": 3, "40": 4 }
+      },
+      "echanges_par_jour": { "1": 3, "20": 4, "40": 5 },
+      "liste_souhaits_max": { "1": 10, "10": 15, "25": 20, "40": 25 }
+    },
     "saison_semaines": 10,
     "simulation": {
       "explication": "Hypothèses du test de progression (tests/test_progression.py), pas des règles du jeu. Les sources pas encore codées (booster d'écoute, missions, échanges) sont modélisées avec leurs montants de la section 6.1 ; sets et série de jours ne sont pas modélisés.",
       "taille_catalogue": 3000,
       "jours_max": 1500,
+      "cartes_par_jour_rapport_max": 1.5,
       "profils": {
         "regulier": {
           "explication": "~380 XP par jour : booster du jour, 4 boosters d'écoute, 2 missions, 2 échanges",

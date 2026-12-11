@@ -143,7 +143,7 @@ def test_booster_de_demo_sans_aucun_effet_en_base():
     cartes = demo.jeu_de_demo(REGLAGES)
     for graine in range(200):  # « à l'infini » : chaque ouverture est un tirage pur
         tirees = tirer_booster("demo", cartes, REGLAGES, random.Random(graine))
-        assert len(tirees) == len(REGLAGES["boosters"]["demo"]["emplacements"])
+        assert len(tirees) == REGLAGES["boosters"]["demo"]["cartes"]
         assert all(t in cartes and t.tirages == 0 for t in tirees)  # tirage pur : aucun dépôt en jeu
 
 
@@ -390,7 +390,7 @@ def test_visiteur_booster_de_demo_a_l_infini_sans_rien_ecrire(base):
     avant = etat(base[0])
     for _ in range(5):
         ouvrir(app)
-        assert len(booster(app)["cartes"]) == len(REGLAGES["boosters"]["demo"]["emplacements"])
+        assert len(booster(app)["cartes"]) == REGLAGES["boosters"]["demo"]["cartes"]
         assert all(c.id.split(":", 1)[1].startswith("demo:") for c in app.session_state["booster"])
         next(b for b in app.button if b.label == "Nouveau booster (démo)").click().run()
     assert etat(base[0]) == avant  # ni joueur, ni booster, ni XP, ni Vinyles, ni compteur de tirages

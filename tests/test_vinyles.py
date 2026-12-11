@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from musytaste import vinyles
-from musytaste.booster import taux_emplacement, tirer_rarete
+from musytaste.booster import emplacements, taux_emplacement, tirer_rarete
 from musytaste.catalogue import Carte
 from musytaste.depot import BoosterEnCours, DepotMemoire
 from musytaste.jeu import (
@@ -20,7 +20,7 @@ from musytaste.jeu import (
     ouvrir_booster_quotidien,
 )
 from musytaste.reglages import charger
-from joueurs_de_test import debloquer_boosters
+from joueurs_de_test import boosters_ecoute_par_jour, cartes_attendues, debloquer_boosters, minutes_d_ecoute
 from musytaste.vinyles import MouvementVinyles, SoldeInsuffisant
 
 REGLAGES = charger()
@@ -166,7 +166,7 @@ def test_frequence_et_moyenne_du_bonus_sur_100_000_boosters():
 def test_le_bonus_ne_prend_pas_la_place_d_une_carte():
     depot, joueur = nouveau_joueur()
     booster = ouvrir_booster_quotidien(depot, joueur, [COMMUNE, RARE], avec_bonus_certain(), random.Random(1), MAINTENANT)
-    assert len(booster) == len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"])
+    assert len(booster) == cartes_attendues(depot, joueur, "catalogue_commun", REGLAGES)
     assert all(isinstance(c, Carte) for c in booster)
     assert [m.source for m in booster.vinyles][-1] == "bonus_booster"
 
@@ -216,7 +216,8 @@ def test_boosters_de_test_ont_chacun_leur_cle():
     for _ in range(2):
         ouvrir_booster_quotidien(depot, joueur, [COMMUNE], sans_bonus(), random.Random(1), MAINTENANT, ignorer_limite=True)
     minimum = BONUS["catalogue_commun"]["minimum"]
-    assert depot.vinyles_joueur(joueur) == (2 * len(REGLAGES["boosters"]["catalogue_commun"]["emplacements"]) - 1) * 5 + 2 * minimum
+    cartes = cartes_attendues(depot, joueur, "catalogue_commun", REGLAGES)
+    assert depot.vinyles_joueur(joueur) == (2 * cartes - 1) * 5 + 2 * minimum
 
 
 def test_un_seul_booster_a_la_fois():
@@ -333,26 +334,38 @@ def test_apercu_jamais_sous_zero():
 # --- Simulation des gains et coût de fabrication (2.2) ---
 
 
-def simuler(profil: dict, taille_catalogue: int, rng: random.Random) -> list[int]:
+def niveaux_par_jour(profil: dict, jours: int) -> dict[int, int]:
+    """Niveau du profil au début de chaque jour, d'après la simulation de progression (même graine)."""
+    from test_progression import simuler as simuler_progression
+
+    atteints = simuler_progression(profil, random.Random(7))
+    niveaux, niveau = {}, 1
+    for jour in range(1, jours + 1):
+        niveaux[jour] = niveau
+        niveau = max([niveau] + [n for n, j in atteints.items() if j <= jour])
+    return niveaux
+
+
+def simuler(profil: dict, taille_catalogue: int, rng: random.Random, niveaux: dict[int, int]) -> list[int]:
     """Vinyles gagnés chaque jour par un profil (jour 1 = premier jour de jeu).
 
     Tirages réels des raretés dans un catalogue fictif, carte uniforme dans sa rareté : la part de
     doublons monte à mesure que la collection se remplit. Le booster d'écoute (pas encore codé) est
-    modélisé avec ses emplacements et son bonus.
+    modélisé avec ses cartes, ses garanties et son bonus. Le niveau de chaque jour est celui de la simulation
+    de progression du même profil (`niveaux_par_jour`) : il donne les statistiques du joueur.
     """
     poids = REGLAGES["catalogue"]["rarete_creation"]["morceau"]
     raretes = rng.choices(list(poids), weights=list(poids.values()), k=taille_catalogue)
     par_rarete: dict[str, list[int]] = {}
     for i, rarete in enumerate(raretes):
         par_rarete.setdefault(rarete, []).append(i)
-    boosters = REGLAGES["boosters"]
-    ecoute_par_jour = min(profil["boosters_ecoute_par_jour"], boosters["ecoute"]["max_par_jour"])
+    minutes = minutes_d_ecoute(profil, REGLAGES)
     possedees: set[int] = set()
     gains = []
-    for _ in range(REGLAGES["vinyles"]["simulation"]["jours"]):
-        jour = 0
-        for type_booster in ["catalogue_commun"] + ["ecoute"] * ecoute_par_jour:
-            for emplacement in boosters[type_booster]["emplacements"]:
+    for numero in range(1, REGLAGES["vinyles"]["simulation"]["jours"] + 1):
+        jour, niveau = 0, niveaux[numero]
+        for type_booster in ["catalogue_commun"] + ["ecoute"] * boosters_ecoute_par_jour(minutes, niveau, REGLAGES):
+            for emplacement in emplacements(type_booster, niveau, REGLAGES):
                 rarete = tirer_rarete(taux_emplacement(emplacement, REGLAGES), rng)
                 carte = rng.choice(par_rarete[rarete])
                 if carte in possedees:
@@ -379,7 +392,8 @@ def simulations():
     resultats = {}
     for taille in conf["tailles_catalogue"]:
         for nom, profil in REGLAGES["progression"]["simulation"]["profils"].items():
-            series = [simuler(profil, taille, random.Random(graine)) for graine in range(conf["graines"])]
+            niveaux = niveaux_par_jour(profil, conf["jours"])
+            series = [simuler(profil, taille, random.Random(graine), niveaux) for graine in range(conf["graines"])]
             resultats[(nom, taille)] = [sum(jour) / len(series) for jour in zip(*series)]
     return resultats
 

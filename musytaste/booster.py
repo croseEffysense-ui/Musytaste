@@ -12,18 +12,42 @@ Repli, sans jamais réduire la rareté tant que le catalogue en a de quoi (`rese
 4. dernier recours (catalogue sans cette rareté ni mieux) : tout le catalogue.
 Un catalogue vide donne un booster vide.
 
+Emplacements : un booster de N cartes (statistique du joueur `cartes_par_booster`, fixe pour la démo) a
+N − (nombre de garanties) emplacements au taux standard, puis ses garanties de rareté en dernier.
+
 Usure : à l'intérieur de sa rareté, une carte souvent tirée (tous joueurs confondus) pèse moins.
 Pitié : chaque booster sans carte de la rareté visée (Épique) augmente un peu ses chances au suivant.
 """
 
 import random
 
+from musytaste import stats_joueur
 from musytaste.catalogue import Carte
+
+STANDARD = {"taux": "standard"}
+DEMO = "demo"  # le booster de démo a un nombre de cartes fixe (pas de joueur, donc pas de niveau)
 
 
 def taux_emplacement(emplacement: dict, reglages: dict) -> dict:
     taux = emplacement["taux"]
     return reglages["raretes"]["taux_standard"] if taux == "standard" else taux
+
+
+def nombre_de_cartes(type_booster: str, niveau: int | None, reglages: dict) -> int:
+    """Cartes d'un booster : la statistique du joueur à son niveau ; nombre fixe pour la démo."""
+    if type_booster == DEMO:
+        return reglages["boosters"][DEMO]["cartes"]
+    if niveau is None:
+        raise ValueError(f"Booster {type_booster!r} : le niveau du joueur est nécessaire pour compter ses cartes.")
+    return stats_joueur.stat_joueur(f"cartes_par_booster.{type_booster}", niveau, reglages)
+
+
+def emplacements(type_booster: str, niveau: int | None, reglages: dict) -> list[dict]:
+    """Emplacements au taux standard, puis les garanties du booster dans l'ordre. Plus de cartes : plus
+    d'emplacements standard ; les garanties ne changent pas."""
+    garanties = reglages["boosters"][type_booster]["garanties"]
+    standard = max(0, nombre_de_cartes(type_booster, niveau, reglages) - len(garanties))
+    return [STANDARD] * standard + list(garanties)
 
 
 def tirer_rarete(taux: dict, rng: random.Random) -> str:
@@ -107,17 +131,18 @@ def reserve_de_repli(
 
 def tirer_booster(
     type_booster: str, catalogue: list[Carte], reglages: dict, rng: random.Random, bonus: float = 0,
-    perimetre: set[str] | None = None,
+    perimetre: set[str] | None = None, niveau: int | None = None,
 ) -> list[Carte]:
     """`bonus` : points de pitié du joueur (voir `bonus_pitie`) ; 0 pour le booster de démonstration.
-    `perimetre` : identifiants des cartes où tirer d'abord ; None : tout le catalogue."""
+    `perimetre` : identifiants des cartes où tirer d'abord ; None : tout le catalogue.
+    `niveau` : niveau du joueur, qui donne le nombre de cartes (inutile pour la démo)."""
     if not catalogue:
         return []
     groupes = par_rarete(catalogue)
     dans_perimetre = groupes if perimetre is None else par_rarete([c for c in catalogue if c.id in perimetre])
 
     cartes = []
-    for emplacement in reglages["boosters"][type_booster]["emplacements"]:
+    for emplacement in emplacements(type_booster, niveau, reglages):
         rarete = tirer_rarete(taux_avec_pitie(taux_emplacement(emplacement, reglages), bonus, reglages), rng)
         reserve = reserve_de_repli(rarete, dans_perimetre, groupes, catalogue, reglages)
         cartes.append(rng.choices(reserve, weights=[poids_carte(c, reglages) for c in reserve], k=1)[0])

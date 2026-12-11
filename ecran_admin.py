@@ -15,9 +15,10 @@ import streamlit as st
 from musytaste import admin, jeu, resistance
 from musytaste.admin import DEFAUT, AccesRefuse, Champ, ReglagesRefuses
 from musytaste.reglages import appliquer
+from musytaste.stats_joueur import est_table_de_paliers
 
 BROUILLON = "admin_brouillon"
-VERSION = "admin_version"  # change pour recréer les champs (annuler, valeur par défaut, emplacement ajouté)
+VERSION = "admin_version"  # change pour recréer les champs (annuler, valeur par défaut, garantie ajoutée)
 HISTORIQUE_AFFICHE = 20    # dernières modifications montrées (affichage, pas une règle de jeu)
 
 
@@ -29,13 +30,15 @@ def texte_valeur(valeur) -> str:
         return "oui" if valeur else "non"
     if isinstance(valeur, (int, float)):
         return f"{valeur:g}"
+    if est_table_de_paliers(valeur):
+        # Statistique du joueur : « niv. 1 : 5 · niv. 10 : 6 »
+        return " · ".join(f"niv. {n} : {texte_valeur(v)}" for n, v in sorted(valeur.items(), key=lambda p: int(p[0])))
     if isinstance(valeur, dict) and valeur and all(isinstance(v, list) for v in valeur.values()):
         # Table des taps : « Commune 90/100 · Rare 40/70/100 … »
         noms = admin.charger_presentation()["noms"]
         return " · ".join(f"{noms.get(r, r)} {'/'.join(texte_valeur(c) for c in ligne)}" for r, ligne in valeur.items())
     if isinstance(valeur, list) and valeur and all(isinstance(v, dict) for v in valeur):
-        standard = sum(1 for v in valeur if v.get("taux") == "standard")
-        return f"{len(valeur)} emplacements ({standard} au taux standard)"
+        return f"{len(valeur)} garantie(s)"
     if isinstance(valeur, list):
         return " / ".join(texte_valeur(v) for v in valeur)
     if isinstance(valeur, str):
@@ -72,21 +75,21 @@ def _nombre(champ: Champ, libelle: str, valeur, cle: str, desactive: bool = Fals
     )
 
 
-def _emplacements(champ: Champ, valeur: list, reglages: dict) -> list:
-    """Un bloc par emplacement : taux standard, ou taux propres par rareté (total 100 %)."""
+def _garanties(champ: Champ, valeur: list, reglages: dict) -> list:
+    """Un bloc par garantie : taux propres par rareté (total 100 %), ou taux standard."""
     ordre = reglages["raretes"]["ordre"]
     presentation = admin.charger_presentation()
     nouveaux = []
-    for i, emplacement in enumerate(valeur):
+    for i, garantie in enumerate(valeur):
         with st.container(border=True):
             standard = st.toggle(
-                f"Emplacement {i + 1} : taux standard", value=emplacement.get("taux") == "standard",
+                f"Garantie {i + 1} : taux standard", value=garantie.get("taux") == "standard",
                 key=_cle(champ, f"{i}:standard"),
             )
             if standard:
                 nouveaux.append({"taux": "standard"})
                 continue
-            depart = reglages["raretes"]["taux_standard"] if emplacement.get("taux") == "standard" else emplacement["taux"]
+            depart = reglages["raretes"]["taux_standard"] if garantie.get("taux") == "standard" else garantie["taux"]
             taux = {}
             for rarete in ordre:
                 t = st.number_input(
@@ -99,12 +102,12 @@ def _emplacements(champ: Champ, valeur: list, reglages: dict) -> list:
             (st.caption if abs(total - 100) < 1e-6 else st.error)(f"Total : {total:g} %")
             nouveaux.append({"taux": taux})
     with st.container(horizontal=True):
-        if st.button("＋ Emplacement", key=_cle(champ, "ajouter"), disabled=champ.max is not None and len(valeur) >= champ.max):
-            st.session_state[BROUILLON][champ.chemin] = nouveaux + [{"taux": "standard"}]
+        if st.button("＋ Garantie", key=_cle(champ, "ajouter"), disabled=champ.max is not None and len(valeur) >= champ.max):
+            st.session_state[BROUILLON][champ.chemin] = nouveaux + [{"taux": dict(reglages["raretes"]["taux_standard"])}]
             st.session_state[VERSION] += 1
             st.rerun()
-        if st.button("− Dernier emplacement", key=_cle(champ, "retirer"),
-                     disabled=len(valeur) <= (champ.min or 1)):
+        if st.button("− Dernière garantie", key=_cle(champ, "retirer"),
+                     disabled=len(valeur) <= (champ.min if champ.min is not None else 0)):
             st.session_state[BROUILLON][champ.chemin] = nouveaux[:-1]
             st.session_state[VERSION] += 1
             st.rerun()
@@ -151,6 +154,30 @@ def _taps(champ: Champ, valeur: dict, reglages: dict) -> dict:
     return nouvelle
 
 
+def _paliers(champ: Champ, valeur: dict) -> dict:
+    """Statistique du joueur : tableau niveau → valeur, lignes ajoutées ou retirées directement dans le
+    tableau. Rend la table triée par niveau ; une ligne incomplète est ignorée."""
+    import pandas as pd  # installé avec Streamlit
+
+    tableau = pd.DataFrame(
+        [{"Niveau": int(n), "Valeur": v} for n, v in sorted(valeur.items(), key=lambda p: int(p[0]))]
+    )
+    saisi = st.data_editor(
+        tableau, key=_cle(champ, "paliers"), width="stretch", num_rows="dynamic", hide_index=True,
+        column_config={
+            "Niveau": st.column_config.NumberColumn("À partir du niveau", min_value=1, step=1, format="%d"),
+            "Valeur": st.column_config.NumberColumn(
+                "Valeur", min_value=champ.min, max_value=champ.max, step=None if champ.decimal else 1, format="%g"),
+        },
+    )
+    nouvelle = {}
+    for niveau, v in zip(saisi["Niveau"].tolist(), saisi["Valeur"].tolist()):
+        if pd.isna(niveau) or pd.isna(v):
+            continue
+        nouvelle[str(int(niveau))] = _propre(float(v))
+    return dict(sorted(nouvelle.items(), key=lambda p: int(p[0])))
+
+
 def _saisie(champ: Champ, valeur, reglages: dict):
     """Le champ de saisie adapté au genre du réglage ; rend la valeur saisie."""
     if champ.genre == "nombre":
@@ -170,7 +197,9 @@ def _saisie(champ: Champ, valeur, reglages: dict):
     st.markdown(f"**{champ.libelle}**")
     if champ.genre == "taps":
         return _taps(champ, valeur, reglages)
-    return _emplacements(champ, valeur, reglages)
+    if champ.genre == "paliers":
+        return _paliers(champ, valeur)
+    return _garanties(champ, valeur, reglages)
 
 
 def _champ(champ: Champ, actuelle, brouillon: dict, reglages: dict) -> None:
@@ -197,23 +226,6 @@ def _champ(champ: Champ, actuelle, brouillon: dict, reglages: dict) -> None:
                 brouillon[champ.chemin] = DEFAUT
                 st.session_state[VERSION] += 1
                 st.rerun()
-
-
-def _suivre_les_emplacements(liste: list[Champ], actuelles: dict, brouillon: dict) -> None:
-    """« Cartes par booster » suit le nombre d'emplacements du brouillon."""
-    par_chemin = {c.chemin: c for c in liste}
-    for champ in liste:
-        if champ.genre != "emplacements" or champ.chemin not in brouillon:
-            continue
-        cartes = champ.chemin.rsplit(".", 1)[0] + ".cartes"
-        if cartes not in par_chemin:
-            continue
-        valeur = brouillon[champ.chemin]
-        n = len(champ.defaut if valeur == DEFAUT else valeur)
-        if n == actuelles.get(cartes, par_chemin[cartes].defaut):
-            brouillon.pop(cartes, None)
-        else:
-            brouillon[cartes] = n
 
 
 def _historique(depot, liste: list[Champ], fuseau: str) -> None:
@@ -344,7 +356,6 @@ def afficher(
             st.markdown(f"##### {champ.groupe}")
         du_groupe = champ.groupe
         _champ(champ, actuelles.get(champ.chemin, champ.defaut), brouillon, reglages)
-    _suivre_les_emplacements(liste, actuelles, brouillon)
 
     if st.button("↺ Remettre la section par défaut", key="admin_defaut_section", width="stretch"):
         for c in liste:

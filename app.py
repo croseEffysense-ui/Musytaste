@@ -46,15 +46,16 @@ from interface import (
     legende_paliers,
     legende_raretes,
     ligne_filtres_html,
-    messages_deblocages,
+    messages_montee_de_niveau,
     nombre,
+    niveau_stats_html,
     paliers_html,
     profil_html,
     provenance,
     tableau_rarete_type_html,
 )
 from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
-from musytaste import import_auto, statistiques, suppression
+from musytaste import booster as boosters, import_auto, statistiques, stats_joueur, suppression
 from musytaste.chiffrement import CleInvalide, Coffre
 from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
@@ -707,6 +708,15 @@ def etat_du_joueur(joueur_id: str) -> progression.EtatNiveau | None:
     return progression.etat_niveau(fiche[1], REGLAGES) if fiche else None
 
 
+def niveau_affiche(joueur_id: str | None) -> int | None:
+    """Niveau du joueur pour l'affichage (nombre de cartes d'un paquet…) ; None pour le visiteur.
+    Base injoignable : niveau 1 (la logique de jeu relit le vrai niveau à l'ouverture)."""
+    if joueur_id is None:
+        return None
+    etat = etat_du_joueur(joueur_id)
+    return etat.niveau if etat else 1
+
+
 # --- Parcours d'arrivée ---
 
 
@@ -801,10 +811,12 @@ def nombre_de_cartes(joueur_id: str) -> int:
 
 
 NOMS_FONCTIONNALITES = admin.charger_presentation()["noms"]  # intitulés, partagés avec « Réglages du jeu »
+PRESENTATION_STATS = admin.charger_presentation()["statistiques"]  # groupes, libellés et unités (onglet Niveau)
 
 
 def annoncer_deblocages(joueur_id: str, xp: int, depuis_xp: int | None = None) -> None:
-    """Annonce ce que la dernière montée de niveau débloque (« Niveau 5 débloqué : Échanges entre amis »).
+    """Annonce ce que la dernière montée de niveau débloque (« Niveau 5 débloqué : Échanges entre amis ») et
+    les statistiques qu'elle améliore (« Niveau 10 : Cartes par booster (Mon catalogue) 5 → 6 »).
     Le niveau de départ est le dernier niveau vu dans cette session, ou celui de `depuis_xp` ; au premier
     affichage d'une session, rien n'est annoncé (ce qui était déjà débloqué n'est pas nouveau)."""
     niveau = progression.etat_niveau(xp, REGLAGES).niveau
@@ -816,7 +828,10 @@ def annoncer_deblocages(joueur_id: str, xp: int, depuis_xp: int | None = None) -
     else:
         avant = niveau
     st.session_state["niveau_vu"] = (joueur_id, niveau)
-    for message in messages_deblocages(deblocages.nouveaux_deblocages(avant, niveau, REGLAGES), NOMS_FONCTIONNALITES):
+    for message in messages_montee_de_niveau(
+        deblocages.nouveaux_deblocages(avant, niveau, REGLAGES), stats_joueur.ameliorations(avant, niveau, REGLAGES),
+        NOMS_FONCTIONNALITES, PRESENTATION_STATS["libelles"],
+    ):
         st.toast(message, icon="🔓", duration="long")
 
 
@@ -883,13 +898,24 @@ def profil_joueur(joueur_id: str, animer: bool) -> None:
 
 
 def section_statistiques(joueur_id: str) -> None:
-    """Section « Statistiques », ouverte par défaut : onglets Collection et Niveau (bientôt)."""
+    """Section « Statistiques », ouverte par défaut : onglets Collection et Niveau."""
     with st.expander("Statistiques", expanded=True, key="compte_statistiques"):
         collection_tab, niveau_tab = st.tabs(["Collection", "Niveau"])
         with collection_tab:
             statistiques_de_collection(joueur_id)
         with niveau_tab:
-            st.info("Bientôt disponible.")
+            statistiques_de_niveau(joueur_id)
+
+
+def statistiques_de_niveau(joueur_id: str) -> None:
+    """Les statistiques du joueur à son niveau, par thème, avec la prochaine amélioration de chacune."""
+    etat = etat_du_joueur(joueur_id)
+    if etat is None:
+        st.caption("Statistiques indisponibles pour l'instant.")
+        return
+    lignes = {cle: stats_joueur.ligne(cle, etat.niveau, REGLAGES) for cle in stats_joueur.cles(REGLAGES)}
+    st.html(niveau_stats_html(etat.niveau, lignes, PRESENTATION_STATS,
+                              stats_joueur.prochain_niveau_utile(etat.niveau, REGLAGES)))
 
 
 def statistiques_de_collection(joueur_id: str) -> None:
@@ -1471,7 +1497,7 @@ def options_du_jour(joueur_id: str, cartes_du_jeu: list, maintenant: datetime) -
                                         maintenant, REGLAGES)
         options.append({
             "type": type_booster, **PRESENTATION_BOOSTERS[type_booster],
-            "nombre": len(REGLAGES["boosters"][type_booster]["emplacements"]),
+            "nombre": boosters.nombre_de_cartes(type_booster, niveau_affiche(joueur_id), REGLAGES),
             "stickers": composant_booster.donnees_stickers(stickers),
             "disponible": not manque,
             "raison": f"{len(perimetre)} / {minimum} cartes écoutées" if manque else "",
@@ -1483,7 +1509,7 @@ def paquet_a_ouvrir(joueur_id: str | None, type_booster: str, cartes_du_jeu: lis
                     stickers: list[dict], offert: int | None = None) -> None:
     """Le paquet choisi, à déchirer ; l'animation d'ouverture est celle du composant."""
     presentation = PRESENTATION_BOOSTERS[type_booster]
-    nombre = len(REGLAGES["boosters"][type_booster]["emplacements"])
+    nombre = boosters.nombre_de_cartes(type_booster, niveau_affiche(joueur_id), REGLAGES)
     dechire = composant_booster.paquet_ferme(
         presentation["titre"], nombre, presentation["theme"], presentation["logo"], stickers, vue=type_booster
     )

@@ -105,7 +105,7 @@ La façon de gagner des points ne change pas selon la rareté.
   - **Aucune fuite** : le masquage est fait avant l'affichage ; ni le vrai nom ni l'identifiant de la source d'écoute n'est envoyé au navigateur (texte, info-bulle, attribut ou lien).
   - **Aides** : section repliable fermée, tout en bas : légende des raretés (pastille de couleur et nom : contour et icône de la carte), légende des paliers (chaque nom de palier écrit dans sa couleur, de Vierge à Holo : couleur du nom de la carte ; une carte pas encore obtenue est gris-blanc comme Vierge) avec la lecture de la jauge, « Touchez une carte pour voir… », et les paliers de maîtrise (Vierge à Holo) avec, pour chaque type de carte, les points à atteindre pour une carte Commune, le multiplicateur de chaque rareté, l'XP gagnée à chaque palier et la façon de gagner des points. Tous les chiffres sont lus dans les réglages.
   - **Visiteur sans compte** : un écran à part, sans bandeau ni navigation, avec le booster de démo (cartes fictives) et « Relier mon compte Spotify ». Les sections de la Collection apparaissent ensuite une à une (parcours d'arrivée, section 6.5).
-  - **Administrateur** : la section repliable « Toutes les cartes (administrateur) », fermée, montre tout le catalogue avec les noms. Elle est dans l'onglet Administrateur, pas dans la collection.
+  - **Administrateur** : la section repliable « Toutes les cartes (administrateur) », fermée, montre tout le catalogue avec les noms. Elle est dans l'onglet Administrateur, pas dans la collection. La section repliable « Joueurs », fermée, y montre aussi le tableau des joueurs inscrits (pseudo, nom Spotify, niveau, nombre de cartes, date d'inscription) et permet d'en supprimer un (section 7.3).
 - **Calcul** : la maîtrise est recalculée à partir de l'historique d'écoute du joueur (section 2.6) et de la date d'obtention de chaque carte ; elle n'est pas stockée. Points par écoute : `maitrise.points` ; part du morceau à dépasser : `maitrise.morceau_part_ecoutee_min_pct`.
 - **Pas encore appliqués** : plafond de maîtrise par carte et par jour, et limite de 3 écoutes d'un même morceau par heure (section 8)  ; bonus de maîtrise des doublons (section 4.2).
 
@@ -147,8 +147,8 @@ Le catalogue fictif de départ est abandonné. Le catalogue est vide au lancemen
 - **Relations** : un morceau appartient à un album ; un album et un morceau ont un ou plusieurs artistes, rangés dans l'ordre (le premier est l'artiste principal). Les featurings sont donc reliés à l'artiste invité, ce qui servira à la maîtrise Artiste (section 2.3) et à la réserve Affinité.
 - **Rareté** : tirée au hasard à la création selon les poids de `catalogue.rarete_creation`, puis enregistrée et fixe. Un élément déjà présent garde la rareté tirée à son entrée, quel que soit le joueur qui l'importe ensuite.
 - **Compteur de tirages** : nombre de fois où la carte a été tirée dans un booster, tous joueurs confondus (+2 si elle sort deux fois dans le même booster). Il est augmenté par la base elle-même, donc juste même si deux joueurs ouvrent un booster au même moment. Le booster de démonstration ne compte pas.
-- **Créé par** : le joueur qui a fait entrer l'élément dans le catalogue, et la date. Sert à la traçabilité et à l'onglet « Créations » de « Ma collection » (section 2.3) ; le booster « Mon catalogue » ne s'en sert pas (il prend les cartes que le joueur a écoutées, section 3).
-- **Premier tirage** : le premier joueur qui l'a tiré dans un booster, et la date. Vide tant que personne ne l'a tiré, puis figé. L'app le signale par une gommette dorée « 1er », de travers dans le coin haut gauche de la carte (« 1er tirage du jeu » au survol) : dans le booster de ce premier tirage seulement, puis dans la collection du joueur qui l'a tirée en premier. Le booster de démonstration sans compte ne compte pas.
+- **Créé par** : le joueur qui a fait entrer l'élément dans le catalogue, et la date. Si son compte est supprimé, la carte affiche « joueur supprimé » (section 7.3). Sert à la traçabilité et à l'onglet « Créations » de « Ma collection » (section 2.3) ; le booster « Mon catalogue » ne s'en sert pas (il prend les cartes que le joueur a écoutées, section 3).
+- **Premier tirage** : le premier joueur qui l'a tiré dans un booster, et la date. Vide tant que personne ne l'a tiré, puis figé (même si ce joueur supprime son compte : la carte affiche alors « joueur supprimé », et personne ne peut la marquer à sa place). L'app le signale par une gommette dorée « 1er », de travers dans le coin haut gauche de la carte (« 1er tirage du jeu » au survol) : dans le booster de ce premier tirage seulement, puis dans la collection du joueur qui l'a tirée en premier. Le booster de démonstration sans compte ne compte pas.
 
 ## 3. Tirage lié à l'écoute
 
@@ -467,8 +467,20 @@ L'interface se dévoile étape par étape. L'étape atteinte est gardée en base
 - **Écoutes simulées** : données inventées au format commun (source `simulation`), visibles seulement dans l'aperçu (`MODE_APERCU`), et seulement pour l'administrateur s'il est désigné (`ADMIN_JOUEUR_ID`).
 - Une écoute vue par deux sources compte une fois ; des sources contradictoires signalent l'écoute.
 - Exclu : demander les identifiants Spotify, utiliser l'API interne ou extraire le lecteur web, multiplier les identifiants d'app.
-- RGPD : consentement explicite, politique de confidentialité, suppression du compte avec ses données.
+- RGPD : consentement explicite, politique de confidentialité (à écrire, section 11), suppression du compte avec ses données (section 7.3).
 - Adresse e-mail : l'app n'en collecte aucune (pas de demande de compte, section 6.5). L'administrateur invite les joueurs directement chez Spotify.
+
+### 7.3 Suppression du compte
+
+- **Où** : en bas de l'écran Compte, une zone « danger » (bordure rouge) avec « Supprimer mon compte… ». Une confirmation explique ce qui est supprimé, ce qui reste anonymisé et que l'action est définitive ; le joueur tape son pseudo (majuscules ignorées ; « SUPPRIMER » s'il n'a pas de pseudo) puis « Supprimer définitivement ». Ensuite : déconnexion, écran du visiteur et message de confirmation. Il peut aussi retirer l'accès de Musytaste chez Spotify (Compte › Gérer les applications).
+- **Par l'administrateur** : même règle et même confirmation (pseudo du joueur), depuis la section « Joueurs » de l'onglet Administrateur. Le joueur supprimé est déconnecté de ses autres onglets au plus tard une minute après.
+- **Administrateur** : son propre compte ne peut pas être supprimé tant qu'il est désigné (secret `ADMIN_JOUEUR_ID` et table `administrateur`), ni depuis l'écran Compte ni depuis la section « Joueurs ».
+- **Supprimé complètement** : compte, nom Spotify et pseudo (qui redevient libre), collection et copies en stock, maîtrise et pré-maîtrise (son historique d'écoute), XP et journal d'XP, XP mise de côté, Vinyles et leur journal, boosters ouverts et offerts, étape du parcours d'arrivée, accès Spotify gardé (jeton), sessions de connexion et cookie.
+- **Anonymisé** (affiché « joueur supprimé ») : « créé par » des cartes gardées, « premier tirage » de toutes les cartes (la date reste), auteur des réglages modifiés dans l'historique de l'écran « Réglages du jeu ». Les compteurs de tirages ne changent pas.
+- **Cartes qu'il a créées** : retirées du catalogue seulement si plus personne n'en a besoin. Une carte est gardée si un autre joueur la possède ou a des points de maîtrise ou de pré-maîtrise dessus (une écoute en donne au morceau, à son album et à ses artistes), ou si une carte gardée y est liée. Ordre : morceaux, puis albums (gardés si un morceau gardé y appartient), puis artistes (gardés s'ils sont crédités sur un album ou un morceau gardé). Un élément retiré qui revient dans une écoute est recréé, avec une nouvelle rareté.
+- **Sûreté** : tout se fait en une seule transaction (tout ou rien). La base vérifie elle-même que la demande vient du joueur (sa session) ou de l'administrateur ; l'app n'a pas le droit de supprimer un joueur autrement. Une ouverture de booster en cours fait attendre la suppression, qui voit donc les cartes tirées au même moment et les garde ; un booster tiré juste après avec une carte retirée est refusé, et le joueur le rouvre.
+- **Rappel Spotify** : en mode développement, le compte reste dans la liste des utilisateurs autorisés du tableau de bord Spotify. L'onglet Administrateur le rappelle (« 1 compte supprimé le JJ/MM ») jusqu'au bouton « C'est fait ». Rien n'est gardé sur le joueur supprimé : la personne à retirer est celle de la liste Spotify qui n'apparaît plus dans le tableau « Joueurs ».
+- **Après** : le même compte Spotify peut créer un nouveau compte tout de suite, qui repart de zéro (aucune empreinte gardée, section 8).
 
 ## 8. Garde-fous
 
@@ -494,7 +506,7 @@ L'interface se dévoile étape par étape. L'étape atteinte est gardée en base
 - Vinyles : calculés côté serveur dans la même transaction que l'ouverture du booster, chaque mouvement enregistré une seule fois (clé unique) ; un seul booster ouvert à la fois par joueur ; solde jamais négatif (contrainte en base). Section 4.3.
 - Limite connue : tant que le plafond de maîtrise par carte et par jour et la limite de 3 écoutes par heure ne sont pas codés, l'XP des paliers n'est pas protégée contre un morceau en boucle.
 - Missions orientées variété plutôt que quantité.
-- Un identifiant de source d'écoute = un seul compte joueur ; délier bloque une nouvelle liaison 30 jours.
+- Un identifiant de source d'écoute = un seul compte joueur ; délier bloque une nouvelle liaison 30 jours. Exception pour l'instant : la suppression du compte (section 7.3) ne garde aucune trace de l'identifiant, et un nouveau compte peut être créé tout de suite.
 
 ## 9. Spécificités de développement
 
@@ -555,4 +567,6 @@ Ordre de développement :
 - [ ] Fabrication des légendaires : aucun palier ne la débloque (section 6.3).
 - [ ] Vinyles et petit catalogue : avec 800 cartes, les gains sont presque doublés. À revoir quand les réserves de tirage (poids 1/3 d'une carte possédée) seront branchées.
 - [ ] Boosters du jour : faut-il rééquilibrer « Mon catalogue » (5 cartes connues) et « Catalogue commun » (8 cartes) si l'un est presque toujours choisi ? (suivre la part de chacun, section 10)
+- [ ] Politique de confidentialité : à écrire (données gardées, suppression du compte, accès Spotify), section 7.2.
+- [ ] Suppression du compte et règle des 30 jours : garder ou non une empreinte non réversible (avec clé secrète) de l'identifiant Spotify pendant 30 jours pour bloquer une réinscription immédiate (section 8).
 - [ ] Série de jours consécutifs : le bonus de +10 % par jour s'applique-t-il à toute l'XP du jour ou au booster quotidien seulement ? Qu'est-ce qui compte comme jour joué (section 6.1) ?

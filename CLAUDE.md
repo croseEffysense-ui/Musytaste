@@ -40,5 +40,6 @@ Version Streamlit, dans l'ordre de la section 9 de `docs/game-design.md`.
 - Fait : design des cartes (palier lu dans la couleur du nom, jauge avec les points ou un pourcentage, album et morceau phares des artistes ; section 2.3 de `docs/game-design.md`).
 - Fait : déblocages par niveau (`musytaste/deblocages.py`, table `progression.deblocages`, section 6.3 de `docs/game-design.md`).
 - Fait : cartes qui résistent (nombre de taps par rareté tiré à l'ouverture, `musytaste/resistance.py`, table `ouverture.taps_pour_retourner`, section 4.5 de `docs/game-design.md`).
+- Fait : suppression du compte (zone « danger » de l'écran Compte, section « Joueurs » de l'onglet Administrateur, `musytaste/suppression.py`, fonctions SQL `supprimer_compte` et `supprimer_joueur_par_admin` ; section 7.3 de `docs/game-design.md`).
 - En cours : étape 3, maîtrise liée à l'écoute, pré-maîtrise, XP, niveaux, pseudo et Vinyles (doublons, bonus de booster) faits ; restent le bonus de maîtrise des doublons et la fabrication.
 - Ensuite : étape 2 (outils de test manquants : avancer le temps, forcer un tirage), puis remise en ordre du dépôt (fusion dans `main`, contrôles automatiques).

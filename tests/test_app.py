@@ -1350,3 +1350,71 @@ def test_gommette_premier_dans_la_collection():
     app = collection_garnie()  # catalogue neuf : le joueur est le premier à tirer chaque carte de son booster
     cartes = cartes_affichees(expander(app, "Ma collection"))
     assert cartes and all("mt-gommette-premier" in c for c in cartes)
+
+
+# --- Suppression du compte (section 7.3 du document de conception) ---
+
+
+def pseudo_du_compte(app: AppTest) -> str:
+    """Le pseudo du joueur, lu dans le champ de l'écran Compte."""
+    aller(app, "compte")
+    return app.text_input(key="pseudo_compte").value
+
+
+def confirmer_suppression(app: AppTest, tape: str, bouton: str = "Supprimer définitivement") -> AppTest:
+    next(t for t in app.text_input if t.label.startswith("Pour confirmer")).set_value(tape)
+    next(b for b in app.button if b.label == bouton).click().run()
+    assert not app.exception
+    return app
+
+
+def test_supprimer_mon_compte_demande_le_pseudo_puis_ramene_au_visiteur():
+    app = remplir_catalogue()
+    pseudo = pseudo_du_compte(app)
+    # Zone danger en bas de l'écran Compte : rien n'est demandé avant d'appuyer sur le bouton.
+    assert not any(t.label.startswith("Pour confirmer") for t in app.text_input)
+    next(b for b in app.button if b.key == "suppression_ouvrir").click().run()
+    assert any("Cette action est définitive" in m.value for m in app.markdown)
+    confirmer_suppression(app, "pas-le-bon")
+    assert any("ne correspond pas" in e.value for e in app.error)
+    assert app.session_state["joueur_id"]
+    confirmer_suppression(app, pseudo)
+    assert "joueur_id" not in app.session_state
+    assert any("Votre compte a été supprimé" in s.value for s in app.success)
+    assert noms_des_onglets(app) == []  # écran du visiteur : ni bandeau ni navigation
+
+
+def test_l_administrateur_voit_les_joueurs_et_en_supprime_un():
+    autre = remplir_catalogue()  # un joueur fictif, dans son propre onglet
+    pseudo_autre = pseudo_du_compte(autre)
+    app = remplir_catalogue()
+    app.secrets["ADMIN_JOUEUR_ID"] = app.session_state["joueur_id"]
+    app.run()
+    # Son propre compte ne peut pas être supprimé.
+    aller(app, "compte")
+    assert next(b for b in app.button if b.key == "suppression_ouvrir").disabled
+    aller(app, "admin")
+    assert nombre_du_titre(expander(app, "Joueurs")) == 2
+    app.selectbox(key="admin_joueur_a_supprimer").set_value(autre.session_state["joueur_id"]).run()
+    confirmer_suppression(app, pseudo_autre, "Supprimer définitivement ce joueur")
+    assert any("supprimé" in s.value for s in app.success)
+    assert nombre_du_titre(expander(app, "Joueurs")) == 1
+    assert any("1 compte supprimé" in w.value for w in app.warning)  # rappel : le retirer chez Spotify
+    next(b for b in app.button if b.label == "C'est fait").click().run()
+    assert not any("compte supprimé" in w.value for w in app.warning)
+    # L'onglet du joueur supprimé est déconnecté à la vérification suivante de sa session.
+    autre.session_state["session_verifiee_le"] = None
+    autre.run()
+    assert "joueur_id" not in autre.session_state
+    assert any("session a pris fin" in i.value for i in autre.info)
+
+
+def test_un_autre_joueur_dans_le_meme_onglet_garde_sa_session():
+    """La vérification de session (compte supprimé ailleurs) ne déconnecte pas un joueur qui en remplace un autre."""
+    app = remplir_catalogue()
+    premier = app.session_state["joueur_id"]
+    aller(app, "admin")
+    next(b for b in app.button if b.label == "🛠️ Nouveau joueur fictif, au début du parcours").click().run()
+    app.session_state["session_verifiee_le"] = None
+    app.run()
+    assert app.session_state["joueur_id"] not in (None, premier)

@@ -12,12 +12,13 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from musytaste import parcours
+from musytaste import parcours, suppression
 from musytaste.admin import AccesRefuse, Modification
 from musytaste.catalogue import Entite, decouper_id_carte
 from musytaste.ecoutes import EcouteHistorique
 from musytaste.progression import GainXP, XPReservee
 from musytaste.pseudo import PseudoPris, cle as cle_pseudo
+from musytaste.suppression import Bilan, CarteRetiree, CompteAdministrateur, ConfirmationIncorrecte, JoueurInconnu
 from musytaste.vinyles import MouvementVinyles, Ouverture, SoldeInsuffisant, cle_bonus, cle_doublon
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
@@ -54,8 +55,37 @@ def _offres(lignes: list[dict], ouverts: set[int], limite: int) -> list[Offre]:
     ]
 
 
+@dataclass(frozen=True)
+class FicheJoueur:
+    """Une ligne du tableau des joueurs de l'onglet Administrateur."""
+
+    id: str
+    pseudo: str | None
+    nom: str | None          # nom affiché par Spotify
+    xp: int
+    cartes: int              # cartes différentes de sa collection
+    inscrit_le: datetime | None
+
+
 class BoosterEnCours(Exception):
     """Le joueur ouvre déjà un booster : un seul à la fois."""
+
+
+# Erreurs des fonctions SQL de suppression (repérées par leur message) → exceptions de la logique de jeu.
+ERREURS_SUPPRESSION = (
+    ("Musytaste : session invalide", AccesRefuse, "Session invalide : seul le joueur connecté peut supprimer son compte."),
+    ("administrateur des réglages", AccesRefuse, "Ce joueur n'est pas l'administrateur enregistré dans la base."),
+    ("Musytaste : compte administrateur", CompteAdministrateur, "Le compte administrateur ne peut pas être supprimé."),
+    ("Musytaste : confirmation incorrecte", ConfirmationIncorrecte, "Le texte tapé ne correspond pas au pseudo."),
+    ("Musytaste : joueur inconnu", JoueurInconnu, "Ce joueur n'existe pas ou a déjà été supprimé."),
+    ("55P03", BoosterEnCours, "Un booster est en cours d'ouverture : réessayez dans un instant."),
+    ("could not obtain lock", BoosterEnCours, "Un booster est en cours d'ouverture : réessayez dans un instant."),
+)
+
+
+def _erreur_de_suppression(erreur: Exception) -> Exception | None:
+    texte = str(erreur)
+    return next((classe(message) for marque, classe, message in ERREURS_SUPPRESSION if marque in texte), None)
 
 
 @dataclass
@@ -112,9 +142,11 @@ class DepotMemoire:
         self.administrateur: str | None = None
         self._etapes: dict[str, str] = {}          # joueur_id -> étape du parcours d'arrivée
         self._offerts: list[dict] = []             # boosters offerts : id, joueur_id, offert_le
+        self._comptes_supprimes: list[datetime] = []  # rappels pour l'administrateur : dates seulement
+        self._retirees: set[str] = set()           # cartes retirées du catalogue par une suppression de compte
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
-        joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4())})
+        joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4()), "cree_le": datetime.now(timezone.utc)})
         joueur["nom"] = nom
         self._etapes.setdefault(joueur["id"], parcours.COMPTE_VALIDE)  # un nouveau joueur commence le parcours
         return joueur["id"]
@@ -207,6 +239,8 @@ class DepotMemoire:
                 raise BoosterEnCours("Un booster est déjà en cours d'ouverture.")
             self._ouvertures.add(joueur_id)
         try:
+            if retirees := [c for c in carte_ids if c in self._retirees]:
+                raise CarteRetiree(f"Carte retirée du catalogue : {retirees[0]}.")
             if any(b["joueur_id"] == joueur_id and b["cle"] == cle for b in self._boosters):
                 return None
             booster_id = self.enregistrer_booster(joueur_id, type_booster, carte_ids, moment, cle)
@@ -406,6 +440,7 @@ class DepotMemoire:
         for entite in entites:
             if entite.carte_id not in self._catalogue:
                 self._catalogue[entite.carte_id] = replace(entite, cree_par=joueur_id, cree_le=moment)
+                self._retirees.discard(entite.carte_id)
                 crees += 1
         return crees
 
@@ -429,6 +464,106 @@ class DepotMemoire:
             if entite is not None:
                 self._catalogue[carte_id] = replace(entite, tirages=entite.tirages + 1)
 
+    def liste_joueurs(self) -> list[FicheJoueur]:
+        """Tous les joueurs inscrits, du plus ancien au plus récent."""
+        fiches = [
+            FicheJoueur(j["id"], self._pseudos.get(j["id"]), j["nom"], self.xp_joueur(j["id"]),
+                        len(self.collection(j["id"])), j.get("cree_le"))
+            for j in self._joueurs.values()
+        ]
+        return sorted(fiches, key=lambda f: f.inscrit_le or datetime.min.replace(tzinfo=timezone.utc))
+
+    def rappels_suppression(self) -> list[datetime]:
+        """Dates des comptes supprimés que l'administrateur doit encore retirer chez Spotify (sans identité)."""
+        return sorted(self._comptes_supprimes)
+
+    def effacer_rappels_suppression(self, admin: str) -> None:
+        """L'administrateur a retiré les comptes chez Spotify. Lève AccesRefuse pour tout autre joueur."""
+        if self.administrateur is None or admin != self.administrateur:
+            raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
+        self._comptes_supprimes.clear()
+
+    def supprimer_compte(self, joueur_id: str, empreinte_session: str, confirmation: str, moment: datetime) -> Bilan:
+        """Le joueur supprime son propre compte : sa session (empreinte du cookie) doit être valide et à lui,
+        et `confirmation` son pseudo. Lève AccesRefuse, ConfirmationIncorrecte, CompteAdministrateur ou
+        BoosterEnCours ; dans ces cas, rien ne change."""
+        session = self._sessions.get(empreinte_session)
+        if session is None or session[0] != joueur_id or session[1] <= moment:
+            raise AccesRefuse("Session invalide : seul le joueur connecté peut supprimer son compte.")
+        return self._supprimer(joueur_id, confirmation, moment)
+
+    def supprimer_joueur_par_admin(self, admin: str, joueur_id: str, confirmation: str, moment: datetime) -> Bilan:
+        """L'administrateur supprime un joueur (`confirmation` : son pseudo). Lève AccesRefuse pour tout
+        autre joueur, CompteAdministrateur pour lui-même, JoueurInconnu si le joueur n'existe plus."""
+        if self.administrateur is None or admin != self.administrateur:
+            raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
+        return self._supprimer(joueur_id, confirmation, moment)
+
+    _HORS_ETAT = ("_verrou", "_ouvertures", "erreur")  # ni copiés ni restaurés par une suppression annulée
+
+    def _supprimer(self, joueur_id: str, confirmation: str, moment: datetime) -> Bilan:
+        """Toute la suppression, ou rien : l'état est copié avant et remis tel quel en cas d'erreur
+        (comme la transaction de la fonction SQL). Les autres ouvertures de booster attendent la fin."""
+        with self._verrou:
+            spotify_id = next((s for s, j in self._joueurs.items() if j["id"] == joueur_id), None)
+            if spotify_id is None:
+                raise JoueurInconnu("Ce joueur n'existe pas ou a déjà été supprimé.")
+            if self.administrateur is not None and joueur_id == self.administrateur:
+                raise CompteAdministrateur("Le compte administrateur ne peut pas être supprimé.")
+            if not suppression.confirmation_valide(confirmation, self._pseudos.get(joueur_id)):
+                raise ConfirmationIncorrecte("Le texte tapé ne correspond pas au pseudo.")
+            if joueur_id in self._ouvertures:
+                raise BoosterEnCours("Un booster est en cours d'ouverture : réessayez dans un instant.")
+            sauvegarde = copy.deepcopy({k: v for k, v in vars(self).items() if k not in self._HORS_ETAT})
+            try:
+                self._effacer_donnees_personnelles(joueur_id, spotify_id)
+                bilan = self._retirer_cartes(joueur_id)
+                self._comptes_supprimes.append(moment)
+                return bilan
+            except BaseException:
+                vars(self).update(sauvegarde)
+                raise
+
+    def _effacer_donnees_personnelles(self, joueur_id: str, spotify_id: str) -> None:
+        del self._joueurs[spotify_id]
+        for table in (self._collection, self._obtenu_le):
+            for cle in [c for c in table if c[0] == joueur_id]:
+                del table[cle]
+        for cle in [c for c in self._ecoutes if c[0] == joueur_id]:
+            del self._ecoutes[cle]
+        for cle in [c for c, (j, _) in self._sessions.items() if j == joueur_id]:
+            del self._sessions[cle]
+        for table in (self._jetons_spotify, self._pseudos, self._xp, self._vinyles, self._etapes):
+            table.pop(joueur_id, None)
+        self._boosters = [b for b in self._boosters if b["joueur_id"] != joueur_id]
+        self._offerts = [o for o in self._offerts if o["joueur_id"] != joueur_id]
+        self._gains_xp = [g for g in self._gains_xp if g["joueur_id"] != joueur_id]
+        self._xp_reservee = [(j, r) for j, r in self._xp_reservee if j != joueur_id]
+        self._mouvements = [(j, m) for j, m in self._mouvements if j != joueur_id]
+        # Comme « on delete set null » en base : l'historique des réglages reste, sans son auteur.
+        self._historique_reglages = [
+            replace(m, auteur=None) if m.auteur == joueur_id else m for m in self._historique_reglages
+        ]
+
+    def _retirer_cartes(self, joueur_id: str) -> Bilan:
+        """Cartes du joueur que plus personne n'utilise : retirées ; « créé par » et « premier tirage »
+        du joueur : vidés partout. Appelée après l'effacement de ses données (seules celles des autres restent)."""
+        retirees = suppression.cartes_a_retirer(
+            joueur_id, self._catalogue.values(),
+            {carte for _, carte in self._collection}, {morceau for _, morceau, _ in self._ecoutes},
+        )
+        crees = suppression.crees_par(joueur_id, self._catalogue.values())
+        for carte_id in retirees:
+            del self._catalogue[carte_id]
+        self._retirees |= retirees
+        for carte_id, e in self._catalogue.items():
+            if joueur_id in (e.cree_par, e.premier_tirage_par):
+                self._catalogue[carte_id] = replace(
+                    e, cree_par=None if e.cree_par == joueur_id else e.cree_par,
+                    premier_tirage_par=None if e.premier_tirage_par == joueur_id else e.premier_tirage_par,
+                )
+        return Bilan(len(retirees), len(crees) - len(retirees))
+
     def verifier(self) -> EtatBase:
         par_categorie = {table: 0 for table in TABLE_DE.values()}
         for entite in self._catalogue.values():
@@ -450,6 +585,7 @@ class DepotMemoire:
                 "mouvements_vinyles": len(self._mouvements),
                 "reglages_modifies": len(self._reglages),
                 "historique_reglages": len(self._historique_reglages),
+                "comptes_supprimes": len(self._comptes_supprimes),
             },
         )
 
@@ -588,9 +724,12 @@ class DepotSupabase:
                 ],
                 "p_taps": list(taps),
             }).execute()
-        except Exception as erreur:  # noqa: BLE001 — seul le verrou déjà pris est traduit
+        except Exception as erreur:  # noqa: BLE001 — seuls le verrou déjà pris et la carte retirée sont traduits
             if "55P03" in str(erreur) or "could not obtain lock" in str(erreur):
                 raise BoosterEnCours("Un booster est déjà en cours d'ouverture.") from erreur
+            if "Musytaste : carte retirée" in str(erreur):
+                self._oublier_catalogue()
+                raise CarteRetiree("Une carte de ce booster vient d'être retirée du catalogue.") from erreur
             raise
         if not reponse.data:
             return None
@@ -961,6 +1100,56 @@ class DepotSupabase:
         if cartes:
             self.db.rpc("compter_tirages", {"p_cartes": cartes}).execute()
             self._oublier_catalogue()
+
+    def liste_joueurs(self) -> list[FicheJoueur]:
+        """Tous les joueurs inscrits, du plus ancien au plus récent, avec leur nombre de cartes (compté par la base)."""
+        lignes = self._tout_lire("joueurs", "id, pseudo, nom, xp, cree_le, collection(count)", ("cree_le", "id"))
+        return [
+            FicheJoueur(l["id"], l["pseudo"], l["nom"], l["xp"], ((l.get("collection") or [{}])[0]).get("count", 0),
+                        datetime.fromisoformat(l["cree_le"]))
+            for l in lignes
+        ]
+
+    def rappels_suppression(self) -> list[datetime]:
+        """Dates des comptes supprimés que l'administrateur doit encore retirer chez Spotify (sans identité)."""
+        reponse = self.db.table("comptes_supprimes").select("supprime_le").order("id").execute()
+        return [datetime.fromisoformat(l["supprime_le"]) for l in reponse.data or []]
+
+    def effacer_rappels_suppression(self, admin: str) -> None:
+        """Fonction SQL `effacer_rappels_suppression`, qui refuse tout autre joueur que l'administrateur."""
+        try:
+            self.db.rpc("effacer_rappels_suppression", {"p_admin": admin}).execute()
+        except Exception as erreur:  # noqa: BLE001 — seul le refus de l'administrateur est traduit
+            if traduite := _erreur_de_suppression(erreur):
+                raise traduite from erreur
+            raise
+
+    def supprimer_compte(self, joueur_id: str, empreinte_session: str, confirmation: str, moment: datetime) -> Bilan:
+        """Fonction SQL `supprimer_compte` : vérifie que la session (empreinte du cookie) est valide et
+        à ce joueur, puis supprime tout en une seule transaction."""
+        return self._suppression("supprimer_compte", joueur_id, {
+            "p_joueur": joueur_id, "p_session": empreinte_session, "p_confirmation": confirmation,
+            "p_moment": moment.isoformat(),
+        })
+
+    def supprimer_joueur_par_admin(self, admin: str, joueur_id: str, confirmation: str, moment: datetime) -> Bilan:
+        """Fonction SQL `supprimer_joueur_par_admin` : vérifie la table `administrateur`, puis supprime tout
+        en une seule transaction."""
+        return self._suppression("supprimer_joueur_par_admin", joueur_id, {
+            "p_admin": admin, "p_joueur": joueur_id, "p_confirmation": confirmation, "p_moment": moment.isoformat(),
+        })
+
+    def _suppression(self, fonction: str, joueur_id: str, parametres: dict) -> Bilan:
+        try:
+            reponse = self.db.rpc(fonction, parametres).execute()
+        except Exception as erreur:  # noqa: BLE001 — les refus prévus sont traduits, le reste remonte
+            if traduite := _erreur_de_suppression(erreur):
+                raise traduite from erreur
+            raise
+        self._oublier_catalogue()
+        with self._verrou_cache:
+            self._cache_historique.pop(joueur_id, None)
+        return Bilan(reponse.data["cartes_retirees"], reponse.data["cartes_gardees"])
 
     def verifier(self) -> EtatBase:
         """Interroge chaque table (comptage seul, aucune donnée lue) et mesure le temps de réponse.

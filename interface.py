@@ -300,6 +300,10 @@ STYLE = """<style>
 .mt-annotee .mt-num-coin { position: absolute; top: 3px; left: 3px; margin: 0; }
 .mt-legende-annotee { list-style: none; padding: 0; margin: 0.5rem 0 0; font-size: 0.85rem; }
 .mt-legende-annotee li { display: flex; gap: 6px; align-items: baseline; margin-bottom: 4px; }
+/* Zone « danger » de l'écran Compte et de la section Joueurs : bordure et fond rouges, lisibles en thème
+   clair comme sombre (`st-key-…` : classe que Streamlit donne au conteneur de cette clé). */
+[class*="st-key-zone_danger"] { border: 1px solid rgba(220, 53, 69, 0.75) !important; border-radius: 0.5rem;
+  background: rgba(220, 53, 69, 0.06); padding: 0.75rem; }
 /* Très petit téléphone (< 360 px) : boutons de navigation moins larges pour tenir sur une ligne.
    `.st-key-onglet` est la classe que Streamlit donne au widget de clé « onglet ». */
 @media (max-width: 359px) {
@@ -611,7 +615,7 @@ def provenance(
 
     def qui(id_joueur: str | None) -> str:
         if id_joueur is None:
-            return "un ancien joueur"  # compte supprimé : la base a vidé le lien
+            return "joueur supprimé"  # compte supprimé : la base a vidé le lien (section 7.3)
         if id_joueur == joueur_id:
             return "vous"
         return echapper_markdown(nom_de(id_joueur) or "un joueur sans nom")
@@ -625,6 +629,19 @@ def provenance(
     else:
         tirage = f"Par **{qui(entite.premier_tirage_par)}**, le {date_lisible(entite.premier_tirage_le, fuseau)}."
     return creation, tirage
+
+
+def effets_suppression(qui: str) -> str:
+    """Ce que fait la suppression d'un compte (section 7.3), pour la confirmation. `qui` : « votre » ou « son »."""
+    return (
+        f"**Sera supprimé :** {qui} pseudo, {qui} collection et les copies en stock, la maîtrise et la "
+        f"pré-maîtrise, l'XP et le niveau, les Vinyles, les boosters, l'historique d'écoute et l'accès Spotify "
+        f"gardé par Musytaste.\n\n"
+        f"**Restera, anonymisé :** les cartes entrées dans le catalogue par ce compte et que d'autres joueurs "
+        f"possèdent ou écoutent (« créé par : joueur supprimé »), et les « 1er tirage » de ce compte. "
+        f"Les autres cartes qu'il a fait entrer sont retirées du catalogue.\n\n"
+        f"**Cette action est définitive** : rien ne pourra être récupéré."
+    )
 
 
 def nombre(n: int) -> str:

@@ -18,6 +18,7 @@ import composant_booster
 import composant_grille
 import composant_session
 import ecran_admin
+import ecran_joueurs
 from interface import (
     COULEURS,
     ICONE_VINYLE,
@@ -33,6 +34,7 @@ from interface import (
     comment_gagner,
     donnees_bandeau,
     echapper_markdown,
+    effets_suppression,
     grille_html,
     legende_paliers,
     legende_raretes,
@@ -41,6 +43,8 @@ from interface import (
     provenance,
 )
 from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
+from musytaste import suppression
+from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
 from musytaste.ecoutes import ecoutes_simulees
@@ -65,6 +69,7 @@ from musytaste.jeu import (
     terminer_tutoriel,
 )
 from musytaste.pseudo import PseudoInvalide, PseudoPris
+from musytaste.suppression import CarteRetiree, CompteAdministrateur, ConfirmationIncorrecte, JoueurInconnu
 from musytaste.reglages import charger as charger_defauts, effectifs
 
 st.set_page_config(page_title="Musytaste – booster", page_icon="🎴", layout="centered")
@@ -93,6 +98,9 @@ SOURCES_XP = {
     "apercu": "outil de test",
 }
 JOURNAL_AFFICHE = 30  # derniers gains montrés dans l'écran Compte (affichage, pas une règle de jeu)
+# Réglage technique, pas une règle de jeu : un joueur supprimé ailleurs (autre onglet, administrateur)
+# est déconnecté au plus tard après ce délai, quand sa session n'est plus en base.
+VERIFICATION_SESSION_S = 60
 LECTURES: dict = {}  # vidé à chaque affichage : la page entière est réexécutée à chaque clic
 
 
@@ -448,8 +456,7 @@ def traiter_retour_spotify(conf: dict) -> None:
                 joueur_id = joueur_depuis_spotify(depot(), profil["id"], profil.get("display_name"))
                 st.session_state["spotify_jeton"] = jetons["access_token"]
                 st.session_state["spotify_profil"] = profil
-                st.session_state["joueur_id"] = joueur_id
-                st.session_state.pop("deconnecte", None)
+                connecter(joueur_id)
                 if jetons.get("refresh_token"):
                     # Gardé en base : les écoutes seront importées à chaque visite, sans reconnecter Spotify.
                     depot().enregistrer_jeton_spotify(joueur_id, jetons["refresh_token"])
@@ -522,9 +529,17 @@ def joueur_fictif(etape: str) -> str:
     """Aperçu : crée un joueur fictif (sans Spotify), le connecte et le place à `etape`."""
     joueur_id = depot().joueur_par_spotify(f"apercu:{uuid.uuid4()}", "Joueur fictif")
     depot().fixer_etape_parcours(joueur_id, etape)
+    connecter(joueur_id)
+    return joueur_id
+
+
+def connecter(joueur_id: str) -> None:
+    """Ce joueur devient celui de l'onglet. Un autre joueur que le précédent reçoit sa propre session
+    (ouverte par `maintenir_session`) : celle du précédent le ferait déconnecter à sa vérification."""
+    if st.session_state.get("joueur_id") != joueur_id:
+        st.session_state.pop("session_jeton", None)
     st.session_state["joueur_id"] = joueur_id
     st.session_state.pop("deconnecte", None)
-    return joueur_id
 
 
 def simuler_ecoutes(joueur_id: str) -> None:
@@ -869,8 +884,34 @@ def maintenir_session() -> None:
             jeton = sessions.ouvrir_session(depot(), st.session_state["joueur_id"], maintenant)
             st.session_state["session_jeton"] = jeton
             st.session_state["cookie_a_ecrire"] = (jeton, sessions.DUREE_SESSION_JOURS * 86400)
+        elif session_a_verifier(maintenant):
+            proprietaire = sessions.joueur_de_session(depot(), st.session_state["session_jeton"], maintenant)
+            if proprietaire is None:
+                # Session disparue : compte supprimé (autre onglet, administrateur) ou session expirée.
+                oublier_le_joueur()
+                st.session_state["session_terminee"] = True
+            elif proprietaire != st.session_state["joueur_id"]:
+                st.session_state.pop("session_jeton", None)  # session d'un joueur précédent : une neuve suivra
     except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
         pass
+
+
+def session_a_verifier(maintenant: datetime) -> bool:
+    """Vrai au plus une fois par VERIFICATION_SESSION_S : la session est alors relue en base."""
+    derniere = st.session_state.get("session_verifiee_le")
+    if derniere is not None and (maintenant - derniere).total_seconds() < VERIFICATION_SESSION_S:
+        return False
+    st.session_state["session_verifiee_le"] = maintenant
+    return True
+
+
+def oublier_le_joueur() -> None:
+    """Déconnecte cet onglet : joueur et accès Spotify oubliés, cookie effacé au prochain affichage."""
+    for cle in ("spotify_jeton", "spotify_profil", "joueur_id", "booster", "session_jeton", "session_verifiee_le",
+                "suppression_ouverte"):
+        st.session_state.pop(cle, None)
+    st.session_state["deconnecte"] = True  # le cookie reste lisible jusqu'au rechargement de la page
+    st.session_state["cookie_a_ecrire"] = ("", 0)
 
 
 def ecrire_cookie_en_attente() -> None:
@@ -895,10 +936,7 @@ def diagnostic_session() -> None:
 def bouton_deconnexion() -> None:
     if st.button("Se déconnecter"):
         sessions.fermer_session(depot(), st.session_state.get("session_jeton"))
-        for cle in ("spotify_jeton", "spotify_profil", "joueur_id", "booster", "session_jeton"):
-            st.session_state.pop(cle, None)
-        st.session_state["deconnecte"] = True  # le cookie reste lisible jusqu'au rechargement de la page
-        st.session_state["cookie_a_ecrire"] = ("", 0)
+        oublier_le_joueur()
         st.rerun()
 
 
@@ -918,6 +956,60 @@ def onglet_compte() -> None:
             st.caption(f"Historique d'écoute : {n} écoutes valides enregistrées.")
         except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
             pass
+        zone_danger(joueur_id)
+
+
+def zone_danger(joueur_id: str) -> None:
+    """Tout en bas de l'écran Compte : « Supprimer mon compte », avec une confirmation explicite où le joueur
+    tape son pseudo (section 7.3). L'administrateur désigné ne peut pas supprimer son compte."""
+    with st.container(border=True, key="zone_danger_compte"):
+        st.markdown("**⚠️ Zone danger · Supprimer mon compte**")
+        if est_admin():
+            st.caption("Vous êtes l'administrateur : retirez d'abord votre identifiant du secret ADMIN_JOUEUR_ID "
+                       "et de la table administrateur (docs/SETUP.md, section 8), puis revenez ici.")
+            st.button("Supprimer mon compte…", key="suppression_ouvrir", disabled=True)
+            return
+        if not st.session_state.get("suppression_ouverte"):
+            st.caption("Action définitive : vos cartes, votre progression et vos écoutes seront effacées.")
+            if st.button("Supprimer mon compte…", key="suppression_ouvrir"):
+                st.session_state["suppression_ouverte"] = True
+                st.rerun()
+            return
+        st.markdown(effets_suppression("votre"))
+        st.caption("Vous pouvez aussi retirer l'accès de Musytaste à votre compte Spotify : "
+                   "spotify.com › Compte › Gérer les applications.")
+        attendu = suppression.texte_de_confirmation((fiche_joueur(joueur_id) or (None,))[0])
+        with st.form("suppression_confirmer"):
+            tape = st.text_input(f"Pour confirmer, tapez votre pseudo : **{echapper_markdown(attendu)}**",
+                                 key="suppression_pseudo")
+            confirme = st.form_submit_button("Supprimer définitivement", type="primary")
+        if st.button("Annuler", key="suppression_annuler"):
+            st.session_state.pop("suppression_ouverte", None)
+            st.rerun()
+        if confirme:
+            supprimer_mon_compte(joueur_id, tape)
+
+
+def supprimer_mon_compte(joueur_id: str, tape: str) -> None:
+    """Supprime le compte, puis déconnecte : retour à l'écran du visiteur, avec un message."""
+    for essai in range(2):  # une seconde tentative si un import d'écoutes d'un autre joueur a gêné la première
+        try:
+            jeu.supprimer_mon_compte(depot(), joueur_id, st.session_state.get("session_jeton"), tape, admin_id(),
+                                     datetime.now(timezone.utc))
+            break
+        except ConfirmationIncorrecte:
+            st.error("Le texte tapé ne correspond pas à votre pseudo : rien n'a été supprimé.")
+            return
+        except (AccesRefuse, CompteAdministrateur, BoosterEnCours, JoueurInconnu) as refus:
+            st.error(f"{refus} Rien n'a été supprimé.")
+            return
+        except Exception:  # noqa: BLE001 — base injoignable ou migration pas encore appliquée
+            if essai:
+                st.error("Suppression impossible pour l'instant : rien n'a été supprimé. Réessayez plus tard.")
+                return
+    oublier_le_joueur()
+    st.session_state["compte_supprime"] = True
+    st.rerun()
 
 
 def onglet_amis() -> None:
@@ -941,7 +1033,16 @@ def onglet_administration() -> None:
     possedees = collection_du_joueur(st.session_state["joueur_id"])[0] if cartes_du_jeu else {}
     if touchee := toutes_les_cartes(cartes_du_jeu, possedees, collection.TOUS, collection.TOUTES):
         ouvrir_fiche(touchee, possedees)
+    ecran_joueurs.afficher(depot_administre(), st.session_state["joueur_id"], admin_id(), REGLAGES)
     ecran_admin_du_jeu()
+
+
+def depot_administre():
+    """Le dépôt ; en mémoire, sans table `administrateur`, on y recopie le secret ADMIN_JOUEUR_ID."""
+    base = depot()
+    if isinstance(base, DepotMemoire):
+        base.administrateur = admin_id()
+    return base
 
 
 def ecran_admin_du_jeu() -> None:
@@ -1013,6 +1114,10 @@ def ecran_visiteur(v: parcours.Visibles) -> None:
     Pas de demande de compte : pendant la phase de test, seuls les comptes Spotify invités par
     l'administrateur (User Management chez Spotify) passent la connexion, qui crée alors le joueur.
     Rien ne dépend de l'appareil : n'importe quel navigateur peut relier le compte, à tout moment."""
+    if st.session_state.pop("compte_supprime", False):
+        st.success("Votre compte a été supprimé, avec toutes vos données. Merci d'avoir joué à Musytaste !")
+    if st.session_state.pop("session_terminee", False):
+        st.info("Votre session a pris fin : reliez votre compte Spotify pour vous reconnecter.")
     if outils_de_test():
         outils_apercu()
     if erreur := st.session_state.pop("spotify_erreur", None):
@@ -1134,6 +1239,8 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
                    else "Vous avez déjà ouvert votre booster du jour.")
     except BoosterEnCours:
         st.warning("Un booster est déjà en cours d'ouverture.")
+    except CarteRetiree:
+        st.warning("Le catalogue vient de changer : une carte de ce booster a été retirée. Ouvrez-le à nouveau.")
     except CatalogueTropPetit as erreur:
         st.warning(message_catalogue_trop_petit(erreur.ecoutees, erreur.minimum))
     except CatalogueVide:

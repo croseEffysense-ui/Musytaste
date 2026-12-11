@@ -7,13 +7,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import collection, deblocages, maitrise, parcours, progression, resistance, stickers, vinyles
+from musytaste import collection, deblocages, maitrise, parcours, progression, resistance, sessions, stickers, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
 from musytaste.depot import PREFIXE_OFFERT, BoosterEnCours  # noqa: F401 — BoosterEnCours : levée par le dépôt, attrapée par l'app
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
+from musytaste.suppression import Bilan, CarteRetiree, CompteAdministrateur  # noqa: F401 — CarteRetiree : levée par le dépôt
 
 
 # Boosters du jour : le joueur en choisit UN par jour de jeu. Les deux partagent la même clé de booster
@@ -480,6 +481,36 @@ def joueur_depuis_spotify(depot, spotify_id: str, nom: str | None) -> str:
     l'administrateur chez Spotify (User Management) passent la connexion ; les autres sont refusés par
     Spotify avant d'arriver ici (`spotify.ErreurSpotify`)."""
     return depot.joueur_par_spotify(spotify_id, nom)  # met aussi le nom à jour
+
+
+def supprimer_mon_compte(
+    depot, joueur_id: str, jeton_session: str | None, confirmation: str, admin_id: str | None, maintenant: datetime
+) -> Bilan:
+    """Le joueur connecté supprime son compte (section 7.3). `jeton_session` : le jeton de son cookie ;
+    la base vérifie qu'il ouvre une session valide de ce joueur. `confirmation` : son pseudo, tapé.
+
+    Lève CompteAdministrateur pour l'administrateur désigné (secret ADMIN_JOUEUR_ID), AccesRefuse sans
+    session, et les refus du dépôt (session d'un autre, confirmation incorrecte, booster en cours)."""
+    if est_admin(joueur_id, admin_id):
+        raise CompteAdministrateur("Le compte administrateur ne peut pas être supprimé.")
+    if not jeton_session:
+        raise AccesRefuse("Session invalide : seul le joueur connecté peut supprimer son compte.")
+    return depot.supprimer_compte(joueur_id, sessions.empreinte(jeton_session), confirmation, maintenant)
+
+
+def supprimer_un_joueur(
+    depot, admin_connecte: str | None, joueur_id: str, confirmation: str, admin_id: str | None, maintenant: datetime
+) -> Bilan:
+    """L'administrateur supprime un joueur (section « Joueurs » de l'onglet Administrateur), avec les mêmes
+    règles que pour le joueur lui-même. `confirmation` : le pseudo du joueur, tapé.
+
+    Lève AccesRefuse si `admin_connecte` n'est pas l'administrateur, CompteAdministrateur s'il vise son
+    propre compte ; la base vérifie aussi les deux."""
+    if not est_admin(admin_connecte, admin_id):
+        raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
+    if joueur_id == admin_connecte:
+        raise CompteAdministrateur("Le compte administrateur ne peut pas être supprimé.")
+    return depot.supprimer_joueur_par_admin(admin_connecte, joueur_id, confirmation, maintenant)
 
 
 def placer_dans_le_parcours(depot, joueur_id: str, etape: str, reglages: dict, maintenant: datetime) -> None:

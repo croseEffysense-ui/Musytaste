@@ -32,7 +32,7 @@ def test_provenance_avec_createur_et_premier_tirage():
 
 def test_provenance_jamais_tiree_et_createur_supprime():
     creation, tirage = provenance(morceau(cree_le=datetime(2026, 12, 8, tzinfo=timezone.utc)), None, NOMS.get, PARIS)
-    assert creation.startswith("Par **un ancien joueur**")
+    assert creation.startswith("Par **joueur supprimé**")
     assert tirage == "Personne ne l'a encore tirée dans un booster."
 
 

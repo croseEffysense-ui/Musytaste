@@ -34,7 +34,7 @@ OUVRIR_8 = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestampt
 OUVRIR_10 = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb)"
 MIGRATION_XP = (MIGRATIONS / "20261214090000_xp_carte_par_carte.sql").read_text(encoding="utf-8")
 OUVRIR_11 = "ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb, smallint[])"
-MIGRATION_TAPS = (MIGRATIONS / "20261219090000_cartes_resistantes.sql").read_text(encoding="utf-8")
+MIGRATION_SUPPRESSION = (MIGRATIONS / "20261220090000_suppression_compte.sql").read_text(encoding="utf-8")
 
 
 def bloc(texte: str, debut: str, fin: str) -> str:
@@ -168,8 +168,8 @@ def test_supabase_rend_les_premiers_tirages_du_booster():
 
 
 def test_fonction_sql_d_ouverture_fait_tout_dans_la_transaction():
-    # Version de la migration 20261219090000 (cartes qui résistent), qui reprend celle de l'XP carte par carte.
-    fonction = bloc(MIGRATION_TAPS, "-- Ouvre un booster en une seule transaction", f"{OUVRIR_11} to service_role;")
+    # Version de la migration 20261220090000 (suppression de compte), qui reprend celle des cartes qui résistent.
+    fonction = bloc(MIGRATION_SUPPRESSION, "-- Ouvre un booster en une seule transaction", f"{OUVRIR_11} to service_role;")
     assert fonction in SCHEMA  # même version dans le schéma et la migration
     corps = fonction[fonction.index("begin"):]
     for appel in ("perform compter_tirages(p_cartes)", "from marquer_premier_tirage(p_cartes, p_joueur, p_moment)",

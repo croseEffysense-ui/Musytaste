@@ -1418,3 +1418,19 @@ def test_un_autre_joueur_dans_le_meme_onglet_garde_sa_session():
     app.session_state["session_verifiee_le"] = None
     app.run()
     assert app.session_state["joueur_id"] not in (None, premier)
+
+
+def test_l_administrateur_offre_un_booster_a_un_joueur():
+    autre = remplir_catalogue()
+    avant = nombre_du_titre(expander(autre, "Boosters"))
+    app = remplir_catalogue()
+    app.secrets["ADMIN_JOUEUR_ID"] = app.session_state["joueur_id"]
+    app.run()
+    aller(app, "admin")
+    assert app.button(key="admin_offrir_un").disabled  # aucun joueur choisi
+    app.selectbox(key="admin_joueur_a_gater").set_value(autre.session_state["joueur_id"]).run()
+    app.button(key="admin_offrir_un").click().run()
+    assert not app.exception
+    assert any("Booster offert" in s.value for s in app.success)
+    autre.run()
+    assert nombre_du_titre(expander(autre, "Boosters")) == avant + 1

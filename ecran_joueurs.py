@@ -1,4 +1,5 @@
-"""Section « Joueurs » de l'onglet Administrateur : tableau des joueurs, rappels Spotify et suppression d'un joueur.
+"""Section « Joueurs » de l'onglet Administrateur : tableau des joueurs, booster offert à un joueur, rappels
+Spotify et suppression d'un joueur.
 
 Réservée à l'administrateur (vérifié aussi par la logique de jeu et par la base). La suppression suit les
 mêmes règles que « Supprimer mon compte » (section 7.3 du document de conception).
@@ -20,7 +21,9 @@ from musytaste.suppression import CompteAdministrateur, ConfirmationIncorrecte, 
 
 MESSAGE = "admin_joueurs_message"
 CHOIX = "admin_joueur_a_supprimer"
+CHOIX_DON = "admin_joueur_a_gater"
 MIGRATION = "supabase/migrations/20261220090000_suppression_compte.sql"
+MIGRATION_DON = "supabase/migrations/20261221090000_booster_offert_a_un_joueur.sql"
 
 
 def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
@@ -35,6 +38,7 @@ def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
     with st.expander(f"Joueurs ({len(joueurs)})", expanded=False, key="joueurs_admin"):
         rappels(base, admin_connecte, fuseau)
         tableau(joueurs, reglages, fuseau)
+        offrir_un_booster(base, admin_connecte, admin_id, joueurs)
         supprimer_un_joueur(base, admin_connecte, admin_id, [j for j in joueurs if j.id != admin_connecte])
 
 
@@ -82,6 +86,31 @@ def tableau(joueurs: list[FicheJoueur], reglages: dict, fuseau: ZoneInfo) -> Non
         hide_index=True,
         width="stretch",
     )
+
+
+def offrir_un_booster(base, admin_connecte: str, admin_id: str, joueurs: list[FicheJoueur]) -> None:
+    """Un booster offert à un seul joueur : il l'ouvre quand il veut, comme un booster offert à tous (section 4.1)."""
+    if not joueurs:
+        return
+    st.markdown("**🎁 Offrir un booster à un joueur**")
+    par_id = {j.id: j for j in joueurs}
+    choisi = st.selectbox("Joueur qui reçoit le booster", list(par_id), format_func=lambda i: libelle(par_id[i]),
+                          index=None, placeholder="Choisir un joueur", key=CHOIX_DON)
+    if not st.button("🎁 Offrir un booster", key="admin_offrir_un", disabled=choisi is None):
+        return
+    try:
+        jeu.offrir_booster(base, admin_connecte, choisi, admin_id, datetime.now(timezone.utc))
+    except (AccesRefuse, JoueurInconnu) as refus:
+        st.error(f"{refus} Aucun booster offert.")
+        return
+    except Exception as erreur:  # noqa: BLE001 — base injoignable ou migration pas encore appliquée
+        st.error(f"Booster non offert ({erreur}). Migration à appliquer : `{MIGRATION_DON}`.")
+        return
+    st.session_state[MESSAGE] = (
+        f"🎁 Booster offert à « {echapper_markdown(libelle(par_id[choisi]))} » : il le trouvera dans sa section "
+        "Boosters, à ouvrir quand il veut."
+    )
+    st.rerun()
 
 
 def libelle(joueur: FicheJoueur) -> str:

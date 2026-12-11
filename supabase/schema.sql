@@ -853,3 +853,31 @@ $$;
 revoke execute on function effacer_rappels_suppression(uuid) from public, anon, authenticated;
 grant execute on function effacer_rappels_suppression(uuid) to service_role;
 -- Fin du bloc de la suppression de compte.
+
+-- Booster offert à un seul joueur (section 4.1 du document de conception), migration 20261221090000_booster_offert_a_un_joueur.sql.
+-- Même booster offert que pour tous (table boosters_offerts), depuis la section « Joueurs » de l'onglet Administrateur.
+-- security definer : la fonction écrit avec les droits de son propriétaire, l'app n'ayant que la lecture.
+-- Rend l'identifiant du don.
+create or replace function offrir_booster(p_admin uuid, p_joueur uuid, p_moment timestamptz)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_id bigint;
+begin
+    if not exists (select 1 from administrateur where joueur_id = p_admin) then
+        raise exception 'Musytaste : ce joueur n''est pas l''administrateur des réglages.' using errcode = '42501';
+    end if;
+    if not exists (select 1 from joueurs where id = p_joueur) then
+        raise exception 'Musytaste : joueur inconnu.' using errcode = 'P0002';
+    end if;
+    insert into boosters_offerts (joueur_id, offert_le) values (p_joueur, p_moment) returning id into v_id;
+    return v_id;
+end;
+$$;
+
+revoke execute on function offrir_booster(uuid, uuid, timestamptz) from public, anon, authenticated;
+grant execute on function offrir_booster(uuid, uuid, timestamptz) to service_role;
+-- Fin du bloc du booster offert à un joueur.

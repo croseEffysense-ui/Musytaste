@@ -178,6 +178,15 @@ def offrir_booster_a_tous(depot, joueur_id: str | None, admin_id: str | None, ma
     return depot.offrir_booster_a_tous(joueur_id, maintenant)
 
 
+def offrir_booster(depot, admin_connecte: str | None, joueur_id: str, admin_id: str | None, maintenant: datetime) -> int:
+    """L'administrateur offre un booster à un seul joueur (section « Joueurs » de l'onglet Administrateur) :
+    le même booster offert que pour tous (section 4.1). Rend l'identifiant du don.
+    Lève AccesRefuse pour tout autre joueur (la base vérifie aussi), JoueurInconnu si le joueur n'existe plus."""
+    if not est_admin(admin_connecte, admin_id):
+        raise AccesRefuse("Seul l'administrateur peut offrir un booster.")
+    return depot.offrir_booster(admin_connecte, joueur_id, maintenant)
+
+
 def niveau_du_joueur(depot, joueur_id: str, reglages: dict) -> int:
     return progression.etat_niveau(depot.xp_joueur(joueur_id), reglages).niveau
 

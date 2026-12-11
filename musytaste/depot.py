@@ -71,8 +71,8 @@ class BoosterEnCours(Exception):
     """Le joueur ouvre déjà un booster : un seul à la fois."""
 
 
-# Erreurs des fonctions SQL de suppression (repérées par leur message) → exceptions de la logique de jeu.
-ERREURS_SUPPRESSION = (
+# Refus des fonctions SQL de suppression et de don (repérés par leur message) → exceptions de la logique de jeu.
+ERREURS_SQL = (
     ("Musytaste : session invalide", AccesRefuse, "Session invalide : seul le joueur connecté peut supprimer son compte."),
     ("administrateur des réglages", AccesRefuse, "Ce joueur n'est pas l'administrateur enregistré dans la base."),
     ("Musytaste : compte administrateur", CompteAdministrateur, "Le compte administrateur ne peut pas être supprimé."),
@@ -83,9 +83,9 @@ ERREURS_SUPPRESSION = (
 )
 
 
-def _erreur_de_suppression(erreur: Exception) -> Exception | None:
+def _erreur_traduite(erreur: Exception) -> Exception | None:
     texte = str(erreur)
-    return next((classe(message) for marque, classe, message in ERREURS_SUPPRESSION if marque in texte), None)
+    return next((classe(message) for marque, classe, message in ERREURS_SQL if marque in texte), None)
 
 
 @dataclass
@@ -199,6 +199,16 @@ class DepotMemoire:
         for joueur in self._joueurs.values():
             self._offerts.append({"id": len(self._offerts) + 1, "joueur_id": joueur["id"], "offert_le": moment})
         return len(self._joueurs)
+
+    def offrir_booster(self, admin: str, joueur_id: str, moment: datetime) -> int:
+        """Un booster offert à ce seul joueur. Lève AccesRefuse si `admin` n'est pas l'administrateur,
+        JoueurInconnu si le joueur n'existe pas. Rend l'identifiant du don."""
+        if self.administrateur is None or admin != self.administrateur:
+            raise AccesRefuse("Ce joueur n'est pas l'administrateur des réglages.")
+        if not any(j["id"] == joueur_id for j in self._joueurs.values()):
+            raise JoueurInconnu("Ce joueur n'existe pas ou a été supprimé.")
+        self._offerts.append({"id": len(self._offerts) + 1, "joueur_id": joueur_id, "offert_le": moment})
+        return len(self._offerts)
 
     def boosters_offerts(self, joueur_id: str) -> list[int]:
         """Identifiants des boosters offerts à ce joueur et pas encore ouverts, du plus ancien au plus récent."""
@@ -677,6 +687,19 @@ class DepotSupabase:
             raise
         return int(reponse.data or 0)
 
+    def offrir_booster(self, admin: str, joueur_id: str, moment: datetime) -> int:
+        """Fonction SQL `offrir_booster` : refuse tout autre joueur que celui de la table `administrateur`
+        (AccesRefuse) et un joueur inexistant (JoueurInconnu). Rend l'identifiant du don."""
+        try:
+            reponse = self.db.rpc(
+                "offrir_booster", {"p_admin": admin, "p_joueur": joueur_id, "p_moment": moment.isoformat()}
+            ).execute()
+        except Exception as erreur:  # noqa: BLE001 — seuls les refus prévus sont traduits
+            if traduite := _erreur_traduite(erreur):
+                raise traduite from erreur
+            raise
+        return int(reponse.data)
+
     def _cles_offertes_ouvertes(self, joueur_id: str | None = None) -> set[int]:
         requete = self.db.table("boosters").select("cle").like("cle", f"{PREFIXE_OFFERT}%")
         if joueur_id is not None:
@@ -1120,7 +1143,7 @@ class DepotSupabase:
         try:
             self.db.rpc("effacer_rappels_suppression", {"p_admin": admin}).execute()
         except Exception as erreur:  # noqa: BLE001 — seul le refus de l'administrateur est traduit
-            if traduite := _erreur_de_suppression(erreur):
+            if traduite := _erreur_traduite(erreur):
                 raise traduite from erreur
             raise
 
@@ -1143,7 +1166,7 @@ class DepotSupabase:
         try:
             reponse = self.db.rpc(fonction, parametres).execute()
         except Exception as erreur:  # noqa: BLE001 — les refus prévus sont traduits, le reste remonte
-            if traduite := _erreur_de_suppression(erreur):
+            if traduite := _erreur_traduite(erreur):
                 raise traduite from erreur
             raise
         self._oublier_catalogue()

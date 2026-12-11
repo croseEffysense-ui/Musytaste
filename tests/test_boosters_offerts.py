@@ -2,6 +2,7 @@
 un booster du jour de plus, qui ne consomme pas le booster du jour ni ne change son compte à rebours."""
 
 import random
+import re
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ from streamlit.testing.v1 import AppTest
 from musytaste import jeu, parcours
 from musytaste.admin import AccesRefuse
 from musytaste.depot import DepotMemoire, DepotSupabase
+from musytaste.suppression import JoueurInconnu
 from musytaste.jeu import CATALOGUE_COMMUN, MON_CATALOGUE, BoosterDejaOuvert, CatalogueTropPetit, ouvrir_booster_quotidien
 from test_boosters_du_jour import MAINTENANT, REGLAGES, ecoutes_de_chaque_rarete, joueur_avec_ecoutes
 
@@ -268,3 +270,80 @@ def test_le_joueur_ouvre_son_booster_offert_apres_celui_du_jour(base):
     assert expander(app, "Boosters").label == "Boosters (0)"
     assert booster(app)["etat"] == "vide"  # compte à rebours du booster du jour, inchangé
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
+
+
+# --- Booster offert à un seul joueur (section « Joueurs » de l'onglet Administrateur) ---
+
+MIGRATION_UN = (RACINE / "supabase/migrations/20261221090000_booster_offert_a_un_joueur.sql").read_text(encoding="utf-8")
+
+
+def test_booster_offert_a_un_seul_joueur_qui_l_ouvre_quand_il_veut():
+    depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
+    autre = depot.joueur_par_spotify("sp2", "Autre")
+    ouvrir(depot, joueur, catalogue)  # booster du jour déjà ouvert
+    don = jeu.offrir_booster(avec_admin(depot), ADMIN, joueur, ADMIN, MAINTENANT)
+    assert depot.boosters_offerts(joueur) == [don] and depot.boosters_offerts(autre) == []
+    ouvert = ouvrir(depot, joueur, catalogue, offert=don, moment=MAINTENANT + timedelta(hours=1))
+    assert len(ouvert) == REGLAGES["boosters"][CATALOGUE_COMMUN]["cartes"]
+    assert depot.boosters_offerts(joueur) == []
+    with pytest.raises(BoosterDejaOuvert):
+        ouvrir(depot, joueur, catalogue, offert=don)
+
+
+@pytest.mark.parametrize("joueur, admin_id", [("autre", ADMIN), (ADMIN, None), (None, ADMIN)])
+def test_seul_l_administrateur_offre_a_un_joueur(joueur, admin_id):
+    depot, cible, _ = joueur_avec_ecoutes([])
+    with pytest.raises(AccesRefuse):
+        jeu.offrir_booster(avec_admin(depot), joueur, cible, admin_id, MAINTENANT)
+    depot.administrateur = "vrai-admin"  # le secret ne suffit pas : la base vérifie sa table
+    with pytest.raises(AccesRefuse):
+        jeu.offrir_booster(depot, ADMIN, cible, ADMIN, MAINTENANT)
+    assert depot._offerts == []
+
+
+def test_pas_de_booster_pour_un_joueur_inconnu():
+    depot, _, _ = joueur_avec_ecoutes([])
+    with pytest.raises(JoueurInconnu):
+        jeu.offrir_booster(avec_admin(depot), ADMIN, "joueur-supprime", ADMIN, MAINTENANT)
+    assert depot._offerts == []
+
+
+def test_supabase_offre_a_un_joueur_par_sa_fonction():
+    class Client:
+        def __init__(self, erreur=None):
+            self.appels, self.erreur = [], erreur
+
+        def rpc(self, nom, parametres):
+            self.appels.append((nom, parametres))
+            client = self
+
+            class Requete:
+                def execute(self):
+                    if client.erreur:
+                        raise client.erreur
+                    return type("Reponse", (), {"data": 7})()
+
+            return Requete()
+
+    client = Client()
+    assert DepotSupabase(client).offrir_booster(ADMIN, "j1", MAINTENANT) == 7
+    assert client.appels == [("offrir_booster", {"p_admin": ADMIN, "p_joueur": "j1", "p_moment": MAINTENANT.isoformat()})]
+    with pytest.raises(AccesRefuse):
+        DepotSupabase(Client(Exception("Musytaste : ce joueur n'est pas l'administrateur des réglages."))).offrir_booster(
+            ADMIN, "j1", MAINTENANT)
+    with pytest.raises(JoueurInconnu):
+        DepotSupabase(Client(Exception("Musytaste : joueur inconnu."))).offrir_booster(ADMIN, "j1", MAINTENANT)
+
+
+def test_migration_et_schema_du_don_a_un_joueur():
+    debut, fin = "-- Booster offert à un seul joueur", "-- Fin du bloc du booster offert à un joueur."
+    extrait = lambda t: t[t.index(debut):t.index(fin) + len(fin)]  # noqa: E731
+    assert extrait(SCHEMA) == extrait(MIGRATION_UN)
+    fonction = extrait(SCHEMA)
+    assert "security definer" in fonction and "from administrateur where joueur_id = p_admin" in fonction
+    assert "revoke execute on function offrir_booster(uuid, uuid, timestamptz) from public, anon, authenticated;" in fonction
+    code = re.sub(r"--.*", "", MIGRATION_UN).lower()
+    assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
+    assert "raise exception 'migration 20261217090000" in code  # garde-fou
+    for interdit in ("truncate", "delete from", "drop "):
+        assert interdit not in code, interdit

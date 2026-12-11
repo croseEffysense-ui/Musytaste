@@ -241,11 +241,12 @@ def test_onglet_spotify_sans_configuration():
     aller(app.run(), "compte")
     assert any("pas encore disponible" in info.value for info in app.info)
     visiteur = AppTest.from_file("../app.py").run()
-    assert not visiteur.get("link_button")  # sans Spotify configuré, pas de lien de connexion
+    assert not visiteur.get("link_button") and not liens(visiteur)  # sans Spotify configuré, pas de lien de connexion
 
 
 def liens(app: AppTest) -> dict:
-    return {b.proto.label: b.proto.url for b in app.get("link_button")}
+    """Boutons Spotify (composant qui ouvre Spotify dans le même onglet) : texte -> adresse."""
+    return {d["texte"]: d["url"] for d in composants(app, "musytaste_lien_spotify")}
 
 
 def test_onglet_spotify_configure_propose_la_connexion():
@@ -803,7 +804,8 @@ def test_statistiques_de_collection_dans_le_compte():
     assert '<table class="mt-tableau">' in corps and 'class="mt-paliers"' in corps
 
 
-def test_plateforme_ouverte_pour_reconnecter_spotify():
+def test_plateforme_ouverte_pour_relier_spotify():
+    """Joueur reconnu (cookie) sans accès Spotify gardé : la section s'ouvre et propose de relier le compte."""
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = SPOTIFY
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
@@ -811,25 +813,56 @@ def test_plateforme_ouverte_pour_reconnecter_spotify():
     plateforme = expander(app, "Plateforme")
     assert plateforme.proto.expanded
     assert any(s.value.startswith("Connecté : ") for s in plateforme.success)
-    assert any(m.value == "Reconnectez Spotify pour voir vos dernières écoutes." for m in plateforme.markdown)
+    assert any(m.value.startswith("Reliez votre compte Spotify") for m in plateforme.markdown)
+    assert list(liens(app)) == ["Relier Spotify"]  # dans le même onglet, plus de lien target=_blank
+    assert not app.get("link_button")
     assert any(c.value.startswith("Historique d'écoute : ") for c in plateforme.caption)
     assert any(b.label == "Se déconnecter" for b in plateforme.button)
 
 
 def test_plateforme_fermee_quand_spotify_est_relie(monkeypatch):
-    from musytaste import spotify
+    """L'accès gardé en base suffit : « Compte relié » à chaque visite, sans reconnecter Spotify ni l'appeler."""
+    from datetime import datetime, timezone
 
-    monkeypatch.setattr(spotify, "ecoutes_recentes", lambda jeton: [])
+    from musytaste.depot import DepotMemoire
+
+    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: ("v1:chiffre", datetime.now(timezone.utc)))
+    monkeypatch.setattr(DepotMemoire, "nom_joueur", lambda self, joueur: "Camille")
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = SPOTIFY
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
-    app.session_state["spotify_profil"] = {"id": "cam", "display_name": "Camille"}
-    app.session_state["spotify_jeton"] = "jeton"
     aller(app.run(), "compte")
     plateforme = expander(app, "Plateforme")
     assert not plateforme.proto.expanded
     assert any(s.value == "Compte relié : Camille" for s in plateforme.success)
-    assert not any("Reconnectez Spotify" in m.value for m in app.markdown)  # seulement quand c'est nécessaire
+    assert [t.label for t in plateforme.toggle] == ["Importer mes écoutes automatiquement"]
+    assert plateforme.toggle[0].value is True
+    assert any("importées automatiquement" in c.value for c in plateforme.caption)
+    assert not liens(app)  # rien à relier
+    assert app.session_state["import_etat"].etat == "a_jour"  # dernier import trop récent : aucun appel
+
+
+def test_import_suspendu_par_le_joueur_depuis_plateforme(monkeypatch):
+    """L'interrupteur enregistre le choix en base ; la liaison reste en place."""
+    from datetime import datetime, timezone
+
+    from musytaste.depot import DepotMemoire
+
+    choix = {}
+    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: ("v1:chiffre", datetime.now(timezone.utc)))
+    monkeypatch.setattr(DepotMemoire, "import_auto", lambda self, joueur: choix.get(joueur, True))
+    monkeypatch.setattr(DepotMemoire, "fixer_import_auto", lambda self, joueur, actif: choix.__setitem__(joueur, actif))
+    app = AppTest.from_file("../app.py")
+    app.secrets["spotify"] = SPOTIFY
+    app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
+    aller(app.run(), "compte")
+    expander(app, "Plateforme").toggle[0].set_value(False).run()
+    assert not app.exception
+    assert choix == {app.session_state["joueur_id"]: False}
+    plateforme = expander(app, "Plateforme")
+    assert plateforme.toggle[0].value is False
+    assert any(c.value.startswith("Import suspendu") for c in plateforme.caption)
+    assert any(s.value.startswith("Compte relié") for s in plateforme.success)  # toujours relié
 
 
 def test_options_pseudo_et_zone_danger():
@@ -843,48 +876,73 @@ def test_options_pseudo_et_zone_danger():
 
 
 def preparer_import_spotify(monkeypatch, renouvellement):
-    """Joueur reconnecté par le cookie, avec un accès Spotify gardé en base ; Spotify est simulé."""
+    """Joueur reconnu par le cookie, avec un accès Spotify gardé en base ; Spotify est simulé."""
     from datetime import datetime, timezone
 
     from musytaste import spotify
+    from musytaste.chiffrement import generer_cle
     from musytaste.depot import DepotMemoire
     from musytaste.ecoutes import ecoutes_simulees
     from musytaste.reglages import charger
 
-    supprimes = []
-    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: ("r1", None))
-    monkeypatch.setattr(DepotMemoire, "supprimer_jeton_spotify", lambda self, joueur: supprimes.append(joueur))
+    gardes, supprimes = {}, []
+    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: gardes.get(joueur, ("r1", None)))
+    monkeypatch.setattr(DepotMemoire, "enregistrer_jeton_spotify",
+                        lambda self, joueur, jeton: gardes.__setitem__(joueur, (jeton, None)))
+    monkeypatch.setattr(DepotMemoire, "supprimer_jeton_spotify",
+                        lambda self, joueur: (supprimes.append(joueur), gardes.__setitem__(joueur, None)))
     monkeypatch.setattr(spotify, "renouveler_jeton", renouvellement)
-    monkeypatch.setattr(spotify, "profil", lambda jeton: {"id": "sp", "display_name": "Testeur"})
-    monkeypatch.setattr(spotify, "ecoutes_recentes", lambda jeton: [])
     ecoutes = ecoutes_simulees(charger(), random.Random(3), datetime.now(timezone.utc))
-    monkeypatch.setattr(spotify, "ecoutes_au_format_commun", lambda jeton, reglages: ecoutes)
+    monkeypatch.setattr(spotify, "ecoutes_au_format_commun", lambda jeton, reglages, http=None: ecoutes)
     app = AppTest.from_file("../app.py")
     app.secrets["spotify"] = SPOTIFY
+    app.secrets["SPOTIFY_CLE_CHIFFREMENT"] = generer_cle()
     app.session_state["joueur_id"] = f"joueur-{uuid.uuid4()}"
-    return app, supprimes
+    return app, supprimes, gardes
 
 
 def test_import_automatique_avec_l_acces_garde(monkeypatch):
-    app, _ = preparer_import_spotify(monkeypatch, lambda client_id, jeton: {"access_token": "t2"})
+    app, _, gardes = preparer_import_spotify(monkeypatch, lambda client_id, jeton, http=None: {"access_token": "t2"})
     app.run()
     assert not app.exception
-    assert any("Écoutes Spotify importées" in s.value for s in app.success)
-    assert app.session_state["spotify_jeton"] == "t2"
+    assert app.session_state["import_etat"].etat == "importe"
+    assert any("écoute(s) importée(s)" in t.value for t in app.toast)  # indicateur discret
     assert booster(app)["etat"] == "choix"  # le catalogue s'est rempli : choix du booster du jour
+    jeton = next(iter(gardes.values()))[0]
+    assert jeton.startswith("v1:") and "r1" not in jeton  # l'ancien jeton en clair est réécrit chiffré
+    assert "t2" not in str(dict(app.session_state))  # le jeton d'accès reste dans le cache du serveur
 
 
 def test_acces_spotify_refuse_est_oublie(monkeypatch):
     from musytaste import spotify
 
-    def refuse(client_id, jeton):
+    def refuse(client_id, jeton, http=None):
         raise spotify.JetonRefuse("Spotify n'accepte plus l'accès à vos écoutes : reliez à nouveau votre compte.")
 
-    app, supprimes = preparer_import_spotify(monkeypatch, refuse)
+    app, supprimes, _ = preparer_import_spotify(monkeypatch, refuse)
     app.run()
     assert not app.exception
     assert supprimes == [app.session_state["joueur_id"]]
-    assert any("reliez à nouveau" in w.value for w in app.warning)
+    assert not app.warning  # les autres pages ne sont pas encombrées : le message attend dans « Plateforme »
+    aller(app, "compte")
+    plateforme = expander(app, "Plateforme")
+    assert plateforme.proto.expanded
+    assert any("reliez à nouveau" in w.value for w in plateforme.warning)
+    assert list(liens(app)) == ["Relier Spotify"]
+
+
+def test_spotify_indisponible_n_empeche_pas_de_jouer(monkeypatch):
+    from musytaste import spotify
+
+    def panne(client_id, jeton, http=None):
+        raise spotify.ErreurSpotify("Renouvellement de l'accès Spotify refusé (503).")
+
+    app, supprimes, _ = preparer_import_spotify(monkeypatch, panne)
+    app.run()
+    assert not app.exception and supprimes == []
+    assert bandeau(app) and app.session_state["ecran"] == "collection"  # la page s'affiche normalement
+    aller(app, "compte")
+    assert any("ne répond pas" in w.value for w in expander(app, "Plateforme").warning)
 
 
 # --- Bandeau du joueur, XP et pseudo ---
@@ -1573,3 +1631,43 @@ def test_tableau_des_joueurs_avec_boosters_connexion_et_cartes_creees():
                                      "Dernière connexion", "Inscrit le"]
     ligne = tableau.iloc[0]
     assert ligne["Créées"] > 0 and ligne["Boosters ouverts"] == 0 and ligne["Dernière connexion"] != "—"
+
+
+# --- Outils de l'administrateur : création de cartes et journal des cartes créées ---
+
+
+def test_creation_de_cartes_et_journal_pour_l_administrateur():
+    remplir_catalogue()
+    app = AppTest.from_file("../app.py")
+    app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    app.session_state["joueur_id"] = "joueur-admin"
+    aller(app.run(), "admin")
+    assert not app.exception
+    interrupteur = next(t for t in app.toggle if t.label == "Créer des cartes à partir des écoutes")
+    assert interrupteur.value is True
+    journal = expander(app, "Journal des cartes créées")
+    assert any(c.value.endswith("carte(s) créée(s) pour ces filtres.") for c in journal.caption)
+    assert [s.label for s in journal.selectbox] == ["Joueur", "Type", "Rareté"]
+    try:
+        interrupteur.set_value(False).run()
+        assert not app.exception
+        assert next(t for t in app.toggle if t.label == "Créer des cartes à partir des écoutes").value is False
+        assert any(w.value.startswith("Création suspendue") for w in app.warning)
+        assert any(c.value.startswith("Dernier changement le ") for c in app.caption)  # auteur et date
+    finally:  # le dépôt en mémoire est partagé par les tests : on remet la création en marche
+        next(t for t in app.toggle if t.label == "Créer des cartes à partir des écoutes").set_value(True).run()
+    assert next(t for t in app.toggle if t.label == "Créer des cartes à partir des écoutes").value is True
+
+
+def test_outils_de_creation_caches_aux_autres_joueurs():
+    """Aperçu sans administrateur désigné… mais avec un administrateur : un autre joueur voit l'onglet
+    (outils de test) sans l'interrupteur ni le journal."""
+    app = AppTest.from_file("../app.py")
+    app.secrets["MODE_APERCU"] = "true"
+    app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    app.session_state["joueur_id"] = "joueur-admin"
+    aller(app.run(), "admin")
+    app.session_state["joueur_id"] = "un-autre-joueur"
+    app.run()
+    assert not any(t.label == "Créer des cartes à partir des écoutes" for t in app.toggle)
+    assert not any(e.label == "Journal des cartes créées" for e in app.expander)

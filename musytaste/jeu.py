@@ -107,6 +107,12 @@ def ouvrir_booster_demo(jeu_de_demo: list[Carte], reglages: dict, rng: random.Ra
 class ResultatImport:
     elements_crees: int      # artistes, albums et morceaux entrés dans le catalogue
     ecoutes_ajoutees: int    # écoutes valides nouvelles dans l'historique du joueur
+    ecoutes_ignorees: int = 0  # écoutes valides de morceaux nouveaux, pendant que la création de cartes est suspendue
+
+
+def creation_active(reglages: dict) -> bool:
+    """Faux quand l'administrateur a suspendu la création de cartes (`catalogue.creation_cartes_active`)."""
+    return bool(reglages["catalogue"]["creation_cartes_active"])
 
 
 def importer_ecoutes(
@@ -119,10 +125,19 @@ def importer_ecoutes(
     Un élément déjà présent n'est pas recréé : il garde son créateur. Une écoute déjà dans
     l'historique (même morceau, même fin) n'est pas comptée deux fois.
     `rng` tire la rareté des éléments nouveaux.
+
+    Création de cartes suspendue par l'administrateur : rien n'entre dans le catalogue. Les écoutes des
+    morceaux déjà présents sont gardées (maîtrise et pré-maîtrise continuent) ; celles des morceaux
+    nouveaux sont ignorées, sans être gardées pour plus tard.
     """
     valides = ecoutes_valides(ecoutes, reglages)
     if not valides:
         return ResultatImport(0, 0)
+    if not creation_active(reglages):
+        connus = {e.id for e in depot.entites_catalogue() if e.categorie == "morceau"}
+        gardees = [e for e in valides if e.morceau.id in connus]
+        ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in gardees])
+        return ResultatImport(0, ajoutees, len(valides) - len(gardees))
     crees = depot.enregistrer_lot(lot_depuis_ecoutes(valides, reglages, rng), joueur_id, maintenant)
     ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in valides])
     return ResultatImport(crees, ajoutees)

@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from musytaste import parcours, suppression
+from musytaste import journal, parcours, suppression
 from musytaste.admin import AccesRefuse, Modification
 from musytaste.catalogue import Entite, decouper_id_carte
 from musytaste.ecoutes import EcouteHistorique
@@ -131,6 +131,7 @@ class DepotMemoire:
         self._obtenu_le: dict[tuple, datetime] = {}  # (joueur_id, carte_id) -> première obtention
         self._ecoutes: dict[tuple, EcouteHistorique] = {}  # (joueur_id, morceau_id, fin) -> écoute
         self._jetons_spotify: dict[str, dict] = {}  # joueur_id -> jeton de renouvellement, dernier import
+        self._import_auto: dict[str, bool] = {}    # joueur_id -> import automatique (absent : activé)
         self._pseudos: dict[str, str] = {}         # joueur_id -> pseudo
         self._xp: dict[str, int] = {}              # joueur_id -> XP totale
         self._gains_xp: list[dict] = []            # journal : joueur, source, clé, montant, date
@@ -340,6 +341,17 @@ class DepotMemoire:
     def supprimer_jeton_spotify(self, joueur_id: str) -> None:
         self._jetons_spotify.pop(joueur_id, None)
 
+    def import_auto(self, joueur_id: str) -> bool:
+        """Choix du joueur : ses écoutes sont-elles importées automatiquement ? Activé par défaut."""
+        return self._import_auto.get(joueur_id, True)
+
+    def fixer_import_auto(self, joueur_id: str, actif: bool) -> None:
+        self._import_auto[joueur_id] = bool(actif)
+
+    def joueurs_lies(self) -> list[str]:
+        """Joueurs dont l'accès Spotify est gardé (pour l'import planifié)."""
+        return list(self._jetons_spotify)
+
     def pseudo_joueur(self, joueur_id: str) -> str | None:
         return self._pseudos.get(joueur_id)
 
@@ -497,6 +509,27 @@ class DepotMemoire:
         ]
         return sorted(fiches, key=lambda f: f.inscrit_le or datetime.min.replace(tzinfo=timezone.utc))
 
+    def _exiger_admin(self, joueur_id: str | None) -> None:
+        """Comme la table `administrateur` de Supabase : refuse tout autre joueur."""
+        if self.administrateur is None or joueur_id != self.administrateur:
+            raise AccesRefuse("Ce joueur n'est pas l'administrateur.")
+
+    def _creations(self, filtres: "journal.Filtres") -> list["journal.Creation"]:
+        noms = {j["id"]: self._pseudos.get(j["id"]) or j.get("nom") for j in self._joueurs.values()}
+        return journal.creations(list(self._catalogue.values()), filtres, noms)
+
+    def journal_cartes_creees(self, admin: str, filtres: "journal.Filtres", limite: int,
+                              decalage: int) -> list["journal.Creation"]:
+        """Cartes créées retenues par les filtres, plus récentes d'abord : `limite` lignes après `decalage`.
+        Réservé à l'administrateur."""
+        self._exiger_admin(admin)
+        return self._creations(filtres)[decalage:decalage + limite]
+
+    def totaux_creations(self, admin: str, filtres: "journal.Filtres") -> list["journal.Total"]:
+        """Cartes créées par joueur, pour les mêmes filtres que le journal. Réservé à l'administrateur."""
+        self._exiger_admin(admin)
+        return journal.totaux_par_joueur(self._creations(filtres))
+
     def rappels_suppression(self) -> list[datetime]:
         """Dates des comptes supprimés que l'administrateur doit encore retirer chez Spotify (sans identité)."""
         return sorted(self._comptes_supprimes)
@@ -557,7 +590,7 @@ class DepotMemoire:
             del self._ecoutes[cle]
         for cle in [c for c, (j, _) in self._sessions.items() if j == joueur_id]:
             del self._sessions[cle]
-        for table in (self._jetons_spotify, self._pseudos, self._xp, self._vinyles, self._etapes):
+        for table in (self._jetons_spotify, self._import_auto, self._pseudos, self._xp, self._vinyles, self._etapes):
             table.pop(joueur_id, None)
         self._boosters = [b for b in self._boosters if b["joueur_id"] != joueur_id]
         self._offerts = [o for o in self._offerts if o["joueur_id"] != joueur_id]
@@ -891,6 +924,18 @@ class DepotSupabase:
     def supprimer_jeton_spotify(self, joueur_id: str) -> None:
         self.db.table("jetons_spotify").delete().eq("joueur_id", joueur_id).execute()
 
+    def import_auto(self, joueur_id: str) -> bool:
+        """Colonne `joueurs.import_auto` (migration 20261223090000_import_auto_admin.sql)."""
+        reponse = self.db.table("joueurs").select("import_auto").eq("id", joueur_id).limit(1).execute()
+        return bool(reponse.data[0]["import_auto"]) if reponse.data else True
+
+    def fixer_import_auto(self, joueur_id: str, actif: bool) -> None:
+        self.db.table("joueurs").update({"import_auto": bool(actif)}).eq("id", joueur_id).execute()
+
+    def joueurs_lies(self) -> list[str]:
+        """Joueurs dont l'accès Spotify est gardé (pour l'import planifié)."""
+        return [l["joueur_id"] for l in self._tout_lire("jetons_spotify", "joueur_id", ("joueur_id",))]
+
     def pseudo_joueur(self, joueur_id: str) -> str | None:
         reponse = self.db.table("joueurs").select("pseudo").eq("id", joueur_id).limit(1).execute()
         return reponse.data[0]["pseudo"] if reponse.data else None
@@ -1156,6 +1201,43 @@ class DepotSupabase:
             )
             for l in self.db.rpc("liste_joueurs", {}).execute().data or []
         ]
+
+    def _rpc_admin(self, fonction: str, parametres: dict) -> list[dict]:
+        """Fonction SQL réservée à l'administrateur : son refus est traduit en AccesRefuse."""
+        try:
+            return self.db.rpc(fonction, parametres).execute().data or []
+        except Exception as erreur:  # noqa: BLE001 — seul le refus de l'administrateur est traduit
+            if "administrateur" in str(erreur):
+                raise AccesRefuse("Ce joueur n'est pas l'administrateur enregistré dans la base.") from erreur
+            raise
+
+    @staticmethod
+    def _parametres_journal(admin: str, filtres: "journal.Filtres") -> dict:
+        return {
+            "p_admin": admin, "p_joueur": filtres.joueur, "p_categorie": filtres.categorie,
+            "p_rarete": filtres.rarete,
+            "p_du": filtres.du.isoformat() if filtres.du else None,
+            "p_au": filtres.au.isoformat() if filtres.au else None,
+        }
+
+    def journal_cartes_creees(self, admin: str, filtres: "journal.Filtres", limite: int,
+                              decalage: int) -> list["journal.Creation"]:
+        """Fonction SQL `journal_cartes_creees` : filtres, tri et pagination faits par la base."""
+        lignes = self._rpc_admin("journal_cartes_creees", {
+            **self._parametres_journal(admin, filtres), "p_limite": limite, "p_decalage": decalage,
+        })
+        return [
+            journal.Creation(
+                datetime.fromisoformat(l["creee_le"]) if l["creee_le"] else None, l["createur_id"], l["createur"],
+                l["categorie_carte"], l["id_carte"], l["nom_carte"], l["rarete_carte"],
+            )
+            for l in lignes
+        ]
+
+    def totaux_creations(self, admin: str, filtres: "journal.Filtres") -> list["journal.Total"]:
+        """Fonction SQL `totaux_creations` : cartes créées par joueur, pour les mêmes filtres."""
+        lignes = self._rpc_admin("totaux_creations", self._parametres_journal(admin, filtres))
+        return [journal.Total(l["createur_id"], l["createur"], int(l["cartes"])) for l in lignes]
 
     def rappels_suppression(self) -> list[datetime]:
         """Dates des comptes supprimés que l'administrateur doit encore retirer chez Spotify (sans identité)."""

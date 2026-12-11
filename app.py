@@ -17,8 +17,10 @@ import composant_bandeau
 import composant_booster
 import composant_filtres
 import composant_grille
+import composant_lien
 import composant_session
 import ecran_admin
+import ecran_creations
 import ecran_joueurs
 from interface import (
     COULEURS,
@@ -52,7 +54,8 @@ from interface import (
     tableau_rarete_type_html,
 )
 from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
-from musytaste import statistiques, suppression
+from musytaste import import_auto, statistiques, suppression
+from musytaste.chiffrement import CleInvalide, Coffre
 from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
@@ -69,6 +72,7 @@ from musytaste.jeu import (
     crediter_xp_en_attente,
     donner_pseudo_par_defaut,
     fixer_vinyles_apercu,
+    creation_active,
     import_spotify_du,
     importer_ecoutes,
     joueur_depuis_spotify,
@@ -437,33 +441,67 @@ def config_spotify() -> dict | None:
     return None
 
 
+SECRET_CLE_CHIFFREMENT = "SPOTIFY_CLE_CHIFFREMENT"
+
+
+@st.cache_resource(show_spinner=False)
+def coffre_pour(cle: str) -> Coffre | None:
+    try:
+        return Coffre(cle) if cle else None
+    except CleInvalide:
+        return None
+
+
+def coffre_spotify() -> Coffre | None:
+    """Chiffre le jeton de renouvellement gardé en base ; None si le secret est absent ou invalide
+    (l'accès Spotify n'est alors pas gardé, et l'onglet Administrateur le signale)."""
+    try:
+        cle = str(st.secrets.get(SECRET_CLE_CHIFFREMENT, "")).strip()
+    except FileNotFoundError:
+        cle = ""
+    return coffre_pour(cle)
+
+
+@st.cache_resource(show_spinner=False)
+def cache_acces() -> import_auto.CacheAcces:
+    """Jetons d'accès Spotify (1 h) en mémoire du serveur, partagés par les onglets ; jamais envoyés au navigateur."""
+    return import_auto.CacheAcces()
+
+
+def contexte_spotify(conf: dict) -> import_auto.Contexte:
+    return import_auto.Contexte(conf["client_id"], coffre_spotify(), cache_acces())
+
+
 def traiter_retour_spotify(conf: dict) -> None:
-    """Au retour de Spotify, l'adresse contient ?code=...&state=... (ou ?error=...)."""
+    """Au retour de Spotify, l'adresse contient ?code=...&state=... (ou ?error=...). La connexion se fait
+    dans le même onglet : le joueur revient sur l'écran qu'il avait quitté."""
     params = st.query_params
     if "error" in params:
         st.session_state["spotify_erreur"] = "Connexion Spotify annulée."
         st.session_state["ecran"] = "compte"
         st.session_state["plateforme_a_montrer"] = True
     elif "code" in params and "state" in params:
-        st.session_state["ecran"] = "compte"  # le résultat de la connexion s'affiche dans l'écran Compte
+        st.session_state["ecran"] = "compte"  # sans écran d'origine, le résultat s'affiche dans l'écran Compte
         st.session_state["plateforme_a_montrer"] = True  # section « Plateforme » ouverte pour ce résultat
-        verificateur = demandes_spotify().consommer(params["state"])
-        if verificateur is None:
+        demande = demandes_spotify().consommer_avec_retour(params["state"])
+        if demande is None:
             st.session_state["spotify_erreur"] = "Demande de connexion expirée : recommencez."
         else:
+            verificateur, retour = demande
             try:
                 jetons = spotify.echanger_code(conf["client_id"], conf["redirect_uri"], params["code"], verificateur)
                 profil = spotify.profil(jetons["access_token"])
                 # La connexion Spotify retrouve le compte joueur (un compte Spotify = un joueur), ou le crée
                 # à la première connexion. Seuls les comptes invités chez Spotify arrivent jusqu'ici.
                 joueur_id = joueur_depuis_spotify(depot(), profil["id"], profil.get("display_name"))
-                st.session_state["spotify_jeton"] = jetons["access_token"]
-                st.session_state["spotify_profil"] = profil
                 connecter(joueur_id)
-                if jetons.get("refresh_token"):
-                    # Gardé en base : les écoutes seront importées à chaque visite, sans reconnecter Spotify.
-                    depot().enregistrer_jeton_spotify(joueur_id, jetons["refresh_token"])
+                # Gardé en base, chiffré : les écoutes seront importées à chaque visite, sans reconnecter Spotify.
+                import_auto.garder_liaison(depot(), joueur_id, jetons, contexte_spotify(conf))
                 importer_depuis_spotify(jetons["access_token"], joueur_id)
+                st.session_state.pop("import_etat", None)
+                if retour and retour != "compte":  # retour là où le joueur était
+                    st.session_state["ecran"] = retour
+                    st.session_state.pop("plateforme_a_montrer", None)
             except spotify.CompteNonAutorise as refus:
                 st.session_state["spotify_erreur"] = str(refus)
                 st.session_state["spotify_changer_de_compte"] = True  # proposer de relier un autre compte
@@ -482,9 +520,12 @@ def message_import(resultat, prefixe: str) -> str:
 
 
 def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
-    """Les écoutes récentes enrichissent le catalogue commun et l'historique du joueur (maîtrise)."""
+    """Les écoutes récentes enrichissent le catalogue commun et l'historique du joueur (maîtrise).
+    À la connexion Spotify seulement (jeton d'accès tout neuf) ; ensuite, `import_automatique`."""
     maintenant = datetime.now(timezone.utc)
     try:
+        if not depot().import_auto(joueur_id):
+            return  # le joueur a suspendu l'import : relier son compte ne le relance pas
         ecoutes = spotify.ecoutes_au_format_commun(jeton, REGLAGES)
         resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
         depot().noter_import_spotify(joueur_id, maintenant)
@@ -497,35 +538,35 @@ def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
 
 
 def import_automatique(conf: dict) -> None:
-    """À chaque visite d'un joueur connecté : réimporte ses écoutes Spotify avec l'accès gardé en base,
-    au plus toutes les `import_intervalle_minutes`. Sans accès gardé, il faut reconnecter Spotify."""
+    """À chaque ouverture de l'app, sur toutes les pages, APRÈS l'affichage (il ne le retarde pas) :
+    réimporte les écoutes Spotify du joueur connecté avec l'accès gardé en base, au plus toutes les
+    `import_intervalle_minutes`, sauf s'il a suspendu l'import. Le résultat est montré discrètement
+    (toast) ; une erreur reste dans la section « Plateforme », sans gêner les autres pages."""
     joueur_id = st.session_state.get("joueur_id")
     maintenant = datetime.now(timezone.utc)
     # La base n'est interrogée qu'une fois par intervalle et par onglet, pas à chaque clic.
     if joueur_id is None or not import_spotify_du(st.session_state.get("import_verifie_le"), maintenant, REGLAGES):
         return
     st.session_state["import_verifie_le"] = maintenant
-    try:
-        garde = depot().jeton_spotify(joueur_id)
-    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+    etat = import_auto.importer_si_du(depot(), joueur_id, REGLAGES, maintenant, contexte_spotify(conf))
+    st.session_state["import_etat"] = etat
+    if etat.etat != import_auto.IMPORTE:
         return
-    if garde is None or not import_spotify_du(garde[1], maintenant, REGLAGES):
-        return
-    try:
-        jetons = spotify.renouveler_jeton(conf["client_id"], garde[0])
-        if jetons.get("refresh_token"):
-            depot().enregistrer_jeton_spotify(joueur_id, jetons["refresh_token"])
-        st.session_state["spotify_jeton"] = jetons["access_token"]
-        if "spotify_profil" not in st.session_state:
-            st.session_state["spotify_profil"] = spotify.profil(jetons["access_token"])
-    except spotify.JetonRefuse as erreur:
-        depot().supprimer_jeton_spotify(joueur_id)
-        st.session_state["import_erreur"] = str(erreur)
-        return
-    except Exception as erreur:  # noqa: BLE001 — réseau, Spotify indisponible : on réessaiera plus tard
-        st.session_state["import_erreur"] = f"Import de vos écoutes impossible : {erreur}"
-        return
-    importer_depuis_spotify(jetons["access_token"], joueur_id)
+    resultat = etat.resultat
+    if resultat.ecoutes_ajoutees or resultat.elements_crees:
+        st.session_state["import_toast"] = (
+            f"{resultat.ecoutes_ajoutees} nouvelle(s) écoute(s) importée(s)"
+            + (f", {resultat.elements_crees} carte(s) créée(s)" if resultat.elements_crees else "")
+        )
+        if resultat.ecoutes_ajoutees:
+            demander_synchro_xp()  # de nouvelles écoutes peuvent faire passer un palier de maîtrise
+        st.rerun()  # bandeau et collection à jour ; pas de nouvel import avant l'intervalle
+
+
+def annoncer_import() -> None:
+    """Toast discret après un import automatique (affiché au début de l'affichage suivant)."""
+    if message := st.session_state.pop("import_toast", None):
+        st.toast(message, icon=":material/headphones:")
 
 
 def joueur_fictif(etape: str) -> str:
@@ -541,6 +582,8 @@ def connecter(joueur_id: str) -> None:
     (ouverte par `maintenir_session`) : celle du précédent le ferait déconnecter à sa vérification."""
     if st.session_state.get("joueur_id") != joueur_id:
         st.session_state.pop("session_jeton", None)
+        st.session_state.pop("import_verifie_le", None)  # l'import du nouveau joueur n'attend pas l'intervalle
+        st.session_state.pop("import_etat", None)
     st.session_state["joueur_id"] = joueur_id
     st.session_state.pop("deconnecte", None)
 
@@ -866,19 +909,35 @@ def statistiques_de_collection(joueur_id: str) -> None:
     st.html(paliers_html(stats.par_palier))
 
 
+def liaison_spotify(joueur_id: str) -> tuple[bool, datetime | None] | None:
+    """(compte Spotify relié, date du dernier import), ou None si la base ne répond pas.
+    Lu en base, sans appel à Spotify : la liaison tient d'une visite à l'autre."""
+    try:
+        garde = depot().jeton_spotify(joueur_id)
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        return None
+    return (True, garde[1]) if garde else (False, None)
+
+
+ETATS_A_MONTRER = (import_auto.A_RELIER, import_auto.INDISPONIBLE, import_auto.LIMITE, import_auto.SANS_CLE)
+
+
 def section_plateforme(joueur_id: str) -> None:
-    """Section « Plateforme » : la source d'écoute liée, son compte, l'historique et la déconnexion.
-    Ouverte seulement quand le joueur doit agir (reconnecter Spotify, erreur) ou revient de Spotify.
+    """Section « Plateforme » : la source d'écoute liée, son compte, l'import automatique, l'historique et la
+    déconnexion. Ouverte seulement quand le joueur doit agir (relier Spotify, erreur) ou revient de Spotify.
     La clé suit cet état, comme pour la section des boosters."""
     conf = config_spotify()
+    etat = st.session_state.get("import_etat")
+    liaison = liaison_spotify(joueur_id) if conf is not None else None
     a_agir = st.session_state.pop("plateforme_a_montrer", False) or (conf is not None and (
-        "spotify_profil" not in st.session_state or "spotify_erreur" in st.session_state))
-    etat = "a_agir" if a_agir else "repos"
-    with st.expander("Plateforme", expanded=a_agir, key=f"compte_plateforme_{etat}"):
+        "spotify_erreur" in st.session_state or (liaison is not None and not liaison[0])
+        or (etat is not None and etat.etat in ETATS_A_MONTRER)))
+    cle = "a_agir" if a_agir else "repos"
+    with st.expander("Plateforme", expanded=a_agir, key=f"compte_plateforme_{cle}"):
         # Une seule source d'écoute pour l'instant ; les suivantes (section 7.2) auront chacune leur bloc
         # sous celui-ci, avec leur nom, le compte relié et leurs boutons.
         st.markdown("**Spotify**")
-        onglet_spotify()
+        onglet_spotify(liaison)
         try:
             n = len(depot().historique(joueur_id))
             st.caption(f"Historique d'écoute : {n} écoutes valides enregistrées.")
@@ -960,7 +1019,7 @@ def session_a_verifier(maintenant: datetime) -> bool:
 
 def oublier_le_joueur() -> None:
     """Déconnecte cet onglet : joueur et accès Spotify oubliés, cookie effacé au prochain affichage."""
-    for cle in ("spotify_jeton", "spotify_profil", "joueur_id", "booster", "session_jeton", "session_verifiee_le",
+    for cle in ("import_etat", "import_verifie_le", "joueur_id", "booster", "session_jeton", "session_verifiee_le",
                 "suppression_ouverte"):
         st.session_state.pop(cle, None)
     st.session_state["deconnecte"] = True  # le cookie reste lisible jusqu'au rechargement de la page
@@ -1084,6 +1143,10 @@ def onglet_administration() -> None:
     if touchee := toutes_les_cartes(cartes_du_jeu, possedees, collection.TOUS, collection.TOUTES):
         ouvrir_fiche(touchee, possedees)
     ecran_joueurs.afficher(depot_administre(), st.session_state["joueur_id"], admin_id(), REGLAGES)
+    ecran_creations.afficher(
+        depot_administre(), st.session_state["joueur_id"], admin_id(), REGLAGES, charger_defauts(),
+        reglages_du_jeu.clear, cle_chiffrement_absente=config_spotify() is not None and coffre_spotify() is None,
+    )
     ecran_admin_du_jeu()
 
 
@@ -1111,12 +1174,60 @@ def ecran_admin_du_jeu() -> None:
 
 def lien_spotify(conf: dict, changer_de_compte: bool = False) -> str:
     """Adresse de connexion Spotify. `changer_de_compte` : après un compte refusé, Spotify laisse choisir
-    un autre compte au lieu de reprendre celui déjà ouvert dans le navigateur."""
-    state, verificateur = demandes_spotify().creer()
+    un autre compte au lieu de reprendre celui déjà ouvert dans le navigateur. L'écran actuel est noté :
+    au retour de Spotify (dans le même onglet), le joueur y revient."""
+    state, verificateur = demandes_spotify().creer(retour=st.session_state.get("ecran"))
     return spotify.url_autorisation(conf["client_id"], conf["redirect_uri"], state, verificateur, changer_de_compte)
 
 
-def onglet_spotify() -> None:
+def bouton_relier_spotify(conf: dict, texte: str, cle: str, changer_de_compte: bool = False) -> None:
+    """Ouvre Spotify dans le même onglet ; un lien de secours ouvre un nouvel onglet si le navigateur bloque."""
+    url = lien_spotify(conf, changer_de_compte)
+    composant_lien.lien_meme_onglet(texte, url, cle)
+    st.caption(f"Rien ne s'ouvre ? [Ouvrir Spotify dans un nouvel onglet]({url})")
+
+
+def choix_import_auto(joueur_id: str) -> bool | None:
+    """Interrupteur « Importer mes écoutes automatiquement » ; rend le choix, ou None si la base ne répond pas."""
+    try:
+        actif = depot().import_auto(joueur_id)
+    except Exception:  # noqa: BLE001 — base injoignable ou migration pas encore appliquée
+        st.caption("Choix de l'import automatique indisponible pour l'instant.")
+        return None
+
+    def changer() -> None:
+        try:
+            depot().fixer_import_auto(joueur_id, st.session_state["import_auto_choix"])
+        except Exception:  # noqa: BLE001 — affiché au prochain affichage
+            st.session_state["spotify_erreur"] = "Votre choix n'a pas pu être enregistré : réessayez."
+            return
+        st.session_state.pop("import_etat", None)
+        st.session_state.pop("import_verifie_le", None)  # réactivé : l'import reprend dès cet affichage
+
+    st.toggle("Importer mes écoutes automatiquement", value=actif, key="import_auto_choix", on_change=changer)
+    return actif
+
+
+def dernieres_ecoutes(joueur_id: str) -> None:
+    """Dernières écoutes gardées dans l'historique (lues en base, sans appel à Spotify)."""
+    n = REGLAGES["catalogue"]["ecoutes_recentes_affichees"]
+    try:
+        recentes = depot().historique(joueur_id)[-n:] if n else []
+        entites = {e.carte_id: e for e in entites_du_catalogue()}
+    except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
+        return
+    if not recentes:
+        return
+    st.write("Vos dernières écoutes enregistrées :")
+    for ecoute in reversed(recentes):
+        morceau = entites.get(f"morceau:{ecoute.morceau_id}")
+        if morceau is None:
+            continue
+        artistes = ", ".join(entites[f"artiste:{a}"].nom for a in morceau.artistes if f"artiste:{a}" in entites)
+        st.write(f"- **{echapper_markdown(morceau.nom)}** — {echapper_markdown(artistes)}")
+
+
+def onglet_spotify(liaison: tuple[bool, datetime | None] | None = None) -> None:
     conf = config_spotify()
     if conf is None:
         st.info("La connexion Spotify n'est pas encore disponible : vous pouvez jouer en mode démo.")
@@ -1127,31 +1238,42 @@ def onglet_spotify() -> None:
     if erreur := st.session_state.pop("spotify_erreur", None):
         st.error(erreur)
 
-    profil = st.session_state.get("spotify_profil")
-    if profil is None:
-        joueur_id = st.session_state.get("joueur_id")
-        url = lien_spotify(conf)
-        # Reconnecté par le cookie : le compte joueur est retrouvé, mais pas le jeton Spotify.
+    joueur_id = st.session_state.get("joueur_id")
+    etat = st.session_state.get("import_etat")
+    nom = depot().nom_joueur(joueur_id) if liaison is not None else None
+    if liaison is None:
+        st.warning("Base injoignable : l'état de votre compte Spotify n'est pas lisible pour l'instant.")
+        bouton_deconnexion()
+        return
+    if not liaison[0]:
+        # Joueur retrouvé (cookie), mais aucun accès Spotify gardé : jamais relié, ou accès retiré chez Spotify.
         # (Un visiteur sans compte n'arrive pas ici : il a son propre écran, `ecran_visiteur`.)
-        st.success(f"Connecté : {depot().nom_joueur(joueur_id) or 'joueur'}")
-        st.write("Reconnectez Spotify pour voir vos dernières écoutes.")
-        st.link_button("Reconnecter Spotify", url, type="primary")
+        st.success(f"Connecté : {nom or 'joueur'}")
+        if etat is not None and etat.message and etat.etat == import_auto.A_RELIER:
+            st.warning(etat.message)
+        st.write("Reliez votre compte Spotify : vos écoutes seront ensuite importées automatiquement.")
+        bouton_relier_spotify(conf, "Relier Spotify", "relier_spotify_compte")
         bouton_deconnexion()
         return
 
-    st.success(f"Compte relié : {profil.get('display_name') or profil['id']}")
+    st.success(f"Compte relié : {nom or 'Spotify'}")
+    actif = choix_import_auto(joueur_id)
     intervalle = REGLAGES["catalogue"]["import_intervalle_minutes"]
-    st.caption(f"Vos écoutes sont importées à chaque visite (au plus toutes les {intervalle} min) "
-               "et font monter la maîtrise de vos cartes.")
-    try:
-        ecoutes = spotify.ecoutes_recentes(st.session_state["spotify_jeton"])
-    except spotify.ErreurSpotify as erreur:
-        st.error(str(erreur))
-        ecoutes = []
-    if ecoutes:
-        st.write("Vos dernières écoutes :")
-        for e in ecoutes:
-            st.write(f"- **{e['titre']}** — {e['artistes']}")
+    if actif is False:
+        st.caption("Import suspendu : vos écoutes ne sont plus lues. Votre compte Spotify reste relié ; "
+                   "réactivez l'interrupteur pour reprendre.")
+    elif actif:
+        dernier = liaison[1]
+        quand = (f" Dernier import : {dernier.astimezone(ZoneInfo(REGLAGES['temps']['fuseau_horaire'])):%d/%m à %H:%M}."
+                 if dernier else "")
+        st.caption(f"Vos écoutes sont importées automatiquement à l'ouverture de l'app (au plus toutes les "
+                   f"{intervalle} min) et font monter la maîtrise de vos cartes.{quand}")
+        if etat is not None and etat.message and etat.etat in ETATS_A_MONTRER:
+            st.warning(etat.message)
+    if not creation_active(REGLAGES):
+        st.caption("La création de nouvelles cartes est en pause : vos écoutes continuent de faire monter "
+                   "la maîtrise des cartes existantes.")
+    dernieres_ecoutes(joueur_id)
     bouton_deconnexion()
 
 
@@ -1184,19 +1306,17 @@ def ecran_visiteur(v: parcours.Visibles) -> None:
         return
     # Après un compte refusé par Spotify, le bouton laisse choisir un autre compte (jusqu'à la fin de la visite).
     changer = st.session_state.get("spotify_changer_de_compte", False)
-    st.link_button("Relier un autre compte Spotify" if changer else "Relier mon compte Spotify",
-                   lien_spotify(conf, changer_de_compte=changer), type="primary", icon=":material/link:",
-                   width="stretch")
+    bouton_relier_spotify(conf, "Relier un autre compte Spotify" if changer else "Relier mon compte Spotify",
+                          "relier_spotify_visiteur", changer_de_compte=changer)
     st.caption("Phase de test : réservé aux joueurs invités par l'administrateur. Déjà joueur ? Le même bouton "
-               "vous reconnecte. Spotify s'ouvre ; après votre accord, vous revenez ici.")
+               "vous reconnecte. Spotify s'ouvre dans cet onglet ; après votre accord, vous revenez ici.")
 
 
 conf_spotify = config_spotify()
 if conf_spotify:
     traiter_retour_spotify(conf_spotify)
 maintenir_session()
-if conf_spotify:
-    import_automatique(conf_spotify)
+# L'import automatique des écoutes se fait tout en bas, après l'affichage de la page (il ne la retarde pas).
 
 def garder_booster(booster: list) -> None:
     """Garde le booster tiré pour l'afficher ; un nouvel identifiant remet ses cartes face cachée.
@@ -1707,6 +1827,7 @@ if st.session_state.get("joueur_id") is None:
     ecrire_cookie_en_attente()
     st.stop()
 
+annoncer_import()  # toast du dernier import automatique, s'il a apporté des écoutes
 pseudo_par_defaut()
 crediter_xp_restante()  # avant la synchro et le bandeau : XP des cartes jamais retournées
 synchro_xp()  # avant le bandeau : il montre l'XP à jour
@@ -1755,3 +1876,5 @@ else:
     onglet_compte(ARRIVEE)
 
 ecrire_cookie_en_attente()
+if conf_spotify:
+    import_automatique(conf_spotify)  # après l'affichage : la page n'attend pas Spotify

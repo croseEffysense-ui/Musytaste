@@ -53,13 +53,24 @@ Limites à connaître :
   client_id = "…"
   redirect_uri = "http://127.0.0.1:8501"   # sur Streamlit Cloud : l'adresse https de l'app
   ```
-- [ ] Tester : « Relier mon compte Spotify » (le même bouton pour un nouveau joueur invité et pour un joueur existant). Spotify s'ouvre dans un nouvel onglet ; après accord, la connexion se termine dans cet onglet.
+- [ ] Créer la **clé de chiffrement** de l'accès Spotify gardé en base (secret `SPOTIFY_CLE_CHIFFREMENT`). La générer sur son PC, dans le dossier du projet :
+  ```powershell
+  .venv\Scripts\python.exe -c "from musytaste.chiffrement import generer_cle; print(generer_cle())"
+  ```
+  Copier la valeur affichée, sans la montrer à personne ni la coller ailleurs, dans `.streamlit/secrets.toml` et dans les secrets de **chaque** app Streamlit, en haut, hors de toute section :
+  ```toml
+  SPOTIFY_CLE_CHIFFREMENT = "valeur générée"
+  ```
+  Sans elle, l'accès Spotify n'est pas gardé : l'import automatique ne marche pas et l'onglet Administrateur le signale. Ne pas la changer ensuite : les accès gardés avec l'ancienne clé deviennent illisibles et chaque joueur doit relier son compte une fois. Les accès gardés en clair avant cette clé sont réécrits chiffrés au premier import, sans action du joueur.
+- [ ] Tester : « Relier mon compte Spotify » (le même bouton pour un nouveau joueur invité et pour un joueur existant). Spotify s'ouvre **dans le même onglet** ; après accord, on revient sur l'app, dans ce même onglet. Si le navigateur bloque, le lien « Ouvrir Spotify dans un nouvel onglet » reste en secours.
 - En local, ouvrir l'app par `http://127.0.0.1:8501` (et non `localhost`), sinon l'adresse de retour ne correspond pas.
 
-Limites actuelles :
+Fonctionnement :
 - La connexion Spotify retrouve le compte joueur (un compte Spotify = un joueur), qui reste connecté 30 jours grâce à un cookie. Elle crée le compte à la première connexion d'un compte Spotify invité (User Management) ; Spotify refuse les autres (parcours d'arrivée, section 6.5 du document de conception).
-- L'accès Spotify (jeton de renouvellement) est gardé dans Supabase : les écoutes sont importées à chaque visite, au plus toutes les 15 min. Seules les 50 dernières écoutes sont visibles à chaque import.
-- Le délai de 30 jours après avoir délié un compte est codé mais pas branché (pas encore de bouton « délier »).
+- Le joueur relie Spotify **une seule fois**. L'accès (jeton de renouvellement) est gardé dans Supabase, chiffré ; l'app le renouvelle elle-même. Spotify le limite à 180 jours après l'accord du joueur : il faut alors relier le compte à nouveau (la section « Plateforme » le demande).
+- Les écoutes sont importées automatiquement à l'ouverture de l'app, sur toutes les pages, après l'affichage, au plus toutes les `catalogue.import_intervalle_minutes` (réglage du jeu). Seules les 50 dernières écoutes sont visibles à chaque import.
+- Le joueur peut suspendre l'import (interrupteur de la section « Plateforme ») : la liaison reste en place. Il ne peut pas délier son compte Spotify pour l'instant.
+- Le délai de 30 jours après avoir délié un compte est codé mais pas branché (pas de bouton « délier »).
 
 ## 6. Données et droits
 - [ ] Aucun export d'écoute réel dans le dépôt.
@@ -85,6 +96,7 @@ Limites actuelles :
 - Base déjà créée avant la suppression du compte : appliquer une fois `supabase/migrations/20261220090000_suppression_compte.sql` (n'efface rien ; ajoute la table `comptes_supprimes` (rappels sans identité), les fonctions `supprimer_compte`, `supprimer_joueur_par_admin`, `effacer_rappels_suppression` et leur cœur `supprimer_joueur_et_donnees`, un index sur `collection (carte_id)`, retire à l'app le droit de supprimer une ligne de `joueurs`, et remplace `ouvrir_booster` par une version de même signature qui attend une suppression en cours). Peut être appliquée avant ou après le déploiement : sans elle, seule la suppression de compte échoue, avec un message. Si `20261218090000_sans_demandes_compte.sql` n'a pas encore été appliquée, l'appliquer aussi : la table `demandes_compte` garde des adresses e-mail.
 - Base déjà créée avant le booster offert à un seul joueur : appliquer une fois `supabase/migrations/20261221090000_booster_offert_a_un_joueur.sql` (n'efface rien ; ajoute la fonction `offrir_booster`, qui vérifie l'administrateur). Peut être appliquée avant ou après le déploiement : sans elle, seul le don à un joueur échoue, avec un message.
 - Base déjà créée avant le suivi des joueurs : appliquer une fois `supabase/migrations/20261222090000_suivi_des_joueurs.sql` (n'efface rien ; ajoute la colonne `joueurs.derniere_connexion`, remplie pour les joueurs existants avec leur dernière session ouverte, et la fonction `liste_joueurs`). Sans elle, le tableau de la section « Joueurs » ne s'affiche pas (le reste du jeu marche).
+- Base déjà créée avant l'import automatique et le journal des cartes créées : appliquer une fois `supabase/migrations/20261223090000_import_auto_admin.sql` (n'efface rien ; ajoute la colonne `joueurs.import_auto` (activée pour tous), les fonctions `journal_cartes_creees` et `totaux_creations` réservées à l'administrateur, et des index sur la date de création et le créateur des cartes). À faire **avant** (ou juste après) le déploiement : sans elle, l'import automatique et le journal affichent « indisponible ». Ajouter aussi le secret `SPOTIFY_CLE_CHIFFREMENT` (section 5).
 - Vérifications en lecture seule (tailles, index, cohérence XP et Vinyles, droits) : `supabase/diagnostic.sql`. Le SQL Editor n'affiche que le résultat de la **dernière** requête : sélectionner une requête à la fois avant **Run**.
 - [ ] Récupérer dans **Project Settings → API Keys** (ou **API**) :
   - la **Project URL** (`https://xxxx.supabase.co`) ;
@@ -106,7 +118,7 @@ Cache de lecture : le catalogue et l'historique d'écoute lus dans Supabase sont
 
 Points connus, à traiter plus tard (analyse de la base, décembre 2026) :
 - **Faux « booster en cours » (P6).** Pour qu'un joueur n'ouvre qu'un booster à la fois, la fonction `ouvrir_booster` verrouille sa ligne de `joueurs` sans attendre. Les fonctions `gagner_xp` et `mouvementer_vinyles` modifient aussi cette ligne : si l'une d'elles tourne au même instant (par exemple la synchronisation d'XP dans un autre onglet), l'ouverture est refusée avec « Un booster est déjà en cours d'ouverture » alors qu'aucun booster n'est ouvert. C'est rare, rien n'est perdu et un nouvel essai suffit. À prévoir : un verrou dédié aux boosters (`pg_try_advisory_xact_lock`) au lieu du verrou de la ligne du joueur.
-- **Droits par défaut (P4).** Supabase donne par défaut tous les droits sur les nouvelles tables aux rôles `anon` et `authenticated` ; seule la RLS sans règle les empêche de lire ou d'écrire (elle ne couvre pas `truncate`, que l'API n'expose pas). Les jetons de renouvellement Spotify (`jetons_spotify`) sont gardés en clair. À prévoir : retirer explicitement ces droits (`revoke all … from anon, authenticated` et `alter default privileges`), et chiffrer le jeton (Supabase Vault ou chiffrement par l'app). Contrôle : requête « droits réels » de `supabase/diagnostic.sql`.
+- **Droits par défaut (P4).** Supabase donne par défaut tous les droits sur les nouvelles tables aux rôles `anon` et `authenticated` ; seule la RLS sans règle les empêche de lire ou d'écrire (elle ne couvre pas `truncate`, que l'API n'expose pas). Les jetons de renouvellement Spotify (`jetons_spotify`) sont désormais chiffrés par l'app (clé `SPOTIFY_CLE_CHIFFREMENT` dans les secrets). À prévoir : retirer explicitement ces droits (`revoke all … from anon, authenticated` et `alter default privileges`). Contrôle : requête « droits réels » de `supabase/diagnostic.sql`.
 - **Migrations (P5).** Une base neuve se crée avec `supabase/schema.sql` seul ; les migrations ne servent qu'à mettre à jour une base existante (la première suppose déjà les tables `joueurs`, `collection`, `boosters`, `sessions`). Elles sont lancées à la main : rien n'enregistre lesquelles ont été appliquées. Deux d'entre elles effacent des données si on les relance (`20261208120000_catalogue_dynamique.sql`, `20261209100000_rarete_tirages.sql`) : ne jamais les relancer. À prévoir : une table des migrations appliquées, avec un garde-fou contre une deuxième exécution, ou la CLI Supabase.
 
 ## 8. Administrateur des réglages du jeu
@@ -130,3 +142,7 @@ Fonctionnement :
 - Avant d'enregistrer : types, bornes et règles de cohérence (`musytaste/coherence.py`, les mêmes que les tests). Les simulations ne sont pas relancées.
 - Libellés, aides, bornes et sections de l'écran : `config/reglages_admin.json`. Un paramètre ajouté à `reglages.json` apparaît tout seul (section « Autres » tant qu'il n'a pas de section).
 - Les tests et simulations (`pytest`) lisent toujours `reglages.json` seul.
+
+Outils de l'administrateur (onglet **Administrateur**, réservés à l'administrateur, vérifié aussi par la base) :
+- **Création de cartes** : interrupteur « Créer des cartes à partir des écoutes » (réglage `catalogue.creation_cartes_active`, aussi dans la section « Catalogue et import »). Désactivé : aucune nouvelle carte n'entre dans le catalogue ; les écoutes des cartes existantes comptent toujours pour la maîtrise, celles de morceaux nouveaux sont ignorées. Chaque changement est dans l'historique des réglages (auteur et date) ; les joueurs voient une ligne discrète dans « Plateforme ».
+- **Journal des cartes créées** : date, créateur, type, nom et rareté, la plus récente d'abord ; filtres par joueur, type, rareté et période ; pages de `administration.journal_cartes_par_page` cartes ; totaux par joueur ; export CSV (au plus `administration.journal_export_max` cartes). Migration `20261223090000_import_auto_admin.sql` nécessaire (section 7).

@@ -74,22 +74,28 @@ class DemandesEnAttente:
 
     _demandes: dict = field(default_factory=dict)
 
-    def creer(self, maintenant: float | None = None) -> tuple[str, str]:
+    def creer(self, maintenant: float | None = None, retour: str | None = None) -> tuple[str, str]:
+        """`retour` : écran où ramener le joueur après Spotify (la connexion se fait dans le même onglet)."""
         maintenant = time.time() if maintenant is None else maintenant
         self._purger(maintenant)
         state, verificateur = secrets.token_urlsafe(24), creer_verificateur()
-        self._demandes[state] = (verificateur, maintenant)
+        self._demandes[state] = (verificateur, maintenant, retour)
         return state, verificateur
 
     def consommer(self, state: str, maintenant: float | None = None) -> str | None:
         """Rend le vérificateur une seule fois, ou None si la demande est inconnue ou expirée."""
+        demande = self.consommer_avec_retour(state, maintenant)
+        return demande[0] if demande else None
+
+    def consommer_avec_retour(self, state: str, maintenant: float | None = None) -> tuple[str, str | None] | None:
+        """(vérificateur, écran de retour), une seule fois, ou None si la demande est inconnue ou expirée."""
         maintenant = time.time() if maintenant is None else maintenant
         self._purger(maintenant)
         demande = self._demandes.pop(state, None)
-        return demande[0] if demande else None
+        return (demande[0], demande[2]) if demande else None
 
     def _purger(self, maintenant: float) -> None:
-        for state, (_, cree) in list(self._demandes.items()):
+        for state, (_, cree, _) in list(self._demandes.items()):
             if maintenant - cree > DUREE_VIE_DEMANDE_S:
                 del self._demandes[state]
 
@@ -116,21 +122,60 @@ class JetonRefuse(ErreurSpotify):
     """Le jeton de renouvellement n'est plus accepté (accès retiré par le joueur, ou jeton expiré)."""
 
 
+class AccesExpire(ErreurSpotify):
+    """Le jeton d'accès (1 h) n'est plus accepté par l'API (401) : il faut le renouveler."""
+
+
+class LimiteSpotify(ErreurSpotify):
+    """Spotify demande d'attendre (429). `quota` : quota de l'app dépassé, à ne pas réessayer tout de suite."""
+
+    def __init__(self, message: str, retry_after_s: int | None = None, quota: bool = False):
+        super().__init__(message)
+        self.retry_after_s, self.quota = retry_after_s, quota
+
+
+def _donnees(reponse) -> dict:
+    """Corps JSON de la réponse, ou {} : il n'est jamais recopié dans un message (il peut citer un jeton)."""
+    try:
+        donnees = reponse.json()
+    except ValueError:
+        return {}
+    return donnees if isinstance(donnees, dict) else {}
+
+
+def _limite(reponse) -> LimiteSpotify:
+    entetes = getattr(reponse, "headers", None) or {}
+    try:
+        attente = int(entetes.get("Retry-After"))
+    except (TypeError, ValueError):
+        attente = None
+    erreur = _donnees(reponse).get("error")
+    quota = (erreur.get("reason") if isinstance(erreur, dict) else None) == "QUOTA_EXCEEDED"
+    message = ("Quota de l'app dépassé chez Spotify : import suspendu pour l'instant." if quota
+               else "Spotify demande de patienter avant le prochain import.")
+    return LimiteSpotify(message, attente, quota)
+
+
 def renouveler_jeton(client_id: str, jeton_renouvellement: str, http=requests) -> dict:
     """Nouveau jeton d'accès à partir du jeton de renouvellement gardé en base (PKCE : sans secret client).
 
-    Spotify peut rendre un nouveau jeton de renouvellement (`refresh_token`) : il remplace alors l'ancien.
+    Spotify peut rendre un nouveau jeton de renouvellement (`refresh_token`) : il remplace alors l'ancien,
+    qui ne marche plus. Sans `refresh_token` dans la réponse, l'ancien reste valable.
+    Seul `invalid_grant` (jeton expiré, retiré par le joueur ou déjà remplacé) lève JetonRefuse ;
+    une panne, une limite ou une erreur de configuration laissent le jeton en place.
     """
     reponse = http.post(
         URL_JETON,
         data={"grant_type": "refresh_token", "refresh_token": jeton_renouvellement, "client_id": client_id},
         timeout=10,
     )
-    if reponse.status_code in (400, 401):
+    if reponse.status_code == 200:
+        return reponse.json()
+    if reponse.status_code == 429:
+        raise _limite(reponse)
+    if _donnees(reponse).get("error") == "invalid_grant":
         raise JetonRefuse("Spotify n'accepte plus l'accès à vos écoutes : reliez à nouveau votre compte.")
-    if reponse.status_code != 200:
-        raise ErreurSpotify(f"Renouvellement de l'accès Spotify refusé ({reponse.status_code}).")
-    return reponse.json()
+    raise ErreurSpotify(f"Renouvellement de l'accès Spotify refusé ({reponse.status_code}).")
 
 
 def appeler_api(jeton: str, chemin: str, http=requests, **parametres) -> dict | None:
@@ -142,6 +187,10 @@ def appeler_api(jeton: str, chemin: str, http=requests, **parametres) -> dict | 
     )
     if reponse.status_code == 204:  # rien en cours de lecture
         return None
+    if reponse.status_code == 401:
+        raise AccesExpire("Accès Spotify expiré.")
+    if reponse.status_code == 429:
+        raise _limite(reponse)
     if reponse.status_code == 403:
         raise CompteNonAutorise(
             "Ce compte Spotify n'a pas accès à Musytaste : pendant la phase de test, seuls les comptes "

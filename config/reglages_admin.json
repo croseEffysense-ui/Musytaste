@@ -36,8 +36,9 @@
     { "titre": "Échanges", "aide": "Pas encore en jeu.", "motifs": ["echanges.**"] },
     { "titre": "Garde-fous", "aide": "Écoutes valides, rendement décroissant et confiance des sources.",
       "motifs": ["anti_triche.**"] },
-    { "titre": "Catalogue et import", "aide": "Import des écoutes Spotify.", "motifs": ["catalogue.**"] },
+    { "titre": "Catalogue et import", "aide": "Import des écoutes Spotify et création de nouvelles cartes.", "motifs": ["catalogue.**"] },
     { "titre": "Pseudo", "aide": "Règles des pseudos des joueurs.", "motifs": ["joueurs.**"] },
+    { "titre": "Administration", "aide": "Journal des cartes créées de l'onglet Administrateur.", "motifs": ["administration.**"] },
     { "titre": "Outils d'aperçu", "aide": "Écoutes fictives de l'outil de test (MODE_APERCU).", "motifs": ["apercu.**"] }
   ],
 
@@ -200,7 +201,13 @@
 
     { "motif": "catalogue.ecoutes_importees_max", "libelle": "Écoutes importées par import", "min": 1, "max": 50,
       "aide": "Spotify en rend 50 au plus." },
-    { "motif": "catalogue.import_intervalle_minutes", "libelle": "Minutes entre deux imports automatiques" },
+    { "motif": "catalogue.import_intervalle_minutes", "libelle": "Minutes entre deux imports automatiques", "min": 1 },
+    { "motif": "catalogue.creation_cartes_active", "libelle": "Création de nouvelles cartes",
+      "aide": "Désactivée : les écoutes ne créent plus de cartes. Celles des cartes existantes comptent toujours pour la maîtrise ; celles de morceaux nouveaux sont ignorées." },
+    { "motif": "catalogue.ecoutes_recentes_affichees", "libelle": "Dernières écoutes montrées dans « Plateforme »", "min": 0, "max": 50 },
+
+    { "motif": "administration.journal_cartes_par_page", "libelle": "Cartes par page du journal des créations", "min": 1, "max": 500 },
+    { "motif": "administration.journal_export_max", "libelle": "Cartes au plus dans l'export CSV du journal", "min": 1 },
 
     { "motif": "joueurs.pseudo", "libelle": "Pseudo" },
     { "motif": "joueurs.pseudo.longueur_min", "libelle": "Longueur minimale", "min": 1 },

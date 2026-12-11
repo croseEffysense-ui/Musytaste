@@ -409,7 +409,7 @@ def test_plus_de_creer_un_compte_ni_de_formulaire(base):
     app = app_visiteur(spotify=SPOTIFY)
     assert not any(b.label == "Créer un compte" for b in app.button)
     assert not app.text_input  # plus de champ e-mail
-    assert [b.proto.label for b in app.get("link_button")] == ["Relier mon compte Spotify"]
+    assert [d["texte"] for d in composants(app, "musytaste_lien_spotify")] == ["Relier mon compte Spotify"]
 
 
 def test_administrateur_invite_chez_spotify_sans_demandes(base):
@@ -444,7 +444,8 @@ def retour_de_spotify(url: str) -> AppTest:
 
 
 def lien(app: AppTest, libelle: str) -> str:
-    return next(b.proto.url for b in app.get("link_button") if b.proto.label == libelle)
+    """Adresse du bouton Spotify (composant qui l'ouvre dans le même onglet)."""
+    return next(d["url"] for d in composants(app, "musytaste_lien_spotify") if d["texte"] == libelle)
 
 
 def test_compte_cree_depuis_n_importe_quel_appareil(base, monkeypatch):
@@ -489,7 +490,7 @@ def test_connexion_annulee_propose_de_recommencer(base):
     app.query_params["error"] = "access_denied"
     app.run()
     assert any("annulée" in w.value for w in app.warning)
-    assert "Relier mon compte Spotify" in [b.proto.label for b in app.get("link_button")]
+    assert "Relier mon compte Spotify" in [d["texte"] for d in composants(app, "musytaste_lien_spotify")]
 
 
 def test_se_reprendre_plusieurs_fois_ne_cree_qu_un_compte(base, monkeypatch):

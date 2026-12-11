@@ -185,3 +185,37 @@ def test_import_demande_le_nombre_d_ecoutes_des_reglages():
     assert len(spotify.ecoutes_au_format_commun("t", REGLAGES, http=http)) == 1
     _, kw = http.appels[0]
     assert kw["params"]["limit"] == REGLAGES["catalogue"]["ecoutes_importees_max"]
+
+
+# --- Connexion dans le même onglet, erreurs du point de jeton et de l'API ---
+
+
+def test_demande_garde_l_ecran_de_retour():
+    demandes = spotify.DemandesEnAttente()
+    state, verif = demandes.creer(maintenant=0, retour="collection")
+    assert demandes.consommer_avec_retour(state, maintenant=1) == (verif, "collection")
+    assert demandes.consommer_avec_retour(state, maintenant=2) is None
+
+
+class ReponseAvecEntetes(FausseReponse):
+    def __init__(self, status_code, donnees=None, headers=None):
+        super().__init__(status_code, donnees)
+        self.headers = headers or {}
+
+
+def test_limite_et_quota_de_spotify():
+    with pytest.raises(spotify.LimiteSpotify) as limite:
+        spotify.appeler_api("t", "/me", http=FauxHttp(ReponseAvecEntetes(429, {}, {"Retry-After": "12"})))
+    assert (limite.value.retry_after_s, limite.value.quota) == (12, False)
+    quota = ReponseAvecEntetes(429, {"error": {"status": 429, "reason": "QUOTA_EXCEEDED"}}, {"Retry-After": "600"})
+    with pytest.raises(spotify.LimiteSpotify) as limite:
+        spotify.renouveler_jeton("abc", "r1", http=FauxHttp(quota))
+    assert limite.value.quota and "Quota" in str(limite.value)
+
+
+def test_acces_expire_et_configuration_invalide():
+    with pytest.raises(spotify.AccesExpire):
+        spotify.appeler_api("t", "/me", http=FauxHttp(FausseReponse(401)))
+    with pytest.raises(spotify.ErreurSpotify) as erreur:  # mauvais client_id : le jeton du joueur n'y est pour rien
+        spotify.renouveler_jeton("abc", "r1", http=FauxHttp(FausseReponse(400, {"error": "invalid_client"})))
+    assert not isinstance(erreur.value, spotify.JetonRefuse)

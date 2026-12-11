@@ -9,11 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from interface import messages_montee_de_niveau, niveau_stats_html
+from interface import niveau_stats_html
 from musytaste import admin, coherence, deblocages
 from musytaste.booster import emplacements, taux_emplacement, tirer_booster
 from musytaste.catalogue import Carte
-from musytaste.deblocages import Deblocage
 from musytaste.reglages import appliquer, charger
 from musytaste.stats_joueur import (
     Amelioration,
@@ -113,25 +112,6 @@ def test_ameliorations_d_un_passage_de_niveau():
 def test_prochain_niveau_utile():
     assert prochain_niveau_utile(1, REGLAGES) == 10
     assert prochain_niveau_utile(MAX, REGLAGES) is None
-
-
-def test_message_de_montee_de_niveau_liste_les_statistiques_ameliorees():
-    noms, libelles = PRESENTATION["noms"], PRESENTATION["statistiques"]["libelles"]
-    messages = messages_montee_de_niveau(deblocages.nouveaux_deblocages(9, 10, REGLAGES), ameliorations(9, 10, REGLAGES),
-                                         noms, libelles)
-    assert messages == [
-        "Niveau 10 débloqué : Fabrication de communes et Fabrication de peu communes · Améliorations : "
-        "Cartes par booster (Mon catalogue) 5 → 6, Cartes par booster (Catalogue commun) 8 → 9, "
-        "Réserve des boosters du jour 1 → 2, Liste de souhaits 10 cartes → 15 cartes, Cartes créées par jour 50 → 75, "
-        "Chance d'obtenir une carte à sa création 5 % → 10 %"
-    ]
-    # Un niveau qui n'améliore que des statistiques : pas de « débloqué ».
-    assert messages_montee_de_niveau([], ameliorations(14, 15, REGLAGES), noms, libelles) == [
-        "Niveau 15 : Recharge du booster d'écoute 60 min d'écoute → 50 min d'écoute"
-    ]
-    # Les seuls déblocages : le message d'avant, inchangé.
-    assert messages_montee_de_niveau([Deblocage("echanges", 5)], [], noms, libelles) == [
-        f"Niveau 5 débloqué : {noms['echanges']}"]
 
 
 # --- Verrouillage : seul est_debloque décide ---
@@ -256,7 +236,7 @@ def test_onglet_niveau_valeur_et_prochaine_amelioration(niveau):
     for groupe in PRESENTATION["statistiques"]["groupes"]:
         if any(c in lignes for c in groupe["cles"]):
             assert groupe["titre"] in page.replace("&#x27;", "'")
-    if niveau == 1:  # boosters du jour (niveau 2) et échanges (niveau 5) encore verrouillés
+    if niveau == 1:  # boosters horaires (niveau 2) et échanges (niveau 5) encore verrouillés
         assert "🔒 Niveau 2" in page and "8 au niveau 2" in page and "🔒 Niveau 5" in page
     if niveau == 10:
         assert "→ 10 au niveau 25" in page  # Cartes · Catalogue commun : 9 → 10 au niveau 25

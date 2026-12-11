@@ -66,7 +66,7 @@ class FicheJoueur:
     cartes: int              # cartes différentes de sa collection
     inscrit_le: datetime | None
     cartes_creees: int = 0   # artistes, albums et morceaux qu'il a fait entrer dans le catalogue
-    boosters_ouverts: int = 0  # tous types : du jour, offerts, de test
+    boosters_ouverts: int = 0  # tous types : horaires, offerts, de test
     derniere_connexion: datetime | None = None  # dernière ouverture de l'app ou connexion Spotify
 
 
@@ -145,6 +145,7 @@ class DepotMemoire:
         # Tient lieu de la table `administrateur` de Supabase : l'app y recopie le secret ADMIN_JOUEUR_ID.
         self.administrateur: str | None = None
         self._etapes: dict[str, str] = {}          # joueur_id -> étape du parcours d'arrivée
+        self._niveaux_annonces: dict[str, int] = {}  # joueur_id -> dernier niveau annoncé (absent : None)
         self._offerts: list[dict] = []             # boosters offerts : id, joueur_id, offert_le
         self._comptes_supprimes: list[datetime] = []  # rappels pour l'administrateur : dates seulement
         self._retirees: set[str] = set()           # cartes retirées du catalogue par une suppression de compte
@@ -153,6 +154,7 @@ class DepotMemoire:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4()), "cree_le": datetime.now(timezone.utc)})
         joueur["nom"] = nom
         self._etapes.setdefault(joueur["id"], parcours.COMPTE_VALIDE)  # un nouveau joueur commence le parcours
+        self._niveaux_annonces.setdefault(joueur["id"], 1)  # comme la valeur par défaut de la colonne en base
         return joueur["id"]
 
     def joueur_existant(self, spotify_id: str) -> str | None:
@@ -366,6 +368,14 @@ class DepotMemoire:
 
     def xp_joueur(self, joueur_id: str) -> int:
         return self._xp.get(joueur_id, 0)
+
+    def niveau_annonce(self, joueur_id: str) -> int | None:
+        """Dernier niveau annoncé par la fenêtre « Gain de niveau » (`montee_niveau`). Un identifiant sans
+        fiche (tests) compte comme un joueur d'avant la fenêtre : None."""
+        return self._niveaux_annonces.get(joueur_id)
+
+    def noter_niveau_annonce(self, joueur_id: str, niveau: int) -> None:
+        self._niveaux_annonces[joueur_id] = niveau
 
     def fiche_joueur(self, joueur_id: str) -> tuple[str | None, int, int]:
         """(pseudo, XP totale, solde de Vinyles) en une seule lecture."""
@@ -590,7 +600,8 @@ class DepotMemoire:
             del self._ecoutes[cle]
         for cle in [c for c, (j, _) in self._sessions.items() if j == joueur_id]:
             del self._sessions[cle]
-        for table in (self._jetons_spotify, self._import_auto, self._pseudos, self._xp, self._vinyles, self._etapes):
+        for table in (self._jetons_spotify, self._import_auto, self._pseudos, self._xp, self._vinyles, self._etapes,
+                      self._niveaux_annonces):
             table.pop(joueur_id, None)
         self._boosters = [b for b in self._boosters if b["joueur_id"] != joueur_id]
         self._offerts = [o for o in self._offerts if o["joueur_id"] != joueur_id]
@@ -958,6 +969,14 @@ class DepotSupabase:
     def xp_joueur(self, joueur_id: str) -> int:
         reponse = self.db.table("joueurs").select("xp").eq("id", joueur_id).limit(1).execute()
         return reponse.data[0]["xp"] if reponse.data else 0
+
+    def niveau_annonce(self, joueur_id: str) -> int | None:
+        """Colonne `joueurs.niveau_annonce` (migration 20261225090000_niveau_annonce.sql)."""
+        reponse = self.db.table("joueurs").select("niveau_annonce").eq("id", joueur_id).limit(1).execute()
+        return reponse.data[0]["niveau_annonce"] if reponse.data else None
+
+    def noter_niveau_annonce(self, joueur_id: str, niveau: int) -> None:
+        self.db.table("joueurs").update({"niveau_annonce": niveau}).eq("id", joueur_id).execute()
 
     def fiche_joueur(self, joueur_id: str) -> tuple[str | None, int, int]:
         """(pseudo, XP totale, solde de Vinyles) en une seule requête sur la ligne du joueur."""

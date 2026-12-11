@@ -23,11 +23,11 @@ from musytaste.collection import (
     pourcentage,
     progression_maitrise,
 )
-from musytaste.deblocages import Deblocage
 from musytaste.maitrise import Maitrise, seuils
 from musytaste.progression import EtatNiveau, angle_xp, etat_niveau, seuils_des_niveaux
 from musytaste.statistiques import Compte, StatistiquesCollection
-from musytaste.stats_joueur import Amelioration, Ligne
+from musytaste.montee_niveau import Annonce
+from musytaste.stats_joueur import Ligne
 from musytaste.vinyles import MouvementVinyles
 
 # Une couleur par rareté (contour de la carte et icône). Contraste d'au moins 3:1 sur fond blanc
@@ -433,6 +433,16 @@ STYLE = """<style>
 .mt-stat-nom { font-size: 0.9rem; overflow-wrap: anywhere; }
 .mt-stat-nom small { display: block; font-size: 0.75rem; opacity: 0.7; }
 .mt-stat-valeur { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Fenêtre « Gain de niveau » : la liste défile, le bouton « Fermer » (hors de ce bloc) reste visible. */
+.mt-montee-titre { text-align: center; font-size: 2.2rem; font-weight: 800; color: __XP__; margin: 0.2rem 0 0.8rem; }
+.mt-montee-bloc { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.75;
+  margin: 0.6rem 0 0.3rem; }
+.mt-montee-deblocages { margin: 0 0 0.6rem; padding-left: 1.2rem; }
+/* Titre au-dessus, bouton en dessous : seul ce bloc défile, assez bas pour qu'ils tiennent sur un téléphone. */
+.mt-montee-defile { max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.mt-montee-stat { border-left: 3px solid __XP__; padding: 4px 0 4px 10px; margin: 6px 0; }
+.mt-montee-stat .mt-stat-valeur { display: block; text-align: right; font-size: 1.05rem; }
+.mt-montee-prochain { font-size: 0.8rem; opacity: 0.75; margin-top: 0.6rem; }
 __PALIERS__
 </style>"""
 STYLE = STYLE.replace("__GOMMETTE__", str(TAILLE_GOMMETTES)).replace("__RAPPORT_TYPE__", str(RAPPORT_GOMMETTE_TYPE))
@@ -837,42 +847,10 @@ def nombre(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
-def messages_deblocages(nouveaux: list[Deblocage], noms: dict[str, str]) -> list[str]:
-    """Un message par niveau franchi : « Niveau 5 débloqué : Échanges entre amis ». `nouveaux` vient de
-    `deblocages.nouveaux_deblocages` ; `noms` donne l'intitulé de chaque fonctionnalité."""
-    return messages_montee_de_niveau(nouveaux, [], noms, {})
-
-
 def texte_stat(valeur: float, unite: str = "") -> str:
     """« 9 », « 2,5 % », « 24 h » : décimales à la française, unité collée comme écrite dans la présentation."""
     texte = f"{valeur:g}".replace(".", ",")
     return f"{texte}{unite}"
-
-
-def messages_montee_de_niveau(
-    nouveaux: list[Deblocage], ameliorations: list[Amelioration], noms: dict[str, str], libelles: dict[str, dict],
-) -> list[str]:
-    """Un message par niveau franchi : fonctionnalités débloquées (comme `messages_deblocages`) puis
-    statistiques améliorées. « Niveau 10 débloqué : Fabrication de communes · Améliorations : Cartes par
-    booster (Mon catalogue) 5 → 6 » ; un niveau qui n'améliore que des statistiques : « Niveau 15 : … »."""
-    niveaux = sorted({d.niveau for d in nouveaux} | {a.niveau for a in ameliorations})
-    messages = []
-    for niveau in niveaux:
-        fonctions = [noms.get(d.fonction, d.fonction) for d in nouveaux if d.niveau == niveau]
-        stats = []
-        for a in ameliorations:
-            if a.niveau == niveau:
-                conf = libelles.get(a.cle, {})
-                unite = conf.get("unite", "")
-                stats.append(f"{conf.get('long', a.cle)} {texte_stat(a.avant, unite)} → {texte_stat(a.apres, unite)}")
-        if fonctions:
-            message = f"Niveau {niveau} débloqué : {_liste_lisible(fonctions)}"
-            if stats:
-                message += f" · Améliorations : {', '.join(stats)}"
-        else:
-            message = f"Niveau {niveau} : {', '.join(stats)}"
-        messages.append(message)
-    return messages
 
 
 def niveau_stats_html(niveau: int, lignes: dict[str, Ligne], presentation: dict, prochain: int | None) -> str:
@@ -910,9 +888,36 @@ def niveau_stats_html(niveau: int, lignes: dict[str, Ligne], presentation: dict,
     return "".join(blocs)
 
 
-def _liste_lisible(elements: list[str]) -> str:
-    """["a", "b", "c"] → « a, b et c »."""
-    return elements[0] if len(elements) == 1 else f"{', '.join(elements[:-1])} et {elements[-1]}"
+def montee_niveau_html(annonce: Annonce, noms: dict[str, str], libelles: dict[str, dict]) -> str:
+    """Corps de la fenêtre « Gain de niveau » (`montee_niveau.annonce`) : « Niv. 5 → 6 » en grand, les
+    fonctionnalités débloquées s'il y en a, puis les statistiques qui changent, par thème, le nom puis
+    « avant → après » (« 🔒 → 2 » pour une statistique que ce niveau débloque). Rien n'est dit des
+    statistiques qui ne changent pas."""
+    titre = f'<div class="mt-montee-titre">Niv. {annonce.avant} → {annonce.apres}</div>'
+    blocs = []
+    if annonce.deblocages:
+        elements = "".join(f"<li>{html.escape(noms.get(d.fonction, d.fonction))}</li>" for d in annonce.deblocages)
+        blocs.append(f'<div class="mt-montee-bloc">🔓 Débloqué</div><ul class="mt-montee-deblocages">{elements}</ul>')
+    if annonce.groupes:
+        groupes = []
+        for groupe in annonce.groupes:
+            rangs = []
+            for stat in groupe.stats:
+                conf = libelles.get(stat.cle, {})
+                unite = conf.get("unite", "")
+                avant = "🔒" if stat.debloquee else texte_stat(stat.avant, unite)
+                rangs.append(
+                    f'<div class="mt-montee-stat"><span class="mt-stat-nom">{html.escape(conf.get("long", stat.cle))}</span>'
+                    f'<span class="mt-stat-valeur">{html.escape(avant)} → {html.escape(texte_stat(stat.apres, unite))}</span></div>'
+                )
+            bientot = " <small>bientôt</small>" if groupe.bientot else ""
+            groupes.append(f'<div class="mt-stats-groupe"><div class="mt-stats-titre">{groupe.icone} '
+                           f'{html.escape(groupe.titre)}{bientot}</div>{"".join(rangs)}</div>')
+        blocs.append(f'<div class="mt-montee-bloc">Statistiques</div>{"".join(groupes)}')
+    defile = f'<div class="mt-montee-defile">{"".join(blocs)}</div>' if blocs else ""
+    prochain = (f'<div class="mt-montee-prochain">Prochaine amélioration au niveau {annonce.prochain}</div>'
+                if annonce.prochain else "")
+    return f'<div class="mt-montee">{titre}{defile}{prochain}</div>'
 
 
 def nombre_court(n: int) -> str:
@@ -993,6 +998,7 @@ def carte_vinyles_html(mouvements: list[MouvementVinyles], cartes_du_booster: li
 # --- Écran Compte : profil et statistiques ---
 
 COULEUR_XP = "#6c4ee6"  # violet de la barre d'XP du bandeau (composant_bandeau)
+STYLE = STYLE.replace("__XP__", COULEUR_XP)  # fenêtre « Gain de niveau »
 # Icône du joueur tant qu'il n'a pas d'avatar : un casque audio (viewBox 24×24), dessiné dans le code.
 ICONE_JOUEUR = (
     '<path d="M12 3a9 9 0 0 0-9 9v6.5A2.5 2.5 0 0 0 5.5 21H7a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H5v-1a7 7 0 0 1 14 0v1h-2'

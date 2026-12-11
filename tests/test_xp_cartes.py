@@ -78,7 +78,7 @@ def xp_totale_egale_au_journal(depot, joueur) -> bool:
 def test_xp_des_cartes_reservee_a_l_ouverture_sans_etre_creditee():
     depot, joueur = joueur_avec_catalogue()
     booster = ouvrir(depot, joueur)
-    assert depot.xp_joueur(joueur) == XP["booster_quotidien"]  # seul le booster du jour, tout de suite
+    assert depot.xp_joueur(joueur) == XP["booster_quotidien"]  # seul le booster horaire, tout de suite
     attendu = sum(XP["nouvelle_carte"][c.rarete] for c in {c.id: c for c in booster}.values())
     assert sum(booster.xp_par_carte) == attendu
     assert {r.booster_id for r in depot.xp_reservee(joueur)} == {booster.booster_id}

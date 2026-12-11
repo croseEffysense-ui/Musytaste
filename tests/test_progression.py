@@ -179,7 +179,7 @@ def test_booster_quotidien_donne_son_xp_une_fois_par_jour():
 
 
 def test_booster_de_test_sans_xp_de_booster():
-    """Le booster supplémentaire de l'aperçu ne redonne pas l'XP du booster du jour ; ses cartes nouvelles, si."""
+    """Le booster supplémentaire de l'aperçu ne redonne pas l'XP du booster horaire ; ses cartes nouvelles, si."""
     depot, joueur = joueur_avec_catalogue()
     catalogue = cartes(depot.entites_catalogue(), REGLAGES)
     ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT, ignorer_limite=True)
@@ -315,7 +315,7 @@ def test_simulation_gros_auditeur_a_peine_plus_rapide(progressions):
 
 
 def cartes_par_jour(profil: dict, niveau: int) -> int:
-    """Cartes tirées en un jour par un profil (booster du jour « Catalogue commun » et boosters d'écoute)."""
+    """Cartes tirées en un jour par un profil (booster horaire « Catalogue commun » et boosters d'écoute)."""
     ecoute = boosters_ecoute_par_jour(minutes_d_ecoute(profil, REGLAGES), niveau, REGLAGES)
     return len(emplacements("catalogue_commun", niveau, REGLAGES)) + ecoute * len(emplacements("ecoute", niveau, REGLAGES))
 

@@ -1,4 +1,4 @@
-"""Deux boosters du jour au choix, « Mon catalogue » et « Catalogue commun » (sections 3 et 4 du document
+"""Deux boosters horaires au choix, « Mon catalogue » et « Catalogue commun » (sections 3 et 4 du document
 de conception) : un seul des deux par jour, périmètre, repli, stickers."""
 
 import random
@@ -396,7 +396,7 @@ def test_migration_accepte_les_deux_types_et_garde_la_cle_unique():
     assert "create unique index if not exists boosters_joueur_cle on boosters (joueur_id, cle)" in schema
 
 
-# --- Recharge et réserve des boosters du jour (statistiques du joueur, section 6.6) ---
+# --- Recharge et réserve des boosters horaires (statistiques du joueur, section 6.6) ---
 
 PARIS = jeu.ZoneInfo(REGLAGES["temps"]["fuseau_horaire"])
 

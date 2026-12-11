@@ -1,4 +1,4 @@
-"""Démo Musytaste : boosters du jour (au choix), collection et compte Spotify.
+"""Démo Musytaste : boosters horaires (au choix), collection et compte Spotify.
 
 L'interface se dévoile au fil du parcours d'arrivée (`musytaste.parcours`) : chaque écran demande
 seulement à `parcours.visibles` ce qu'il doit montrer.
@@ -46,7 +46,7 @@ from interface import (
     legende_paliers,
     legende_raretes,
     ligne_filtres_html,
-    messages_montee_de_niveau,
+    montee_niveau_html,
     nombre,
     niveau_stats_html,
     paliers_html,
@@ -55,7 +55,7 @@ from interface import (
     tableau_rarete_type_html,
 )
 from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
-from musytaste import booster as boosters, import_auto, statistiques, stats_joueur, suppression
+from musytaste import booster as boosters, import_auto, montee_niveau, statistiques, stats_joueur, suppression
 from musytaste.chiffrement import CleInvalide, Coffre
 from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
@@ -93,7 +93,7 @@ MESSAGE_CATALOGUE_VIDE = "Le catalogue est vide : il se construit avec les écou
 PRESENTATION_BOOSTERS = {
     jeu.MON_CATALOGUE: {"titre": "Mon catalogue", "logo": "🎧", "theme": "mon_catalogue"},
     jeu.CATALOGUE_COMMUN: {"titre": "Catalogue commun", "logo": "🌍", "theme": "commun"},
-    jeu.ANCIEN_QUOTIDIEN: {"titre": "Booster du jour", "logo": "🎴", "theme": "commun"},
+    jeu.ANCIEN_QUOTIDIEN: {"titre": "Booster horaire", "logo": "🎴", "theme": "commun"},
     "demo": {"titre": "Booster démo", "logo": "🎴", "theme": "demo"},
 }
 
@@ -108,6 +108,7 @@ ONGLETS = {
 # est déconnecté au plus tard après ce délai, quand sa session n'est plus en base.
 VERIFICATION_SESSION_S = 60
 LECTURES: dict = {}  # vidé à chaque affichage : la page entière est réexécutée à chaque clic
+FENETRE = {"ouverte": False}  # Streamlit n'ouvre qu'une fenêtre (st.dialog) par affichage
 
 
 def secrets_section(nom: str) -> dict:
@@ -369,6 +370,7 @@ def detail_carte(exemplaires: dict) -> None:
     Une fenêtre de dialogue est un fragment : toucher une carte liée réaffiche seulement la fenêtre
     (st.rerun(scope="fragment")), avec la fiche de cette carte par-dessus la précédente.
     """
+    FENETRE["ouverte"] = True
     pile = st.session_state.get("fiches", [])
     par_id = {c.id: c for c in catalogue()}
     carte = par_id.get(pile[-1]) if pile else None
@@ -826,27 +828,6 @@ NOMS_FONCTIONNALITES = admin.charger_presentation()["noms"]  # intitulés, parta
 PRESENTATION_STATS = admin.charger_presentation()["statistiques"]  # groupes, libellés et unités (onglet Niveau)
 
 
-def annoncer_deblocages(joueur_id: str, xp: int, depuis_xp: int | None = None) -> None:
-    """Annonce ce que la dernière montée de niveau débloque (« Niveau 5 débloqué : Échanges entre amis ») et
-    les statistiques qu'elle améliore (« Niveau 10 : Cartes par booster (Mon catalogue) 5 → 6 »).
-    Le niveau de départ est le dernier niveau vu dans cette session, ou celui de `depuis_xp` ; au premier
-    affichage d'une session, rien n'est annoncé (ce qui était déjà débloqué n'est pas nouveau)."""
-    niveau = progression.etat_niveau(xp, REGLAGES).niveau
-    vu = st.session_state.get("niveau_vu")
-    if vu is not None and vu[0] == joueur_id:
-        avant = vu[1]
-    elif depuis_xp is not None:
-        avant = progression.etat_niveau(depuis_xp, REGLAGES).niveau
-    else:
-        avant = niveau
-    st.session_state["niveau_vu"] = (joueur_id, niveau)
-    for message in messages_montee_de_niveau(
-        deblocages.nouveaux_deblocages(avant, niveau, REGLAGES), stats_joueur.ameliorations(avant, niveau, REGLAGES),
-        NOMS_FONCTIONNALITES, PRESENTATION_STATS["libelles"],
-    ):
-        st.toast(message, icon="🔓", duration="long")
-
-
 def bandeau_joueur() -> None:
     """Pseudo, niveau, cartes, Vinyles et barre d'XP, en haut de tous les écrans. Le pseudo ouvre l'écran Compte.
     Toute XP gagnée depuis le dernier affichage est animée (« +N XP ») ; celle des cartes du booster l'est
@@ -864,9 +845,6 @@ def bandeau_joueur() -> None:
     xp_avant = vu[1] if vu is not None and vu[0] == joueur_id else None
     if (rattrapee := st.session_state.pop("xp_rattrapee", 0)) and xp_avant is None:
         xp_avant = xp - rattrapee  # XP des cartes jamais retournées, donnée au chargement : on l'anime aussi
-        annoncer_deblocages(joueur_id, xp, depuis_xp=xp_avant)
-    else:
-        annoncer_deblocages(joueur_id, xp)
     st.session_state["xp_affichee"] = (joueur_id, xp)
     vus = st.session_state.get("vinyles_vus")
     gagnes = vus is not None and vus[0] == joueur_id and vus[1] < vinyles
@@ -878,6 +856,73 @@ def bandeau_joueur() -> None:
     composant_bandeau.afficher(
         donnees_bandeau(joueur_id, pseudo, xp, vinyles, cartes_du_joueur, REGLAGES, xp_avant, gagnes), aller_au_compte
     )
+
+
+def nombre_de_faces(booster: BoosterOuvert) -> int:
+    """Cartes à retourner du booster : ses cartes, plus la carte des Vinyles d'un joueur connecté."""
+    return len(booster) + (getattr(booster, "vinyles", None) is not None)
+
+
+def booster_en_cours(ecran: str) -> bool:
+    """Un booster affiché dont des cartes sont encore face cachée : la fenêtre « Gain de niveau » attend."""
+    booster = st.session_state.get("booster")
+    if ecran != "collection" or not isinstance(booster, BoosterOuvert) or booster.booster_id is None:
+        return False
+    retournees = st.session_state.get("retournees", {}).get(booster.booster_id, set())
+    return not montee_niveau.booster_termine(nombre_de_faces(booster), retournees)
+
+
+def niveau_deja_annonce(joueur_id: str, defaut: int | None = None) -> int | None:
+    """Dernier niveau annoncé, tel que lu ou noté pendant cette session (`defaut` s'il ne l'a pas encore été)."""
+    garde = st.session_state.get("niveau_annonce")
+    return garde[1] if garde is not None and garde[0] == joueur_id and garde[1] is not None else defaut
+
+
+def noter_niveau_annonce(joueur_id: str, niveau: int) -> None:
+    depot().noter_niveau_annonce(joueur_id, niveau)
+    st.session_state["niveau_annonce"] = (joueur_id, niveau)
+
+
+def annoncer_montee_de_niveau(ecran: str) -> None:
+    """Ouvre la fenêtre « Gain de niveau » si le niveau a monté depuis la dernière annonce, sauf pendant
+    un booster (elle attend sa dernière carte) ou si une autre fenêtre est déjà ouverte. La base n'est
+    relue que si le niveau dépasse le dernier niveau annoncé connu de cette session (autre onglet…)."""
+    joueur_id = st.session_state.get("joueur_id")
+    etat = etat_du_joueur(joueur_id) if joueur_id else None
+    if etat is None or FENETRE["ouverte"] or etat.niveau == niveau_deja_annonce(joueur_id):
+        return
+    try:
+        deja = depot().niveau_annonce(joueur_id)
+        st.session_state["niveau_annonce"] = (joueur_id, deja)
+        if (a_noter := montee_niveau.niveau_a_noter_sans_annonce(etat.niveau, deja)) is not None:
+            noter_niveau_annonce(joueur_id, a_noter)
+            return
+    except Exception:  # noqa: BLE001 — base injoignable (ou migration pas encore faite) : rien n'est annoncé
+        return
+    if passage := montee_niveau.annonce_en_attente(etat.niveau, deja, booster_en_cours(ecran)):
+        st.session_state["montee_a_noter"] = (joueur_id, passage[1])
+        fenetre_montee_niveau(*passage)
+
+
+def fermer_montee_niveau() -> None:
+    """Fenêtre fermée (bouton, croix ou toucher à côté) : le niveau est noté comme annoncé. Base
+    injoignable : rien n'est noté, la fenêtre reviendra."""
+    if a_noter := st.session_state.pop("montee_a_noter", None):
+        try:
+            noter_niveau_annonce(*a_noter)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+@st.dialog("Gain de niveau", on_dismiss=fermer_montee_niveau)
+def fenetre_montee_niveau(avant: int, apres: int) -> None:
+    """Passage de niveau, fonctionnalités débloquées et statistiques qui changent (`montee_niveau.annonce`)."""
+    FENETRE["ouverte"] = True
+    annonce = montee_niveau.annonce(avant, apres, REGLAGES, PRESENTATION_STATS)
+    st.html(montee_niveau_html(annonce, NOMS_FONCTIONNALITES, PRESENTATION_STATS["libelles"]))
+    if st.button("Fermer", type="primary", width="stretch", key="montee_fermer"):
+        fermer_montee_niveau()
+        st.rerun()
 
 
 def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
@@ -1380,8 +1425,12 @@ def crediter_retournees(joueur_id: str, booster: BoosterOuvert, positions: list)
     except Exception:  # noqa: BLE001 — base injoignable : l'XP reste de côté
         return
     creditees |= a_crediter
-    annoncer_deblocages(joueur_id, total)  # le fragment ne réaffiche pas le bandeau : l'annonce part d'ici
     st.session_state["xp_affichee"] = (joueur_id, total)  # déjà montrée par le bandeau : pas de « +N » en double
+    # Dernière carte retournée (avance rapide comprise) : la page entière est réaffichée pour ouvrir la
+    # fenêtre « Gain de niveau » si le niveau a monté pendant le booster (le fragment ne l'ouvre pas).
+    termine = montee_niveau.booster_termine(nombre_de_faces(booster), st.session_state["retournees"][booster.booster_id])
+    if termine and progression.etat_niveau(total, REGLAGES).niveau > niveau_deja_annonce(joueur_id, 0):
+        st.rerun(scope="app")
 
 
 @st.fragment
@@ -1427,7 +1476,7 @@ def cartes_du_booster(joueur_id: str | None) -> None:
 def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime, type_booster: str,
                    offert: int | None = None) -> None:
     """Déclenché par le glissement sur le paquet ou par le bouton « Ouvrir sans glisser ».
-    `offert` : booster offert par l'administrateur, ouvert à la place du booster du jour."""
+    `offert` : booster offert par l'administrateur, ouvert à la place du booster horaire."""
     if joueur_id is None:
         # Mode démo (jeu fictif de musytaste.demo) : rien n'est lu ni écrit dans la base, ni XP, ni Vinyles,
         # ni compteur de tirages, ni « premier tirage ».
@@ -1444,7 +1493,7 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.rerun()  # réaffiche la page : les cartes remplacent le paquet, la collection est à jour
     except BoosterDejaOuvert:
         st.warning("Ce booster offert a déjà été ouvert." if offert is not None
-                   else "Vous avez déjà ouvert votre booster du jour.")
+                   else "Vous avez déjà ouvert votre booster horaire : le prochain arrive à la recharge.")
     except BoosterEnCours:
         st.warning("Un booster est déjà en cours d'ouverture.")
     except CarteRetiree:
@@ -1454,7 +1503,7 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
     except CatalogueVide:
         st.info(MESSAGE_CATALOGUE_VIDE)
     except deblocages.NiveauInsuffisant as erreur:
-        st.warning(f"Les boosters du jour se débloquent au niveau {erreur.niveau_requis} "
+        st.warning(f"Les boosters horaires se débloquent au niveau {erreur.niveau_requis} "
                    f"(vous êtes niveau {erreur.niveau}).")
 
 
@@ -1476,7 +1525,7 @@ def premier_booster_ouvert(joueur_id: str) -> None:
 
 
 def boosters_du_jour_disponibles(joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime) -> tuple[int, str | None]:
-    """(boosters du jour à ouvrir : créneaux de la réserve pas encore ouverts, type du booster ouvert dans le
+    """(boosters horaires à ouvrir : créneaux de la réserve pas encore ouverts, type du booster ouvert dans le
     créneau courant)."""
     if joueur_id is None:
         # En démo, on peut toujours ouvrir un nouveau paquet ; le dernier booster reste affiché jusque-là.
@@ -1498,7 +1547,7 @@ def boosters_offerts(joueur_id: str | None) -> list[int]:
 
 
 def options_du_jour(joueur_id: str, cartes_du_jeu: list, maintenant: datetime) -> list[dict]:
-    """Les deux boosters du jour pour le composant : apparence, nombre de cartes, stickers et disponibilité."""
+    """Les deux boosters horaires pour le composant : apparence, nombre de cartes, stickers et disponibilité."""
     try:
         perimetre = jeu.perimetre_mon_catalogue(depot(), joueur_id, cartes_du_jeu, entites_du_catalogue(), REGLAGES)
     except Exception:  # noqa: BLE001 — base injoignable : « Mon catalogue » indisponible, le commun reste proposé
@@ -1554,12 +1603,12 @@ def contenu_boosters(
     joueur_id: str | None, cartes_du_jeu: list, maintenant: datetime, disponible: bool, choix: str | None = None,
     offerts: list[int] | None = None,
 ) -> None:
-    """Choix du booster du jour, paquet à ouvrir, cartes à retourner ou compte à rebours, et l'outil de
-    debug de l'aperçu. `choix` : type du booster du jour déjà ouvert aujourd'hui.
-    `offerts` : boosters offerts par l'administrateur, ouverts après le booster du jour, au même choix."""
+    """Choix du booster horaire, paquet à ouvrir, cartes à retourner ou compte à rebours, et l'outil de
+    debug de l'aperçu. `choix` : type du booster horaire déjà ouvert dans le créneau en cours.
+    `offerts` : boosters offerts par l'administrateur, ouverts après le booster horaire, au même choix."""
     booster = st.session_state.get("booster")
     offerts = offerts or []
-    # Booster offert : proposé quand le booster du jour est ouvert et qu'aucune carte n'est affichée.
+    # Booster offert : proposé quand le booster horaire est ouvert et qu'aucune carte n'est affichée.
     offert = offerts[0] if offerts and not disponible and not booster else None
     if disponible and joueur_id is None:
         stickers = composant_booster.donnees_stickers(demo.stickers_de_demo(REGLAGES, jeu.jour_de_jeu(maintenant, REGLAGES)))
@@ -1568,7 +1617,7 @@ def contenu_boosters(
     if disponible or offert is not None:
         if offert is not None:
             st.markdown(f"🎁 **Booster offert**{f' (encore {len(offerts) - 1} après celui-ci)' if len(offerts) > 1 else ''} : "
-                        "il s'ajoute à votre booster du jour, choisissez son catalogue.")
+                        "il s'ajoute à votre booster horaire, choisissez son catalogue.")
         options = options_du_jour(joueur_id, cartes_du_jeu, maintenant)
         choisi = next((o for o in options if o["type"] == st.session_state.get("choix_booster") and o["disponible"]), None)
         if choisi is None:
@@ -1600,7 +1649,7 @@ def contenu_boosters(
             st.rerun()
 
     # Outil de debug temporaire, visible seulement dans l'aperçu (MODE_APERCU), pour l'administrateur s'il est désigné.
-    # Il ouvre un booster du même type que le choix du jour (catalogue commun s'il n'y en a pas encore).
+    # Il ouvre un booster du même type que le choix du créneau (catalogue commun s'il n'y en a pas encore).
     type_debug = choix if choix in jeu.TYPES_QUOTIDIENS else jeu.CATALOGUE_COMMUN
     if joueur_id and cartes_du_jeu and outils_de_test() and st.button("🛠️ Debug : ouvrir un autre booster"):
         try:
@@ -1807,10 +1856,9 @@ def fermer_la_fenetre() -> None:
     except Exception:  # noqa: BLE001 — base injoignable : la fenêtre se rouvrira au prochain toucher
         return
     niveau = progression.etat_niveau(apres, REGLAGES).niveau
-    st.session_state["niveau_vu"] = (joueur_id, niveau)  # le message ci-dessous annonce déjà ce niveau
     message = f"+{nombre(apres - avant)} XP : niveau {niveau} ! " if apres > avant else ""
     if deblocages.est_debloque("booster_quotidien", niveau, REGLAGES):
-        message += ("🎉 Les boosters du jour sont débloqués : chaque jour, choisissez « Mon catalogue » ou "
+        message += ("🎉 Les boosters horaires sont débloqués : à chaque recharge, choisissez « Mon catalogue » ou "
                     "« Catalogue commun », en haut de la Collection, dans « Boosters ».")
     if message:
         st.session_state["message_parcours"] = message
@@ -1819,6 +1867,7 @@ def fermer_la_fenetre() -> None:
 @st.dialog("Comment lire une carte", on_dismiss=fermer_la_fenetre)
 def fenetre_explicative() -> None:
     """Une carte fictive entièrement remplie, chaque élément annoté (`interface.carte_annotee_html`)."""
+    FENETRE["ouverte"] = True
     exemple = demo.carte_exemple(REGLAGES)
     st.html(carte_annotee_html(exemple.carte, exemple.maitrise, exemple.progression, REGLAGES))
     if st.button("J'ai compris", type="primary", width="stretch", key="tutoriel_compris"):
@@ -1918,6 +1967,7 @@ elif ecran == "admin":  # n'est dans ONGLETS_DU_JOUEUR que pour qui y a accès
 else:
     onglet_compte(ARRIVEE)
 
+annoncer_montee_de_niveau(ecran)  # après l'écran : la fenêtre explicative du parcours passe avant
 ecrire_cookie_en_attente()
 if conf_spotify:
     import_automatique(conf_spotify)  # après l'affichage : la page n'attend pas Spotify

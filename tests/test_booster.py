@@ -211,7 +211,7 @@ def test_garanties_conservees_avec_pitie_maximale():
 
 
 def simuler_joueur(n: int, pitie: bool, graine: int) -> tuple[dict, float]:
-    """Un joueur ouvre n boosters quotidiens d'affilée. Rend le taux de chaque rareté (par carte)
+    """Un joueur ouvre n boosters horaires d'affilée. Rend le taux de chaque rareté (par carte)
     et la part des boosters avec au moins une carte de la rareté visée."""
     rng = random.Random(graine)
     rates, vus, reussis = 0, {r: 0 for r in ORDRE}, 0
@@ -229,12 +229,12 @@ def simuler_joueur(n: int, pitie: bool, graine: int) -> tuple[dict, float]:
 
 
 def test_simulation_taux_de_rarete_avec_et_sans_pitie():
-    """100 000 boosters quotidiens : la pitié augmente un peu les Épiques et plus, sans bouleverser les taux."""
+    """100 000 boosters horaires : la pitié augmente un peu les Épiques et plus, sans bouleverser les taux."""
     n = 100_000
     sans, reussis_sans = simuler_joueur(n, pitie=False, graine=31)
     avec, reussis_avec = simuler_joueur(n, pitie=True, graine=31)
     visee = PITIE["rarete_visee"]
-    print(f"\nTaux par carte sur {n} boosters quotidiens (sans pitié -> avec pitié)")
+    print(f"\nTaux par carte sur {n} boosters horaires (sans pitié -> avec pitié)")
     for r in ORDRE:
         print(f"  {r:<11} {sans[r]:6.2f} % -> {avec[r]:6.2f} %")
         assert abs(avec[r] - sans[r]) < 1, r  # chaque rareté bouge de moins d'un point

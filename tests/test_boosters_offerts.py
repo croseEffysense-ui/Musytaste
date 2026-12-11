@@ -1,5 +1,5 @@
 """Boosters offerts par l'administrateur à tous les joueurs (section 4.1 du document de conception) :
-un booster du jour de plus, qui ne consomme pas le booster du jour ni ne change son compte à rebours."""
+un booster horaire de plus, qui ne consomme pas le booster horaire ni ne change son compte à rebours."""
 
 import random
 import re
@@ -63,7 +63,7 @@ def test_un_booster_offert_a_chaque_joueur_inscrit():
     assert depot.boosters_offerts(nouveau) == []  # inscrit après le don : rien
 
 
-# --- Ouverture sans toucher au booster du jour ---
+# --- Ouverture sans toucher au booster horaire ---
 
 
 @pytest.mark.parametrize("type_offert", jeu.TYPES_QUOTIDIENS)
@@ -76,11 +76,11 @@ def test_booster_offert_apres_le_booster_du_jour_sans_changer_le_compte_a_rebour
     ouvert = ouvrir(depot, joueur, catalogue, type_offert, offert, plus_tard)
     assert len(ouvert) == cartes_attendues(depot, joueur, type_offert, REGLAGES)
     assert depot.boosters_offerts(joueur) == []
-    # Le booster du jour reste celui choisi, le suivant arrive toujours à minuit.
+    # Le booster horaire reste celui choisi, le suivant arrive toujours à minuit.
     assert jeu.choix_du_jour(depot, joueur, plus_tard, REGLAGES) == MON_CATALOGUE
     assert not jeu.booster_quotidien_disponible(depot, joueur, plus_tard, REGLAGES)
     assert jeu.booster_quotidien_disponible(depot, joueur, MAINTENANT + timedelta(days=1), REGLAGES)
-    # Pas d'XP de booster du jour en plus (les cartes donnent la leur quand on les retourne).
+    # Pas d'XP de booster horaire en plus (les cartes donnent la leur quand on les retourne).
     assert [g.source for g, _ in depot.journal_xp(joueur)].count("booster_quotidien") == 1
 
 
@@ -253,7 +253,7 @@ def test_le_joueur_ouvre_son_booster_offert_apres_celui_du_jour(base):
     depot._etapes[joueur] = parcours.TERMINE  # parcours d'arrivée fini : la section Boosters est visible
     app.session_state["joueur_id"] = joueur
     app.run()
-    ouvrir_dans_l_app(app)  # booster du jour
+    ouvrir_dans_l_app(app)  # booster horaire
     depot.administrateur = ADMIN
     jeu.offrir_booster_a_tous(depot, ADMIN, ADMIN, MAINTENANT)
     app.run()
@@ -269,7 +269,7 @@ def test_le_joueur_ouvre_son_booster_offert_apres_celui_du_jour(base):
     app.session_state["booster"] = None
     app.run()
     assert expander(app, "Boosters").label == "Boosters (0)"
-    assert booster(app)["etat"] == "vide"  # compte à rebours du booster du jour, inchangé
+    assert booster(app)["etat"] == "vide"  # compte à rebours du booster horaire, inchangé
     assert not any(b.label == BOUTON_OUVRIR for b in app.button)
 
 
@@ -281,7 +281,7 @@ MIGRATION_UN = (RACINE / "supabase/migrations/20261221090000_booster_offert_a_un
 def test_booster_offert_a_un_seul_joueur_qui_l_ouvre_quand_il_veut():
     depot, joueur, catalogue = joueur_avec_ecoutes(ecoutes_de_chaque_rarete())
     autre = depot.joueur_par_spotify("sp2", "Autre")
-    ouvrir(depot, joueur, catalogue)  # booster du jour déjà ouvert
+    ouvrir(depot, joueur, catalogue)  # booster horaire déjà ouvert
     don = jeu.offrir_booster(avec_admin(depot), ADMIN, joueur, ADMIN, MAINTENANT)
     assert depot.boosters_offerts(joueur) == [don] and depot.boosters_offerts(autre) == []
     ouvert = ouvrir(depot, joueur, catalogue, offert=don, moment=MAINTENANT + timedelta(hours=1))

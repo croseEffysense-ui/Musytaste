@@ -7,7 +7,7 @@ Chaque mouvement a une clé, unique par joueur (ex. « booster:42:doublon:3 », 
 la base refuse une clé déjà présente, donc les mêmes Vinyles ne sont jamais donnés deux fois.
 Le solde du joueur ne descend jamais sous zéro.
 
-Sources branchées : doublon et bonus du booster quotidien, outil d'aperçu. Prévues : bonus du
+Sources branchées : doublon et bonus du booster horaire, outil d'aperçu. Prévues : bonus du
 booster d'écoute (pas encore codé) et fabrication (débit, voir `jeu.depenser_vinyles`).
 """
 

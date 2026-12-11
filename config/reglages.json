@@ -203,12 +203,12 @@
         "ecoute": { "1": 2, "25": 3 }
       },
       "recharge": {
-        "explication": "Boosters du jour : heures entre deux boosters, un diviseur de 24 (créneaux alignés sur minuit du fuseau du jeu). Booster d'écoute : minutes d'écoute par booster, au plein rendement.",
+        "explication": "Boosters horaires : heures entre deux boosters, un diviseur de 24 (créneaux alignés sur minuit du fuseau du jeu). Booster d'écoute : minutes d'écoute par booster, au plein rendement.",
         "boosters_du_jour": { "1": 24 },
         "ecoute": { "1": 60, "15": 50, "35": 45 }
       },
       "reserve": {
-        "explication": "Boosters gardés au maximum sans être ouverts. Boosters du jour : le joueur peut ouvrir l'un des N derniers créneaux qu'il n'a pas encore ouverts.",
+        "explication": "Boosters gardés au maximum sans être ouverts. Boosters horaires : le joueur peut ouvrir l'un des N derniers créneaux qu'il n'a pas encore ouverts.",
         "boosters_du_jour": { "1": 1, "10": 2, "30": 3 },
         "ecoute": { "1": 2, "20": 3, "40": 4 }
       },
@@ -225,7 +225,7 @@
       "cartes_par_jour_rapport_max": 1.5,
       "profils": {
         "regulier": {
-          "explication": "~380 XP par jour : booster du jour, 4 boosters d'écoute, 2 missions, 2 échanges",
+          "explication": "~380 XP par jour : booster horaire, 4 boosters d'écoute, 2 missions, 2 échanges",
           "boosters_ecoute_par_jour": 4, "missions_par_jour": 2, "echanges_par_jour": 2,
           "paliers_par_jour": { "argent": 0.5, "or": 0.2, "platine": 0.05, "holo": 0.01 }
         },
@@ -235,7 +235,7 @@
           "paliers_par_jour": { "argent": 0.75, "or": 0.3, "platine": 0.08, "holo": 0.015 }
         },
         "leger": {
-          "explication": "~180 XP par jour : booster du jour, 1 booster d'écoute, 1 mission",
+          "explication": "~180 XP par jour : booster horaire, 1 booster d'écoute, 1 mission",
           "boosters_ecoute_par_jour": 1, "missions_par_jour": 1, "echanges_par_jour": 0,
           "paliers_par_jour": { "argent": 0.2, "or": 0.08, "platine": 0.02, "holo": 0.004 }
         }
@@ -244,7 +244,7 @@
   },
 
   "parcours": {
-    "explication": "Parcours d'arrivée (section 6.5) : jeu de démo fictif du visiteur, cartes d'exemple de « À obtenir » quand il est vide, carte annotée de la fenêtre explicative. L'XP de tutoriel est dans progression.xp, le niveau du booster quotidien dans progression.deblocages.",
+    "explication": "Parcours d'arrivée (section 6.5) : jeu de démo fictif du visiteur, cartes d'exemple de « À obtenir » quand il est vide, carte annotée de la fenêtre explicative. L'XP de tutoriel est dans progression.xp, le niveau du booster horaire dans progression.deblocages.",
     "demo": {
       "graine": 2026,
       "artistes": 10,

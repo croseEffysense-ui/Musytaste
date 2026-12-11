@@ -183,7 +183,7 @@ def test_resultat_identique_apres_rechargement():
     depot, joueur, catalogue = joueur_avec_catalogue()
     booster = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(3), MAINTENANT)
     assert depot.taps_du_booster(joueur, booster.booster_id) == booster.taps
-    for graine in range(5):  # une autre graine ne rouvre pas le booster du jour
+    for graine in range(5):  # une autre graine ne rouvre pas le booster horaire
         with pytest.raises(BoosterDejaOuvert):
             ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(graine), MAINTENANT)
     assert depot.taps_du_booster(joueur, booster.booster_id) == booster.taps

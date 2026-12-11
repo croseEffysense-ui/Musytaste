@@ -548,7 +548,7 @@ def test_parcours_complet(base, monkeypatch):
     next(b for b in app.button if b.label == "J'ai compris").click().run()
     xp = REGLAGES["progression"]["xp"]["tutoriel"]
     assert base[0].xp_joueur(joueur) == xp and base[0].etape_parcours(joueur) == C3
-    assert any("boosters du jour sont débloqués" in s.value for s in app.success)
+    assert any("boosters horaires sont débloqués" in s.value for s in app.success)
     assert not app.toast  # ce message annonce déjà le niveau : pas de « Niveau N débloqué » en double
     bandeau = composants(app, "musytaste_bandeau")[0]
     assert bandeau["gain"]["montant"] == xp and bandeau["niveau"] == NIVEAU_BOOSTER  # « +N XP » animé
@@ -628,4 +628,4 @@ def test_bouton_ouvrir_absent_avant_le_tutoriel(base):
     app.segmented_control(key="onglet").set_value("admin").run()  # outils de test
     next(b for b in app.button if b.label == "🛠️ Nouveau joueur fictif, au début du parcours").click().run()
     app.segmented_control(key="onglet").set_value("collection").run()
-    assert not any(b.label == BOUTON_OUVRIR for b in app.button)  # booster quotidien pas encore débloqué
+    assert not any(b.label == BOUTON_OUVRIR for b in app.button)  # booster horaire pas encore débloqué

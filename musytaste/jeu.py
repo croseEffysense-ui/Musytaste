@@ -18,12 +18,14 @@ from musytaste.stats_joueur import stat_joueur
 from musytaste.suppression import Bilan, CarteRetiree, CompteAdministrateur  # noqa: F401 — CarteRetiree : levée par le dépôt
 
 
-# Boosters du jour : le joueur en choisit UN par créneau de recharge. Les deux partagent la même clé de
+# Boosters horaires : le joueur en choisit UN par créneau de recharge. Les deux partagent la même clé de
 # booster (`cle_du_creneau`) : la base refuse le second, même ouvert au même instant.
 MON_CATALOGUE = "mon_catalogue"        # cartes que le joueur a écoutées
 CATALOGUE_COMMUN = "catalogue_commun"  # tout le catalogue
 TYPES_QUOTIDIENS = (MON_CATALOGUE, CATALOGUE_COMMUN)
 ANCIEN_QUOTIDIEN = "quotidien"  # booster unique d'avant le choix : il compte encore pour son jour
+# Noms internes : « quotidien » et « du jour » (fonctions, clés des réglages, valeurs en base) désignent le
+# booster horaire, son ancien nom. Ils restent tels quels pour l'instant (section 11 du document de conception).
 
 
 class BoosterDejaOuvert(Exception):
@@ -206,7 +208,7 @@ def jour_de_jeu(moment: datetime, reglages: dict) -> date:
 
 
 def debut_du_creneau(moment: datetime, niveau: int, reglages: dict) -> datetime:
-    """Début du créneau des boosters du jour qui contient `moment` : la journée du fuseau du jeu est découpée
+    """Début du créneau des boosters horaires qui contient `moment` : la journée du fuseau du jeu est découpée
     en créneaux de `recharge.boosters_du_jour` heures (statistique du joueur), à partir de minuit."""
     recharge = stat_joueur("recharge.boosters_du_jour", niveau, reglages)
     local = moment.astimezone(ZoneInfo(reglages["temps"]["fuseau_horaire"]))
@@ -237,7 +239,7 @@ def boosters_du_jour_a_ouvrir(depot, joueur_id: str, maintenant: datetime, regla
 
 
 def prochain_booster_quotidien(maintenant: datetime, niveau: int, reglages: dict) -> datetime:
-    """Moment où le créneau suivant des boosters du jour commence (statistique `recharge.boosters_du_jour`)."""
+    """Moment où le créneau suivant des boosters horaires commence (statistique `recharge.boosters_du_jour`)."""
     recharge = stat_joueur("recharge.boosters_du_jour", niveau, reglages)
     debut = debut_du_creneau(maintenant, niveau, reglages)
     jours, heure = divmod(debut.hour + recharge, 24)  # en heures locales : juste aux changements d'heure
@@ -245,15 +247,15 @@ def prochain_booster_quotidien(maintenant: datetime, niveau: int, reglages: dict
 
 
 def choix_du_jour(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> str | None:
-    """Type du booster du jour ouvert dans le créneau courant, ou None s'il ne l'est pas encore.
+    """Type du booster horaire ouvert dans le créneau courant, ou None s'il ne l'est pas encore.
     Lu par la clé du créneau : un booster offert ou un booster de test ne compte pas."""
     niveau = niveau_du_joueur(depot, joueur_id, reglages)
     return depot.type_du_booster(joueur_id, cle_du_creneau(debut_du_creneau(maintenant, niveau, reglages)))
 
 
 def offrir_booster_a_tous(depot, joueur_id: str | None, admin_id: str | None, maintenant: datetime) -> int:
-    """L'administrateur offre un booster du jour de plus à chaque joueur inscrit, sans changer leur
-    booster du jour ni son compte à rebours. Rend le nombre de joueurs servis.
+    """L'administrateur offre un booster horaire de plus à chaque joueur inscrit, sans changer leur
+    booster horaire ni son compte à rebours. Rend le nombre de joueurs servis.
     Lève AccesRefuse pour tout autre joueur (la base vérifie aussi, avec sa table `administrateur`)."""
     if not est_admin(joueur_id, admin_id):
         raise AccesRefuse("Seul l'administrateur peut offrir un booster à tous les joueurs.")
@@ -342,9 +344,9 @@ def ouvrir_booster_quotidien(
     type_booster: str = CATALOGUE_COMMUN,
     offert: int | None = None,
 ) -> BoosterOuvert:
-    """Tire le booster du jour choisi (`type_booster`), l'enregistre et ajoute ses cartes à la collection.
+    """Tire le booster horaire choisi (`type_booster`), l'enregistre et ajoute ses cartes à la collection.
 
-    Un seul des deux boosters du jour par créneau de recharge (statistique `recharge.boosters_du_jour`) ;
+    Un seul des deux boosters horaires par créneau de recharge (statistique `recharge.boosters_du_jour`) ;
     le joueur ouvre le plus ancien des créneaux de sa réserve (`reserve.boosters_du_jour`) pas encore ouvert.
     Plus aucun créneau à ouvrir : lève BoosterDejaOuvert.
     « Mon catalogue » tire d'abord dans les cartes écoutées par le joueur (repli : `booster.reserve_de_repli`) ;
@@ -359,21 +361,21 @@ def ouvrir_booster_quotidien(
     Un seul booster à la fois par joueur : lève BoosterEnCours si une ouverture est déjà en cours.
     Taps (section 4.5) : le nombre de taps pour retourner chaque carte est tiré ici, après tout le reste
     (même graine, mêmes cartes et mêmes Vinyles qu'avant), et enregistré dans la même opération.
-    XP : celle du booster du jour (une fois par jour) est donnée tout de suite. Celle de chaque carte
+    XP : celle du booster horaire (une fois par jour) est donnée tout de suite. Celle de chaque carte
     (nouvelle carte et, si `entites` est fourni, paliers de maîtrise atteints dès l'obtention) est mise
     de côté dans la même opération : elle est donnée quand le joueur retourne la carte
     (`crediter_cartes_retournees`), ou plus tard s'il ne la retourne pas (`crediter_xp_en_attente`).
     Sans `entites`, les paliers atteints à l'obtention sont donnés par `synchroniser_xp`.
-    Catalogue vide : lève CatalogueVide, et le booster du jour reste disponible.
-    Sous le niveau du booster quotidien (`deblocages`), lève deblocages.NiveauInsuffisant et rien n'est ouvert ;
+    Catalogue vide : lève CatalogueVide, et le booster horaire reste disponible.
+    Sous le niveau du booster horaire (`deblocages`), lève deblocages.NiveauInsuffisant et rien n'est ouvert ;
     un booster offert et un booster de test (`ignorer_limite`) s'ouvrent à tout niveau.
     `ignorer_limite` sert uniquement aux outils de test de l'aperçu.
     `offert` : identifiant d'un booster offert par l'administrateur (`depot.boosters_offerts`). Il s'ouvre
-    en plus du booster du jour, sans le consommer ni changer son compte à rebours, et sans l'XP du booster
-    du jour ; ouvert une fois seulement (BoosterDejaOuvert ensuite).
+    en plus du booster horaire, sans le consommer ni changer son compte à rebours, et sans l'XP du booster
+    horaire ; ouvert une fois seulement (BoosterDejaOuvert ensuite).
     """
     if type_booster not in TYPES_QUOTIDIENS:
-        raise TypeDeBoosterInconnu(f"Booster du jour inconnu : {type_booster!r}.")
+        raise TypeDeBoosterInconnu(f"Booster horaire inconnu : {type_booster!r}.")
     niveau = niveau_du_joueur(depot, joueur_id, reglages)  # donne aussi le nombre de cartes (statistique du joueur)
     if offert is None and not ignorer_limite:
         deblocages.exiger("booster_quotidien", niveau, reglages)
@@ -383,7 +385,7 @@ def ouvrir_booster_quotidien(
         raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert.")
     a_ouvrir = [] if offert is not None or ignorer_limite else boosters_du_jour_a_ouvrir(depot, joueur_id, maintenant, reglages)
     if offert is None and not ignorer_limite and not a_ouvrir:
-        raise BoosterDejaOuvert("Booster du jour déjà ouvert aujourd'hui.")
+        raise BoosterDejaOuvert("Booster horaire déjà ouvert pour ce créneau.")
     perimetre = None
     if type_booster == MON_CATALOGUE:
         ecoutees = perimetre_mon_catalogue(
@@ -394,7 +396,7 @@ def ouvrir_booster_quotidien(
         perimetre = set(ecoutees)
     pitie = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
     tirees = tirer_booster(type_booster, catalogue, reglages, rng, pitie, perimetre, niveau)
-    # Clé du booster : celle du créneau, la même pour les deux boosters du jour ; chaque booster de test est distinct.
+    # Clé du booster : celle du créneau, la même pour les deux boosters horaires ; chaque booster de test est distinct.
     # Booster offert : sa propre clé (une ouverture par don).
     if offert is not None:
         cle = f"{PREFIXE_OFFERT}{offert}"
@@ -416,7 +418,7 @@ def ouvrir_booster_quotidien(
     )
     if ouverture is None:
         raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert." if offert is not None
-                                else "Booster du jour déjà ouvert aujourd'hui.")
+                                else "Booster horaire déjà ouvert pour ce créneau.")
     hors = {i for i, c in enumerate(tirees) if perimetre is not None and c.id not in perimetre}
     return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee, type_booster, hors,
                          ouverture.premiers_tirages, ouverture.taps)
@@ -563,7 +565,7 @@ def terminer_tutoriel(depot, joueur_id: str, reglages: dict, maintenant: datetim
 def rattraper_xp_tutoriel(depot, joueur_id: str, reglages: dict, maintenant: datetime) -> int:
     """Donne l'XP de tutoriel à un joueur qui a passé la fenêtre explicative sans la recevoir (joueurs placés
     à l'étape finale par la migration du parcours) : sans elle, il resterait sous le niveau du booster
-    quotidien. Une seule fois (clé unique). Rend l'XP totale."""
+    horaire. Une seule fois (clé unique). Rend l'XP totale."""
     if parcours.rang(depot.etape_parcours(joueur_id)) < parcours.rang(parcours.CARTE_EXPLIQUEE):
         return depot.xp_joueur(joueur_id)
     return depot.gagner_xp(joueur_id, [progression.gain_tutoriel(reglages)], maintenant)

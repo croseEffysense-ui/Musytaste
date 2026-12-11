@@ -44,7 +44,7 @@ class ReglagesRefuses(ValueError):
 class Champ:
     chemin: str          # ex. "boosters.mon_catalogue.cartes_min"
     section: str
-    groupe: str          # libellés des parents, ex. "Booster quotidien" ; vide au premier niveau
+    groupe: str          # libellés des parents, ex. "Booster horaire" ; vide au premier niveau
     libelle: str
     aide: str
     genre: str           # "nombre", "booleen", "texte", "choix", "liste", "garanties", "taps" ou "paliers"

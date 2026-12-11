@@ -1020,3 +1020,9 @@ revoke execute on function totaux_creations(uuid, uuid, text, text, timestamptz,
     from public, anon, authenticated;
 grant execute on function totaux_creations(uuid, uuid, text, text, timestamptz, timestamptz) to service_role;
 -- Fin du bloc de l'import automatique et du journal des cartes créées.
+
+-- Fenêtre « Gain de niveau » : dernier niveau annoncé au joueur, noté quand il ferme la fenêtre.
+-- Ajoutée sans valeur par défaut : null pour les joueurs déjà inscrits (pas d'annonce rétroactive) ;
+-- 1 ensuite pour les nouveaux joueurs. Migration 20261225090000_niveau_annonce.sql.
+alter table joueurs add column if not exists niveau_annonce int check (niveau_annonce >= 1);
+alter table joueurs alter column niveau_annonce set default 1;

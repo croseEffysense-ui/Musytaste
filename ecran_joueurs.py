@@ -25,7 +25,7 @@ CHOIX_DON = "admin_joueur_a_gater"
 CHOIX_JOURNAL = "admin_joueur_journal_xp"
 JOURNAL_AFFICHE = 100  # derniers gains montrés (affichage, pas une règle de jeu)
 SOURCES_XP = {
-    "booster_quotidien": "booster du jour",
+    "booster_quotidien": "booster horaire",
     "nouvelle_carte": "nouvelle carte",
     "palier_maitrise": "palier de maîtrise",
     "tutoriel": "découverte d'une carte",

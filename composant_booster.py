@@ -1,11 +1,11 @@
 """Booster à ouvrir en glissant le doigt, puis cartes à retourner une à une.
 
 Composant Streamlit (st.components.v2) écrit dans le code : HTML, CSS et JS, sans image ni fichier externe.
-Le geste ne fait qu'envoyer un signal à Python : le tirage et la limite d'un booster par jour
+Le geste ne fait qu'envoyer un signal à Python : le tirage et la limite d'un booster par créneau de recharge
 restent dans `musytaste/`.
 
 Quatre états, choisis par `app.py` :
-- « choix » : les deux boosters du jour côte à côte (même sur téléphone) ; un toucher en choisit un ;
+- « choix » : les deux boosters horaires côte à côte (même sur téléphone) ; un toucher en choisit un ;
 - « ferme » : le paquet scellé, à déchirer en glissant le long des pointillés ;
 - « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes d'un coup ;
   la dernière peut être la carte des Vinyles gagnés, avec son propre dos. Une carte peut résister
@@ -113,7 +113,7 @@ CSS = """
 /* Carte « à obtenir » : nom caché, fond rayé comme dans la collection. */
 .mb-sticker-masque { background: repeating-linear-gradient(135deg, #fffdf7 0 4px, #ece8df 4px 8px); }
 
-/* Choix des deux boosters du jour : côte à côte, même sur téléphone (flex, pas de colonnes Streamlit). */
+/* Choix des deux boosters horaires : côte à côte, même sur téléphone (flex, pas de colonnes Streamlit). */
 .mb-choix { display: flex; justify-content: center; align-items: flex-start; gap: 12px; width: 100%; }
 .mb-option { flex: 1 1 0; max-width: 200px; display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 4px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
@@ -230,7 +230,7 @@ function corpsHtml(data, nombre) {
 function choix(racine, data, setTriggerValue) {
   racine.innerHTML = `
     <div class="mb-scene">
-      <div class="mb-aide">Choisissez votre booster du jour : l'autre attendra demain.</div>
+      <div class="mb-aide">Choisissez votre booster horaire : l'autre attendra la prochaine recharge.</div>
       <div class="mb-choix">${data.options.map((o, i) => `
         <button class="mb-option" type="button" data-i="${i}" ${o.disponible ? "" : "disabled"}
                 aria-label="${texte(`${o.titre}, ${o.nombre} cartes${o.disponible ? "" : `, indisponible : ${o.raison}`}`)}">
@@ -314,7 +314,7 @@ function paquetVide(racine, data, setTriggerValue) {
           <div class="mb-sous-titre">Déjà ouvert</div>
         </div>
       </div>
-      ${data.choix ? `<div class="mb-aide">Booster du jour : <b>${texte(data.choix)}</b></div>` : ""}
+      ${data.choix ? `<div class="mb-aide">Booster horaire : <b>${texte(data.choix)}</b></div>` : ""}
       <div class="mb-aide">Prochain booster dans <b class="mb-compte"></b></div>
     </div>`;
   const compte = racine.querySelector(".mb-compte");
@@ -458,7 +458,7 @@ def donnees_stickers(stickers: list[Sticker]) -> list[dict]:
 
 
 def choix_boosters(options: list[dict], vue: str) -> str | None:
-    """Les boosters du jour côte à côte ; rend le type choisi au toucher, sinon None.
+    """Les boosters horaires côte à côte ; rend le type choisi au toucher, sinon None.
     `options` : {type, titre, logo, theme, nombre, stickers (donnees_stickers), disponible, raison}.
     `vue` : change quand les options changent (sinon le navigateur garde l'affichage)."""
     return _monter({"etat": "choix", "options": options, "vue": vue}).choisi or None
@@ -473,7 +473,7 @@ def paquet_ferme(
 
 
 def paquet_vide(secondes: int, choix: str = "", theme: str = "", logo: str = "🎴") -> bool:
-    """Le paquet déjà ouvert (le booster choisi aujourd'hui) et le compte à rebours ; vrai quand le compte
+    """Le paquet déjà ouvert (le booster choisi dans ce créneau) et le compte à rebours ; vrai quand le compte
     à rebours arrive à zéro."""
     return bool(_monter({"etat": "vide", "secondes": secondes, "choix": choix, "theme": theme, "logo": logo,
                          "vue": choix}).disponible)

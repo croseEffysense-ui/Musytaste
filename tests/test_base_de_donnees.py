@@ -119,7 +119,7 @@ def test_booster_quotidien_ecrit_tout_dans_l_ouverture():
     tirees = ouvrir_booster_quotidien(depot, joueur, catalogue, REGLAGES, random.Random(1), MAINTENANT)
     assert depot.hors_ouverture == []
     cles = {g.cle for g in depot.gains_recus}
-    assert any(c.startswith("booster_quotidien:") for c in cles)  # XP du booster du jour dans la même opération
+    assert any(c.startswith("booster_quotidien:") for c in cles)  # XP du booster horaire dans la même opération
     assert depot.xp_joueur(joueur) == sum(g.montant for g in depot.gains_recus)
     assert len(tirees) > 0
 

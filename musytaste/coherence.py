@@ -154,7 +154,7 @@ def vinyles(r: dict) -> list[str]:
 
 
 def boosters_du_jour(r: dict) -> list[str]:
-    """Les deux boosters du jour existent ; « Mon catalogue » demande au moins une carte écoutée ;
+    """Les deux boosters horaires existent ; « Mon catalogue » demande au moins une carte écoutée ;
     le nombre de stickers de chaque booster est positif ou nul."""
     problemes = [f"Booster {t} : absent des réglages." for t in BOOSTERS_DU_JOUR if t not in r["boosters"]]
     if "mon_catalogue" in r["boosters"] and r["boosters"]["mon_catalogue"].get("cartes_min", 0) < 1:
@@ -166,11 +166,11 @@ def boosters_du_jour(r: dict) -> list[str]:
 
 
 def recharge_des_boosters_du_jour(r: dict) -> list[str]:
-    """Recharge des boosters du jour : un diviseur de 24 heures à chaque palier (créneaux alignés sur minuit)."""
+    """Recharge des boosters horaires : un diviseur de 24 heures à chaque palier (créneaux alignés sur minuit)."""
     paliers = r["progression"].get("statistiques", {}).get("recharge", {}).get("boosters_du_jour")
     if not isinstance(paliers, dict):
-        return ["Statistiques du joueur : la recharge des boosters du jour (recharge.boosters_du_jour) manque."]
-    return [f"Recharge des boosters du jour au niveau {n} : {v} h ne divise pas 24 h (1, 2, 3, 4, 6, 8, 12 ou 24)."
+        return ["Statistiques du joueur : la recharge des boosters horaires (recharge.boosters_du_jour) manque."]
+    return [f"Recharge des boosters horaires au niveau {n} : {v} h ne divise pas 24 h (1, 2, 3, 4, 6, 8, 12 ou 24)."
             for n, v in paliers.items() if not (isinstance(v, int) and v >= 1 and 24 % v == 0)]
 
 
@@ -233,7 +233,7 @@ def deblocages(r: dict) -> list[str]:
 
 
 def parcours(r: dict) -> list[str]:
-    """Parcours d'arrivée : l'XP de tutoriel fait atteindre le niveau du booster quotidien (le joueur n'a
+    """Parcours d'arrivée : l'XP de tutoriel fait atteindre le niveau du booster horaire (le joueur n'a
     pas encore d'XP à ce moment), et le jeu de démo existe."""
     from musytaste.deblocages import niveau_requis  # imports locaux : ces modules ne dépendent pas de celui-ci
     from musytaste.progression import xp_pour_niveau
@@ -241,11 +241,11 @@ def parcours(r: dict) -> list[str]:
     prog, conf, problemes = r["progression"], r["parcours"], []
     niveau = niveau_requis("booster_quotidien", r)
     if not 1 <= niveau <= prog["niveau_max"]:
-        return ["Parcours : le niveau du booster quotidien est entre 1 et le niveau maximum."]
+        return ["Parcours : le niveau du booster horaire est entre 1 et le niveau maximum."]
     if prog["xp"]["tutoriel"] < xp_pour_niveau(niveau, r):
         problemes.append(
             f"Parcours : l'XP de tutoriel ({prog['xp']['tutoriel']}) ne suffit pas pour atteindre le niveau "
-            f"{niveau} du booster quotidien ({xp_pour_niveau(niveau, r)} XP)."
+            f"{niveau} du booster horaire ({xp_pour_niveau(niveau, r)} XP)."
         )
     par_rarete = conf["demo"]["cartes_par_rarete"]
     if list(par_rarete) != r["raretes"]["ordre"] or any(n < 0 for n in par_rarete.values()):

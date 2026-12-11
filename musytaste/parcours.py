@@ -21,7 +21,7 @@ from musytaste.deblocages import est_debloque
 VISITEUR = "visiteur"                      # 0 : booster de démo et « Relier mon compte Spotify »
 COMPTE_VALIDE = "compte_valide"            # 1 : compte créé ; « À obtenir » seul
 CARTE_EXPLIQUEE = "carte_expliquee"        # 2 : fenêtre explicative fermée, XP de tutoriel reçue
-TERMINE = "termine"                        # 3 : premier booster du jour ouvert ; tout est visible
+TERMINE = "termine"                        # 3 : premier booster horaire ouvert ; tout est visible
 
 ETAPES = (VISITEUR, COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)
 ETAPES_JOUEUR = (COMPTE_VALIDE, CARTE_EXPLIQUEE, TERMINE)  # celles qu'on enregistre sur un joueur
@@ -69,7 +69,7 @@ class Visibles:
     a_obtenir: bool        # section « À obtenir »
     exemples: bool         # cartes d'exemple quand « À obtenir » est vide
     tutoriel: bool         # toucher une carte ouvre la fenêtre explicative
-    boosters: bool         # section Boosters (choix entre les deux boosters du jour)
+    boosters: bool         # section Boosters (choix entre les deux boosters horaires)
     aides: bool            # section « Aides »
     ma_collection: bool    # section « Ma collection », filtres et « À découvrir »
     amis: bool             # onglet Amis (niveau `amis` atteint et parcours terminé)
@@ -78,7 +78,7 @@ class Visibles:
 def visibles(etape: str, niveau: int, reglages: dict) -> Visibles:
     """Éléments visibles à l'étape `etape` pour un joueur de niveau `niveau`.
 
-    La section Boosters demande aussi le niveau du booster quotidien (`deblocages`, clé `booster_quotidien`),
+    La section Boosters demande aussi le niveau du booster horaire (`deblocages`, clé `booster_quotidien`),
     à toutes les étapes : l'XP ne baisse pas en jeu, seul l'outil d'aperçu « Fixer le niveau » la fait reculer."""
     n = rang(etape)
     joueur = n >= rang(COMPTE_VALIDE)

@@ -115,7 +115,7 @@ def test_un_palier_franchi_exactement():
     assert Deblocage("echanges", seuil) not in nouveaux_deblocages(seuil, seuil + 1, REGLAGES)
 
 
-# --- Booster quotidien : même comportement qu'avant, vérifié dans la logique ---
+# --- Booster horaire : même comportement qu'avant, vérifié dans la logique ---
 
 
 def catalogue_et_joueur():
@@ -141,7 +141,7 @@ def test_ouvrir_un_booster_du_jour_sous_le_niveau_est_refuse_sans_rien_ecrire():
     assert erreur.value.niveau_requis == niveau_requis("booster_quotidien", REGLAGES)
     assert not depot.collection(joueur)
     assert depot.xp_joueur(joueur) == 0
-    assert jeu.choix_du_jour(depot, joueur, MAINTENANT, REGLAGES) is None  # le booster du jour reste à ouvrir
+    assert jeu.choix_du_jour(depot, joueur, MAINTENANT, REGLAGES) is None  # le booster horaire reste à ouvrir
 
 
 def test_ouvrir_un_booster_du_jour_au_niveau_requis():
@@ -165,7 +165,7 @@ def test_booster_offert_et_booster_de_test_libres_de_niveau():
 
 def test_joueur_ancien_sans_xp_de_tutoriel_la_recoit_une_fois():
     """Joueurs placés à l'étape finale par la migration du parcours : sans l'XP de tutoriel, ils resteraient
-    sous le niveau du booster quotidien, que le parcours ne débloque plus à lui seul."""
+    sous le niveau du booster horaire, que le parcours ne débloque plus à lui seul."""
     depot, joueur, _ = catalogue_et_joueur()
     depot.fixer_etape_parcours(joueur, parcours.TERMINE)
     xp = REGLAGES["progression"]["xp"]["tutoriel"]
@@ -284,53 +284,3 @@ def test_fixer_le_niveau_sous_le_seuil_masque_les_boosters_dans_l_app():
     assert composants(app, "musytaste_booster")
 
 
-# --- Annonce « Niveau N débloqué : … » ---
-
-NOMS = admin.charger_presentation()["noms"]
-
-
-def test_message_d_un_deblocage_avec_son_intitule():
-    from interface import messages_deblocages
-
-    seuil = TABLE["echanges"]
-    assert messages_deblocages([Deblocage("echanges", seuil)], NOMS) == [f"Niveau {seuil} débloqué : {NOMS['echanges']}"]
-
-
-def test_un_message_par_niveau_franchi_dans_l_ordre():
-    from interface import messages_deblocages
-
-    messages = messages_deblocages(nouveaux_deblocages(1, 6, REGLAGES), NOMS)
-    niveaux = sorted({n for n in TABLE.values() if 1 < n <= 6})
-    assert [int(re.match(r"Niveau (\d+) débloqué : ", m).group(1)) for m in messages] == niveaux
-    a_trois = [NOMS[f] for f, n in TABLE.items() if n == 3]
-    assert f"Niveau 3 débloqué : {', '.join(a_trois[:-1])} et {a_trois[-1]}" in messages
-
-
-def toasts(app) -> list[str]:
-    return [t.value for t in app.toast]
-
-
-def niveau_affiche(app) -> int:
-    from test_app import bandeau
-
-    return bandeau(app)["niveau"]
-
-
-def test_l_app_annonce_les_deblocages_a_la_montee_de_niveau():
-    from test_app import joueur_connecte
-
-    app = joueur_connecte(mode_apercu=True)
-    assert not toasts(app)  # premier affichage : ce qui était déjà débloqué n'est pas annoncé
-    depart = niveau_affiche(app)
-    app.segmented_control(key="onglet").set_value("admin").run()  # outils de test
-    assert not toasts(app)
-    cible = TABLE["echanges"]
-    next(n for n in app.number_input if n.label == "Niveau").set_value(cible).run()
-    next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
-    assert len(toasts(app)) == len({d.niveau for d in nouveaux_deblocages(depart, cible, REGLAGES)})
-    assert f"Niveau {cible} débloqué : {NOMS['echanges']}" in toasts(app)
-    app.run()
-    assert not toasts(app)  # annoncé une seule fois
-    next(n for n in app.number_input if n.label == "Niveau").set_value(1).run()
-    next(b for b in app.button if b.label == "🛠️ Fixer le niveau").click().run()
-    assert not toasts(app)  # une baisse n'annonce rien

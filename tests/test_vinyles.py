@@ -236,7 +236,7 @@ def test_un_seul_booster_a_la_fois():
                                 args=(depot, joueur, [COMMUNE], REGLAGES, random.Random(1), MAINTENANT))
     premiere.start()
     assert dedans.wait(5)
-    with pytest.raises(BoosterEnCours):  # un booster de test, pendant le booster du jour
+    with pytest.raises(BoosterEnCours):  # un booster de test, pendant le booster horaire
         ouvrir_booster_quotidien(depot, joueur, [RARE], REGLAGES, random.Random(2), MAINTENANT, ignorer_limite=True)
     liberer.set()
     premiere.join(5)

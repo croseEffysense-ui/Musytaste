@@ -323,7 +323,7 @@ export default function (composant) {
   const depuis = ETAT.xp ?? (gain ? gain.depuis : data.xp);
   if (ETAT.xp === null || racine.style.getPropertyValue("--mx-part") === "") poser(depuis, 0);
   if (depuis < data.xp) {
-    // XP gagnée ailleurs que dans les cartes (booster du jour, outil de test, palier après un import…).
+    // XP gagnée ailleurs que dans les cartes (booster horaire, outil de test, palier après un import…).
     ETAT.xp = data.xp;
     animer(depuis, data.xp);
   } else if (depuis !== data.xp) {

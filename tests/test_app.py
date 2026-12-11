@@ -80,7 +80,7 @@ def booster(app: AppTest) -> dict:
 
 
 def choisir(app: AppTest, type_booster: str = "catalogue_commun") -> AppTest:
-    """Touche un des deux boosters du jour : AppTest ne sait pas toucher le composant, on pose donc
+    """Touche un des deux boosters horaires : AppTest ne sait pas toucher le composant, on pose donc
     en session le choix que son toucher enregistre."""
     app.session_state["choix_booster"] = type_booster
     app.run()
@@ -89,7 +89,7 @@ def choisir(app: AppTest, type_booster: str = "catalogue_commun") -> AppTest:
 
 
 def ouvrir(app: AppTest, type_booster: str = "catalogue_commun") -> AppTest:
-    """Ouvre le booster affiché ; pour un joueur connecté, choisit d'abord un des deux boosters du jour."""
+    """Ouvre le booster affiché ; pour un joueur connecté, choisit d'abord un des deux boosters horaires."""
     if not any(b.label == BOUTON_OUVRIR for b in app.button) and booster(app)["etat"] == "choix":
         choisir(app, type_booster)
     next(b for b in app.button if b.label == BOUTON_OUVRIR).click().run()
@@ -919,7 +919,7 @@ def test_import_automatique_avec_l_acces_garde(monkeypatch):
     assert not app.exception
     assert app.session_state["import_etat"].etat == "importe"
     assert any("écoute(s) importée(s)" in t.value for t in app.toast)  # indicateur discret
-    assert booster(app)["etat"] == "choix"  # le catalogue s'est rempli : choix du booster du jour
+    assert booster(app)["etat"] == "choix"  # le catalogue s'est rempli : choix du booster horaire
     jeton = next(iter(gardes.values()))[0]
     assert jeton.startswith("v1:") and JETON_EN_CLAIR not in jeton  # l'ancien jeton en clair est réécrit chiffré
     assert "t2" not in str(dict(app.session_state))  # le jeton d'accès reste dans le cache du serveur
@@ -1014,7 +1014,7 @@ def test_toucher_le_pseudo_ouvre_le_compte():
 
 
 def test_xp_du_booster_du_jour_visible_tout_de_suite():
-    """À l'ouverture : seule l'XP du booster du jour est donnée, avec son « +N XP » ; celle des cartes attend."""
+    """À l'ouverture : seule l'XP du booster horaire est donnée, avec son « +N XP » ; celle des cartes attend."""
     app = joueur_connecte()
     assert bandeau(app)["xp"] == TUTORIEL and bandeau(app)["gain"] is None
     ouvrir(app)
@@ -1376,7 +1376,7 @@ def test_reserve_des_boosters_du_jour_au_niveau_10(monkeypatch):
     assert expander(app, "Boosters").label == "Boosters (1)"
 
 
-# --- Choix entre les deux boosters du jour ---
+# --- Choix entre les deux boosters horaires ---
 
 
 def test_choix_des_deux_boosters_du_jour_avec_leurs_cartes_et_stickers():
@@ -1454,7 +1454,7 @@ def test_debug_et_demo_depuis_la_collection():
 
 
 def collection_garnie() -> AppTest:
-    """Un joueur qui a écouté et ouvert le booster du jour : des cartes dans les deux sections."""
+    """Un joueur qui a écouté et ouvert le booster horaire : des cartes dans les deux sections."""
     return ouvrir(joueur_qui_a_ecoute())
 
 

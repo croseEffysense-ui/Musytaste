@@ -11,8 +11,8 @@ Le jeu combine une collection à sets (concept A) et des « cartes vivantes » d
 | --- | --- |
 | Concept | Collection à sets (A) + maîtrise liée à l'écoute (C) + échanges entre amis |
 | Catalogue | 10 catégories de cartes ; catalogue construit dynamiquement à partir des écoutes réelles des joueurs (artistes, albums, morceaux pour l'instant) |
-| Boosters | Du jour, au choix, 1 par jour : « Mon catalogue » (5 cartes parmi celles que le joueur a écoutées) ou « Catalogue commun » (8 cartes, tout le catalogue). Écoute : 2 cartes toutes les 60 min, 4 par jour à plein rendement. Chiffres du niveau 1 : ils s'améliorent avec le niveau (section 6.6) |
-| Statistiques du joueur | Cartes par booster, recharge et réserve (boosters du jour : 1 par 24 h, réserve de 1 au niveau 1, 2 au niveau 10, 3 au niveau 30), échanges par jour, liste de souhaits, cartes créées par jour (50 au niveau 1), chance d'obtenir une carte à sa création (5 % au niveau 1) : une valeur par niveau (paliers), lue par une seule fonction, consultable dans l'onglet « Niveau » de l'écran Compte (section 6.6) |
+| Boosters | Horaires, au choix, 1 par créneau de recharge (24 h au niveau 1, section 6.6) : « Mon catalogue » (5 cartes parmi celles que le joueur a écoutées) ou « Catalogue commun » (8 cartes, tout le catalogue). Écoute : 2 cartes toutes les 60 min, 4 par jour à plein rendement. Chiffres du niveau 1 : ils s'améliorent avec le niveau (section 6.6) |
+| Statistiques du joueur | Cartes par booster, recharge et réserve (boosters horaires : 1 par 24 h, réserve de 1 au niveau 1, 2 au niveau 10, 3 au niveau 30), échanges par jour, liste de souhaits, cartes créées par jour (50 au niveau 1), chance d'obtenir une carte à sa création (5 % au niveau 1) : une valeur par niveau (paliers), lue par une seule fonction, consultable dans l'onglet « Niveau » de l'écran Compte (section 6.6) |
 | Tirage | Ton écoute 45 %, Affinité 25 %, Écoute ami 18 %, Découverte 12 % |
 | Doublons | Vinyles + 10 % du seuil de maîtrise suivant + copie gardée en stock (5 max par carte) |
 | Vinyles | Monnaie gagnée en jouant : doublons et petit bonus aléatoire dans les boosters ; sert à fabriquer des cartes |
@@ -91,7 +91,7 @@ La façon de gagner des points ne change pas selon la rareté.
 - **Moments historiques, objets cultes** : pas de maîtrise par l'écoute ; ils montent via les sets et les missions.
 - **Pré-maîtrise** : l'écoute d'une entité dont le joueur n'a pas la carte est stockée, puis appliquée à l'obtention, plafonnée à Or (le seuil Or de la rareté de la carte). C'est la date de l'écoute qui compte : une écoute faite avant l'obtention reste de la pré-maîtrise, même si elle est importée après. Les points gagnés après l'obtention s'ajoutent sans plafond.
 - **Écran Collection** : l'écran d'accueil. De haut en bas : la section « Boosters », puis deux sections repliables, avec leur nombre de cartes : « Ma collection », ouverte, et « À obtenir », fermée ; tout en bas, la section « Aides ». Une carte « à obtenir » est une carte que le joueur n'a pas, mais sur laquelle il a déjà des points de pré-maîtrise ; sans aucun point, elle n'apparaît pas. Dès qu'il l'obtient, elle passe dans « Ma collection » avec sa pré-maîtrise appliquée. Sous la dernière section, « À découvrir : N » donne le nombre de cartes du catalogue entier.
-  - **Section Boosters** : choix du booster du jour (section 4.1), ouverture, retournement des cartes, avance rapide, XP et Vinyles gagnés. Titre « Boosters (N) », N étant le nombre de boosters à ouvrir (1 tant que le booster du jour n'est pas ouvert, puisqu'un seul des deux s'ouvre). Ouverte s'il y a un booster à ouvrir ou des cartes à retourner, fermée pendant l'attente du suivant (compte à rebours à l'intérieur). Le joueur peut la replier ou la déplier ; elle reprend son état par défaut quand son état change.
+  - **Section Boosters** : choix du booster horaire (section 4.1), ouverture, retournement des cartes, avance rapide, XP et Vinyles gagnés. Titre « Boosters (N) », N étant le nombre de boosters à ouvrir (1 tant que le booster horaire n'est pas ouvert, puisqu'un seul des deux s'ouvre). Ouverte s'il y a un booster à ouvrir ou des cartes à retourner, fermée pendant l'attente du suivant (compte à rebours à l'intérieur). Le joueur peut la replier ou la déplier ; elle reprend son état par défaut quand son état change.
   - **Filtres** : trois lignes de boutons-icônes en haut de « Ma collection », chacune tenant sur la largeur d'un téléphone : « Type » (∞ Tous, puis l'icône Artiste, Album, Morceau) ; « Rareté » (∞ Toutes, puis C, U, R, E, L, chaque lettre dans la couleur de sa rareté) ; « Palier » (∞ Tous, puis une pastille de la couleur de chaque palier, de Vierge à Holo). Sur une ligne, un seul choix à la fois (« Tous » par défaut), signalé par un contour épais ; chaque bouton est nommé au survol et pour les lecteurs d'écran. Les lignes se combinent (Albums + Épique + Or : les albums épiques au palier Or). Type et Rareté s'appliquent aussi à « À obtenir », dont le titre rappelle ces deux filtres (« À obtenir · Albums, Épique (2) ») ; le Palier non, ces cartes n'en ayant pas encore. Le palier d'une carte possédée sans aucun point est Vierge. Le choix est gardé pendant la visite, y compris en passant par l'écran Compte.
   - **Onglets de « Ma collection »** : sous les filtres, quatre boutons côte à côte (même sur téléphone), chacun avec son nombre de cartes possédées (filtres compris) : « Toutes » (par défaut) ; « Créations » : les cartes que le joueur a lui-même fait entrer dans le catalogue par ses écoutes (« Créé par », section 2.6) ; « Écoutes » : les cartes qu'il a écoutées, créations comprises (même périmètre que le booster « Mon catalogue », section 4.1) ; « Bac » : les cartes qu'il n'a jamais écoutées, venues de l'écoute des autres joueurs (le catalogue public, appelé à devenir « le Bac »). « Créations » est donc incluse dans « Écoutes », et « Écoutes » et « Bac » se partagent toute la collection. Les filtres Type et Rareté s'appliquent dans chaque onglet ; « Possédées : X / Y » compte les cartes de l'onglet dans tout le catalogue (Y) et celles que le joueur possède (X). Le choix est gardé pendant la visite, comme les filtres. « À obtenir » n'en dépend pas.
   - **Compteurs** : « Possédées : X / Y » sous les filtres, où X est le nombre de cartes du joueur et Y le nombre de cartes du catalogue qui passent les filtres. Avec un palier choisi, seules les cartes possédées en ont un : le compteur devient « Au palier Or : X sur N possédées » (N : possédées qui passent Type et Rareté). Les nombres des titres de sections et des onglets suivent aussi les filtres ; « À découvrir » non.
@@ -174,7 +174,7 @@ Une réserve se calcule à l'intérieur du périmètre : pour « Mon catalogue �
 
 | Réserve | Contenu | Part |
 | --- | --- | --- |
-| Ton écoute | Booster quotidien : 7 derniers jours. Booster d'écoute : dernière heure | 45 % |
+| Ton écoute | Booster horaire : 7 derniers jours. Booster d'écoute : dernière heure | 45 % |
 | Affinité | Entités liées à ton écoute (genre, label, producteur, artistes proches) | 25 % |
 | Écoute ami | Entités écoutées par tes amis ces 7 derniers jours | 18 % |
 | Découverte | Tout le catalogue tirable | 12 % |
@@ -184,7 +184,7 @@ Parts identiques pour les deux boosters. La part Écoute ami reste toujours sup�
 - **Repli** : réserve sans carte de la rareté tirée → Affinité, puis Découverte. La rareté n'est jamais réduite.
 - **Périmètre sans la rareté tirée** (`booster.reserve_de_repli`) : 1. le périmètre à la rareté tirée ; 2. tout le catalogue à cette rareté (« Mon catalogue » se replie sur le catalogue commun ; l'app signale « N cartes tirées hors de votre catalogue ») ; 3. tout le catalogue, à la rareté supérieure la plus proche qui a des cartes ; 4. dernier recours, seulement si le catalogue n'a ni cette rareté ni mieux : n'importe quelle carte. La rareté n'est donc jamais réduite tant que le catalogue en a de quoi, et l'app ne plante jamais. Les garanties de rareté (section 4.1) restent tenues.
 - **Doublons dans un booster** : permis (une carte peut sortir deux fois), même dans un petit périmètre.
-- **Catalogue vide** : pas de booster, le booster du jour reste disponible et l'app explique que le catalogue se construit avec les écoutes.
+- **Catalogue vide** : pas de booster, le booster horaire reste disponible et l'app explique que le catalogue se construit avec les écoutes.
 - **Usure** : à l'intérieur de sa rareté, une carte souvent tirée (tous joueurs confondus) devient moins probable. Son poids vaut `plancher + (1 − plancher) × 0,5^(tirages ÷ demi_vie)` (`tirage.usure` : demi-vie 50 tirages, plancher 0,25). Une carte jamais tirée pèse 1 ; après 50 tirages 0,625 ; après 100, 0,44 ; après 200, 0,30 ; elle ne descend jamais sous 0,25. La rareté de la carte ne change pas, ni l'ordre du tirage : seule la carte choisie dans la réserve est concernée. Exemple : trois Communes tirées 0, 50 et 200 fois sortent dans 52 %, 32 % et 16 % des cas.
 - **Combinaison des poids** : les règles se multiplient (usure × fraîcheur × liste de souhaits × tendance). Le plancher ne porte que sur l'usure : une carte usée et déjà possédée pèse 0,25 × 1/3 ≈ 0,08, jamais 0. Tant que les réserves ne sont pas branchées, seule l'usure s'applique.
 - **Fraîcheur** : carte déjà possédée → poids ÷3 dans Ton écoute.
@@ -196,18 +196,18 @@ Parts identiques pour les deux boosters. La part Écoute ami reste toujours sup�
 
 ## 4. Boosters et doublons
 
-### 4.1 Boosters du jour et garanties de rareté
+### 4.1 Boosters horaires et garanties de rareté
 
-Chaque jour, le joueur choisit **un** booster du jour parmi deux. Ils remplacent l'ancien booster quotidien de 6 cartes.
+À chaque créneau de recharge (24 h au niveau 1, section 6.6), le joueur choisit **un** booster horaire parmi deux. Ils remplacent l'ancien booster unique de 6 cartes.
 
-| Booster du jour | Cartes | Périmètre (section 3) | Disponible |
+| Booster horaire | Cartes | Périmètre (section 3) | Disponible |
 | --- | --- | --- | --- |
 | « Mon catalogue » | 5 au niveau 1, 7 au niveau 25 (section 6.6) | Cartes que le joueur a écoutées | Dès 5 cartes écoutées (`boosters.mon_catalogue.cartes_min`) ; en dessous, grisé avec « N / 5 cartes écoutées » |
 | « Catalogue commun » | 8 au niveau 1, 10 au niveau 25 (section 6.6) | Tout le catalogue | Toujours (sauf catalogue vide) |
 
-- **Un seul par jour** : une fois l'un ouvert, l'autre n'est plus proposé jusqu'au jour de jeu suivant (minuit, heure de Paris, fuseau réglable dans `config/reglages.json`). La règle est tenue par la base, pas seulement par l'écran : les deux boosters du jour portent la même clé `quotidien:<jour>`, unique par joueur. Deux ouvertures simultanées (deux onglets, un par booster) n'en enregistrent qu'une. Un ancien booster quotidien ouvert le jour du déploiement compte comme le choix du jour.
-- **Ce qui ne change pas** : XP du booster du jour (une fois par jour, section 6.1), Vinyles (doublons et bonus, section 4.3, mêmes chances pour les deux), compteur de tirages, premier tirage, pitié.
-- **Booster offert par l'administrateur** : depuis « Réglages du jeu » (onglet Administrateur), l'administrateur offre d'un clic (après confirmation) un booster du jour de plus à chaque joueur inscrit à ce moment ; un joueur inscrit plus tard n'en reçoit pas. Le joueur l'ouvre quand il veut, après son booster du jour, en choisissant lui aussi « Mon catalogue » (même minimum de cartes écoutées) ou « Catalogue commun ». Il ne consomme pas le booster du jour et ne change pas son compte à rebours ; il ne se perd pas au changement de jour ; il s'ouvre une seule fois (clé `offert:<id>`, unique par joueur en base). Il ne donne pas l'XP du booster du jour (les cartes donnent la leur) ; Vinyles, compteur de tirages, premier tirage et pitié s'appliquent normalement. Plusieurs dons s'additionnent. L'administrateur peut aussi offrir un booster à un seul joueur, depuis la section « Joueurs » de l'onglet Administrateur (choix du joueur, puis « Offrir un booster ») : même booster, mêmes règles. L'écran garde l'historique des dons (date, joueurs servis, boosters déjà ouverts). Seul l'administrateur peut offrir : l'app le vérifie, la base aussi (table `administrateur`).
+- **Un seul par créneau de recharge** : une fois l'un ouvert, l'autre n'est plus proposé jusqu'au créneau suivant (créneaux alignés sur minuit, heure de Paris, fuseau réglable dans `config/reglages.json` ; voir « Recharge et réserve » plus bas). La règle est tenue par la base, pas seulement par l'écran : les deux boosters horaires portent la même clé de créneau (`quotidien:<jour>`, voir « Clé en base »), unique par joueur. Deux ouvertures simultanées (deux onglets, un par booster) n'en enregistrent qu'une. Un ancien booster unique ouvert le jour du déploiement compte comme le choix de ce jour.
+- **Ce qui ne change pas** : XP du booster horaire (une fois par jour, section 6.1), Vinyles (doublons et bonus, section 4.3, mêmes chances pour les deux), compteur de tirages, premier tirage, pitié.
+- **Booster offert par l'administrateur** : depuis « Réglages du jeu » (onglet Administrateur), l'administrateur offre d'un clic (après confirmation) un booster horaire de plus à chaque joueur inscrit à ce moment ; un joueur inscrit plus tard n'en reçoit pas. Le joueur l'ouvre quand il veut, après son booster horaire, en choisissant lui aussi « Mon catalogue » (même minimum de cartes écoutées) ou « Catalogue commun ». Il ne consomme pas le booster horaire et ne change pas son compte à rebours ; il ne se perd pas au changement de jour ; il s'ouvre une seule fois (clé `offert:<id>`, unique par joueur en base). Il ne donne pas l'XP du booster horaire (les cartes donnent la leur) ; Vinyles, compteur de tirages, premier tirage et pitié s'appliquent normalement. Plusieurs dons s'additionnent. L'administrateur peut aussi offrir un booster à un seul joueur, depuis la section « Joueurs » de l'onglet Administrateur (choix du joueur, puis « Offrir un booster ») : même booster, mêmes règles. L'écran garde l'historique des dons (date, joueurs servis, boosters déjà ouverts). Seul l'administrateur peut offrir : l'app le vérifie, la base aussi (table `administrateur`).
 - **Booster de démo** du visiteur : 6 cartes avec les garanties ci-dessous (`boosters.demo`), cartes fictives, inchangé.
 
 | Emplacement | « Mon catalogue » | « Catalogue commun » | Booster d'écoute |
@@ -218,7 +218,7 @@ Chaque jour, le joueur choisit **un** booster du jour parmi deux. Ils remplacent
 
 - **Composition** : un booster de N cartes (statistique du joueur `cartes_par_booster`, section 6.6) a N − (nombre de garanties) cartes au taux standard, puis ses garanties de rareté (`boosters.<type>.garanties`), dans l'ordre, en dernier. Une carte gagnée avec le niveau est donc une carte de plus au taux standard ; les garanties ne changent pas. La pitié s'applique à chaque carte comme avant, et le nombre de taps (section 4.5) est tiré pour chaque carte tirée. Le booster de démo garde un nombre fixe (`boosters.demo.cartes`, 6).
 - **Niveau pris en compte** : celui du joueur au moment de l'ouverture, relu en base (un booster offert suit aussi le niveau du joueur). Un booster déjà ouvert garde ses cartes.
-- **Recharge et réserve des boosters du jour** (statistiques `recharge.boosters_du_jour` et `reserve.boosters_du_jour`, communes aux deux boosters) : la journée du fuseau du jeu est découpée en créneaux de `recharge` heures (un diviseur de 24, alignés sur minuit ; 24 h à tous les niveaux aujourd'hui). Un booster du jour par créneau, au choix entre les deux. Le joueur peut ouvrir l'un des `reserve` derniers créneaux qu'il n'a pas encore ouverts, le plus ancien d'abord : avec une réserve de 2 (niveau 10), un jour sans ouvrir n'est pas perdu. Le titre de la section affiche le nombre à ouvrir, « Boosters (2) » ; le compte à rebours mène au début du créneau suivant. L'XP du booster du jour reste donnée une fois par jour.
+- **Recharge et réserve des boosters horaires** (statistiques `recharge.boosters_du_jour` et `reserve.boosters_du_jour`, communes aux deux boosters) : la journée du fuseau du jeu est découpée en créneaux de `recharge` heures (un diviseur de 24, alignés sur minuit ; 24 h à tous les niveaux aujourd'hui). Un booster horaire par créneau, au choix entre les deux. Le joueur peut ouvrir l'un des `reserve` derniers créneaux qu'il n'a pas encore ouverts, le plus ancien d'abord : avec une réserve de 2 (niveau 10), un jour sans ouvrir n'est pas perdu. Le titre de la section affiche le nombre à ouvrir, « Boosters (2) » ; le compte à rebours mène au début du créneau suivant. L'XP du booster horaire reste donnée une fois par jour.
 - **Clé en base** : « quotidien:<jour> » pour le créneau de minuit (la clé d'avant, inchangée), « quotidien:<jour>T<heure> » pour les suivants. Aucun changement de schéma.
 - **Au déploiement** : un joueur de niveau 10 ou plus voit aussitôt 2 boosters à ouvrir s'il n'a pas ouvert celui d'hier (rattrapage ponctuel, accepté).
 
@@ -230,10 +230,10 @@ Chaque jour, le joueur choisit **un** booster du jour parmi deux. Ils remplacent
 
 « Mon catalogue » donne moins de cartes mais des cartes que le joueur connaît (leur pré-maîtrise s'applique à l'obtention, section 2.3) ; le catalogue commun en donne plus et fait découvrir l'écoute des autres.
 
-- **Filet de sécurité** : après 25 boosters du jour sans légendaire, le suivant en contient une (pas encore codé).
+- **Filet de sécurité** : après 25 boosters horaires sans légendaire, le suivant en contient une (pas encore codé).
 - **Pitié** (effet léger) : chaque booster d'affilée sans carte Épique ou mieux ajoute 0,5 point aux chances d'Épique et de Légendaire au booster suivant, plafonné à +2 points (`tirage.pitie`). Dès qu'il obtient une Épique ou mieux, le joueur revient aux taux normaux. Le compteur porte sur tous les boosters du joueur et se recalcule à partir des boosters enregistrés.
   - Le bonus est pris aux raretés inférieures à Épique et réparti entre Épique et Légendaire, chaque groupe au prorata de ses taux. Exemple avec +1,5 point sur une carte standard : Commune 62 → 61,0, Peu commune 25 → 24,6, Rare 9 → 8,9, Épique 3,5 → 4,8, Légendaire 0,5 → 0,7.
-  - La pitié ne crée aucune nouvelle garantie : un emplacement ne reçoit jamais une rareté qu'il n'avait pas (l'avant-dernière carte reste Peu commune ou mieux, la dernière Rare ou mieux). Elle vise Épique et non Rare, car la dernière carte garantit déjà une Rare chaque jour : une pitié sur Rare n'aurait aucun effet sur les boosters du jour.
+  - La pitié ne crée aucune nouvelle garantie : un emplacement ne reçoit jamais une rareté qu'il n'avait pas (l'avant-dernière carte reste Peu commune ou mieux, la dernière Rare ou mieux). Elle vise Épique et non Rare, car la dernière carte garantit déjà une Rare chaque jour : une pitié sur Rare n'aurait aucun effet sur les boosters horaires.
   - Effet mesuré sur 100 000 boosters : au moins une Épique ou mieux de 33,6 % à 36,1 % (« Mon catalogue ») et de 41,0 % à 43,6 % (« Catalogue commun ») ; par carte, chaque rareté bouge de moins d'un point.
 - **Booster d'écoute** (pas encore codé) : 1 toutes les 60 min d'écoute valide au niveau 1 (recharge, statistique `recharge.ecoute` : 50 min au niveau 15, 45 au niveau 35), 4 par jour à plein rendement, puis 1 toutes les 120 min jusqu'à 6 par jour.
 - **Réserve** : 2 boosters d'écoute non réclamés au maximum au niveau 1 (statistique `reserve.ecoute` : 3 au niveau 20, 4 au niveau 40) ; il faut ouvrir l'app pour les réclamer.
@@ -259,7 +259,7 @@ En plus de ses cartes, un booster contient une petite récompense directe en Vin
 
 | Booster | Probabilité | Montants (poids) | Sinon (minimum) | Moyenne par booster |
 | --- | --- | --- | --- | --- |
-| Du jour (« Mon catalogue » ou « Catalogue commun ») | 50 % | 10 (70 %), 25 (25 %), 100 (5 %) | 1 | ~9,6 |
+| Horaire (« Mon catalogue » ou « Catalogue commun ») | 50 % | 10 (70 %), 25 (25 %), 100 (5 %) | 1 | ~9,6 |
 | Écoute (pas encore codé) | 25 % | 5 (80 %), 15 (18 %), 50 (2 %) | 1 | ~2,7 |
 
 - **Une seule fois** : les Vinyles sont calculés et enregistrés dans la même opération que l'ajout des cartes. Un booster relancé ou ouvert deux fois au même moment ne rapporte rien de plus.
@@ -270,8 +270,8 @@ En plus de ses cartes, un booster contient une petite récompense directe en Vin
 
 | Profil | Vinyles/jour au jour 7 | Jour 30 | Jour 90 | 1re semaine | 5e semaine |
 | --- | --- | --- | --- | --- | --- |
-| Régulier (1 quotidien + 4 écoute) | ~32 | ~96 | ~270 | ~185 | ~715 |
-| Gros auditeur (1 quotidien + 6 écoute) | ~47 | ~90 | ~380 | ~270 | ~965 |
+| Régulier (1 horaire + 4 écoute) | ~32 | ~96 | ~270 | ~185 | ~715 |
+| Gros auditeur (1 horaire + 6 écoute) | ~47 | ~90 | ~380 | ~270 | ~965 |
 
 | Jours pour réunir le coût d'une carte | Commune (40) | Peu commune (100) | Rare (400) | Épique (1 600) | Légendaire (6 400) |
 | --- | --- | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ Les gains montent avec le temps, car un doublon demande une carte déjà posséd
 
 ### 4.4 Emballage et stickers
 
-Chaque booster du jour a son emballage : couleur, logo et titre propres (« Mon catalogue » : dégradé rose-orangé, 🎧 ; « Catalogue commun » : dégradé violet-bleu, 🌍). Des stickers y sont collés, à l'effigie d'artistes, d'albums ou de morceaux **pris dans le périmètre du booster**.
+Chaque booster horaire a son emballage : couleur, logo et titre propres (« Mon catalogue » : dégradé rose-orangé, 🎧 ; « Catalogue commun » : dégradé violet-bleu, 🌍). Des stickers y sont collés, à l'effigie d'artistes, d'albums ou de morceaux **pris dans le périmètre du booster**.
 
 | Booster | Stickers (`boosters.<type>.stickers`) | Choisis parmi | Pondérés par |
 | --- | --- | --- | --- |
@@ -297,7 +297,7 @@ Chaque booster du jour a son emballage : couleur, logo et titre propres (« Mon 
 - **Aucune fuite de nom** : une carte que le joueur a écoutée sans la posséder (dont les cartes « à obtenir ») donne un sticker masqué : « ??? », fond rayé, type et rareté visibles, comme dans la collection. Seules les cartes du joueur et celles qu'il n'a jamais écoutées (l'écoute des autres, sur le catalogue commun) montrent leur nom. Aucun identifiant de carte n'est envoyé au navigateur.
 - **Dessin** : généré par l'app, jamais d'image prise sur le web ni de pochette. Une forme par type (rond pour un artiste, carré pour un album, étiquette pour un morceau), l'icône du type, le nom (coupé s'il est long), l'anneau à la couleur de la rareté, un liseré blanc d'autocollant et une légère inclinaison (12° au plus).
 - **Moins de cartes que de stickers** : moins de stickers, voire aucun.
-- **Sur téléphone** : les deux paquets côte à côte, chacun avec son nombre de cartes en dessous. Toucher un paquet le choisit et l'affiche en grand, prêt à être déchiré (même animation qu'avant) ; « ← Changer de booster » revient au choix tant qu'il n'est pas ouvert. Une fois ouvert, le paquet grisé rappelle « Booster du jour : … » et le compte à rebours jusqu'au suivant.
+- **Sur téléphone** : les deux paquets côte à côte, chacun avec son nombre de cartes en dessous. Toucher un paquet le choisit et l'affiche en grand, prêt à être déchiré (même animation qu'avant) ; « ← Changer de booster » revient au choix tant qu'il n'est pas ouvert. Une fois ouvert, le paquet grisé rappelle « Booster horaire : … » et le compte à rebours jusqu'au suivant.
 
 ### 4.5 Cartes qui résistent
 
@@ -346,7 +346,7 @@ Saisons de 10 semaines : classement entre amis (cartes nouvelles, maîtrise gagn
 
 | Action | XP | Dans le prototype |
 | --- | --- | --- |
-| Ouvrir le booster du jour (l'un des deux) | 50 | Branché : une fois par jour de jeu (le booster supplémentaire de l'aperçu n'en donne pas) |
+| Ouvrir le booster horaire (l'un des deux) | 50 | Branché : une fois par jour de jeu (le booster supplémentaire de l'aperçu n'en donne pas) |
 | Ouvrir un booster d'écoute (4 par jour max) | 20 | En attente du booster d'écoute |
 | Nouvelle carte : C / PC / R / É / L | 5 / 10 / 25 / 60 / 150 | Branché : une fois par carte |
 | Palier de maîtrise : Bronze / Argent / Or / Platine / Holo | 10 / 20 / 50 / 100 / 250 | Branché : une fois par palier et par carte ; une carte qui saute un palier (pré-maîtrise appliquée à l'obtention) rapporte aussi le palier sauté |
@@ -354,14 +354,14 @@ Saisons de 10 semaines : classement entre amis (cartes nouvelles, maîtrise gagn
 | Échange (3 premiers du jour) | 30 | En attente des échanges |
 | Set complété | 100 à 1 000 selon la taille | En attente des sets |
 | Série de jours consécutifs | +10 % par jour, plafonné à +50 % | Reporté : reste à préciser sur quelle XP le bonus s'applique (section 11) |
-| Fermer la fenêtre « Comment lire une carte » (parcours d'arrivée) | 10 (`progression.xp.tutoriel`) | Branché : une seule fois par joueur (clé `tutoriel:carte_expliquee`) ; fait passer au niveau qui débloque les boosters du jour |
+| Fermer la fenêtre « Comment lire une carte » (parcours d'arrivée) | 10 (`progression.xp.tutoriel`) | Branché : une seule fois par joueur (clé `tutoriel:carte_expliquee`) ; fait passer au niveau qui débloque les boosters horaires |
 
 Joueur régulier : ~380 XP par jour. Joueur léger : ~180 XP par jour.
 
-- **Pas de double gain** : chaque gain a une clé unique par joueur (booster du jour, carte, palier de carte). Un gain déjà enregistré n'est jamais redonné, même si le calcul est relancé.
+- **Pas de double gain** : chaque gain a une clé unique par joueur (booster horaire, carte, palier de carte). Un gain déjà enregistré n'est jamais redonné, même si le calcul est relancé.
 - **Rattrapage** : les joueurs qui avaient des cartes avant l'arrivée de l'XP reçoivent, à leur visite suivante, l'XP de leurs cartes et des paliers déjà atteints. Leurs cartes sont gardées. Les boosters ouverts avant ne sont pas comptés.
 - **Moment du gain** : la maîtrise n'est pas stockée (section 2.3). L'XP des paliers est donc vérifiée à la connexion, après chaque import d'écoutes et après chaque booster.
-- **XP du booster du jour** : créditée à l'ouverture.
+- **XP du booster horaire** : créditée à l'ouverture.
 - **XP des cartes d'un booster** (nouvelle carte et paliers atteints à l'obtention, pré-maîtrise comprise) : calculée à l'ouverture et mise de côté dans la même opération (table `xp_reservee`), puis créditée carte par carte quand le joueur la retourne. « Tout révéler » crédite tout d'un coup. L'interface n'envoie que les positions retournées : les montants sont toujours relus en base. Une carte présente deux fois dans le booster ne rapporte qu'à sa première position.
 - **Rien ne se perd** : l'XP encore de côté (cartes pas retournées, page fermée) est créditée automatiquement au chargement suivant, quand le booster affiché est remplacé, ou à l'ouverture du booster suivant. Chaque montant n'est crédité qu'une fois (clé unique, section ci-dessus).
 - **Journal** : chaque gain est enregistré en base (joueur, source, clé, montant, date) dans `gains_xp`. L'XP totale est gardée sur le joueur pour être lue d'un coup, et elle est toujours égale à la somme de son journal : seule la fonction SQL `gagner_xp` modifie les deux, dans une même transaction. Le joueur ne voit pas ce journal : l'administrateur le consulte, joueur par joueur, dans la section « Journal d'XP » de l'onglet Administrateur (choix du joueur, puis date, montant et source de chaque gain, du plus récent au plus ancien).
@@ -384,9 +384,9 @@ XP totale pour atteindre le niveau N = 6 × (N − 1)^2,6, arrondie à l'entier 
 
 | Profil | XP par jour (moyenne) | Niveau 5 | Niveau 10 | Niveau 25 | Niveau 50 |
 | --- | --- | --- | --- | --- | --- |
-| Régulier : booster du jour, 4 boosters d'écoute, 2 missions, 2 échanges | ~390 | Jour 1 | Jour 4 | Jour 48 (~1,6 mois) | Jour 372 (~12 mois) |
+| Régulier : booster horaire, 4 boosters d'écoute, 2 missions, 2 échanges | ~390 | Jour 1 | Jour 4 | Jour 48 (~1,6 mois) | Jour 372 (~12 mois) |
 | Gros auditeur : 6 boosters d'écoute, toutes les missions et tous les échanges | ~500 | Jour 1 | Jour 3 | Jour 38 | Jour 287 (~9,5 mois) |
-| Léger : booster du jour, 1 booster d'écoute, 1 mission | ~165 | Jour 1 | Jour 7 | Jour 93 (~3 mois) | Jour 883 (~2,4 ans) |
+| Léger : booster horaire, 1 booster d'écoute, 1 mission | ~165 | Jour 1 | Jour 7 | Jour 93 (~3 mois) | Jour 883 (~2,4 ans) |
 
 Les cartes en plus des niveaux 10 et 25 accélèrent un peu la progression (plus de nouvelles cartes, donc d'XP) : le joueur régulier atteint le niveau 50 au jour 372 au lieu de 381, sans emballement (section 6.6).
 
@@ -409,7 +409,7 @@ Le gros auditeur n'atteint le niveau 50 qu'environ 1,3 fois plus vite que le jou
   - **Statistiques** (repliable, ouverte) : onglet « Collection » et onglet « Niveau ». Niveau : les statistiques du joueur à son niveau (section 6.6). Collection : cartes possédées (et part du catalogue public), cartes écoutées (au moins une écoute valide, possédées ou non : le périmètre du booster « Mon catalogue », et la part déjà possédée), cartes créées par le joueur (possédées ou non), cartes en double (et total des copies en stock) ; tableau des cartes possédées / catalogue public par rareté et par type, avec la complétion sur chaque total ; cartes possédées par palier de maîtrise (Vierge à Holo). Le catalogue public est celui du booster « Catalogue commun » (tout le catalogue tirable) ; une complétion sans carte à compléter s'affiche « — ». Couleurs de rareté et de palier : celles de la collection (`musytaste/statistiques.py`).
   - **Plateforme** (repliable, fermée, ouverte quand il faut reconnecter Spotify, après une erreur ou au retour de Spotify) : la plateforme d'écoute liée (Spotify pour l'instant ; les suivantes de la section 7.2 auront chacune leur bloc), le compte relié, « Reconnectez Spotify… » quand c'est nécessaire, l'historique d'écoute (écoutes valides enregistrées) et « Se déconnecter ».
   - **Options** (repliable, fermée, ouverte pendant une suppression et juste après un changement de pseudo) : « Modifier son pseudo », l'identifiant joueur et la zone danger de suppression du compte (section 7.3).
-- **Paliers de la section 6.3** : seul le déblocage des boosters du jour est appliqué (section 6.5) ; les autres pas encore. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
+- **Paliers de la section 6.3** : seul le déblocage des boosters horaires est appliqué (section 6.5) ; les autres pas encore. Le niveau du joueur se lit avec `progression.etat_niveau(xp).niveau`.
 
 ### 6.3 Paliers
 
@@ -418,14 +418,14 @@ Table unique dans `progression.deblocages` de `config/reglages.json` (clé de fo
 | Niveau | Débloque | Clés | Pourquoi à ce moment |
 | --- | --- | --- | --- |
 | 1 | Collection, maîtrise, ajout d'amis | `collection`, `maitrise`, `amis` | Cœur du jeu et invitation dès la première session |
-| 2 | Boosters du jour (au choix), booster d'écoute | `booster_quotidien`, `booster_ecoute` | Atteint dès la première minute grâce à l'XP du parcours d'arrivée (section 6.5) : le joueur découvre une carte avant d'en tirer |
+| 2 | Boosters horaires (au choix), booster d'écoute | `booster_quotidien`, `booster_ecoute` | Atteint dès la première minute grâce à l'XP du parcours d'arrivée (section 6.5) : le joueur découvre une carte avant d'en tirer |
 | 3 | Sets découverte, liste de souhaits | `sets_decouverte`, `liste_souhaits` | Assez de cartes pour savoir ce qui manque |
 | 5 | Échanges entre amis | `echanges` | Premiers doublons en stock vers le 2e jour |
 | 6 | 1 mission d'écoute par jour | `mission_1_par_jour` | Missions utiles avec une petite collection |
 | 8 | 3 missions par jour, dont une mission sociale | `missions_3_par_jour`, `mission_sociale` | Ancre l'habitude, y compris sociale |
 | 10 | Fabrication de communes et peu communes | `fabrication_commune`, `fabrication_peu_commune` | Débouché pour les Vinyles |
 | 12 | Sets personnels | `sets_personnels` | La collection devient « la mienne » |
-| 15 | Choisir le thème d'un emplacement du booster quotidien | `theme_emplacement_quotidien` | Relance vers 3 semaines de jeu |
+| 15 | Choisir le thème d'un emplacement du booster horaire | `theme_emplacement_quotidien` | Relance vers 3 semaines de jeu |
 | 18 | Fabrication de rares | `fabrication_rare` | Nouveau débouché pour les Vinyles |
 | 20 | Vitrine, classements de saison entre amis | `vitrine`, `classements_saison` | Des cartes Or ou Platine à montrer |
 | 25 | Échanges plusieurs contre plusieurs, rareté ±1 | `echanges_multiples` | Profondeur pour les joueurs installés |
@@ -435,11 +435,14 @@ Table unique dans `progression.deblocages` de `config/reglages.json` (clé de fo
 | 50 | Prestige : finition Holo prisme et titre | `prestige_holo_prisme` | Récompense ultime, sans avantage de jeu |
 
 - **Point d'entrée unique** : toute condition de niveau passe par `musytaste/deblocages.py` : `est_debloque(fonction, niveau, reglages)` (une clé inconnue lève une erreur, jamais `False` en silence), `exiger` (lève `NiveauInsuffisant`), `etat_deblocages` (débloqué et à venir, avec le niveau requis) et `nouveaux_deblocages` (ce qu'un passage du niveau N au niveau M débloque).
-- **Vérifié dans la logique de jeu**, pas seulement masqué dans l'interface : ouvrir un booster du jour sous le niveau requis est refusé. Un booster offert par l'administrateur et le booster de test de l'aperçu s'ouvrent à tout niveau.
+- **Vérifié dans la logique de jeu**, pas seulement masqué dans l'interface : ouvrir un booster horaire sous le niveau requis est refusé. Un booster offert par l'administrateur et le booster de test de l'aperçu s'ouvrent à tout niveau.
 - **Niveau et parcours d'arrivée** : le parcours (section 6.5) peut seulement masquer en plus, pendant la découverte de l'interface, ce que le niveau débloque ; il ne débloque jamais ce que le niveau refuse. « À obtenir » et « Ma collection » suivent le parcours (la collection est au niveau 1).
 - Les fonctionnalités pas encore codées ont déjà leur clé et leur niveau.
 - **Statistiques du joueur** (section 6.6) : elles ne verrouillent jamais rien. Une statistique liée à une fonctionnalité encore verrouillée (échanges, liste de souhaits, boosters) s'affiche « 🔒 Niveau N » dans l'onglet « Niveau » ; seule cette table dit ce qui est accessible.
-- **Annonce** : à chaque montée de niveau, un message par niveau franchi, « Niveau 5 débloqué : Échanges entre amis » (intitulés de `noms` dans `config/reglages_admin.json`, les mêmes que dans « Réglages du jeu »), y compris pour les fonctionnalités pas encore codées. Il liste aussi les statistiques améliorées (section 6.6) : « Niveau 10 débloqué : Fabrication de communes et Fabrication de peu communes · Améliorations : Cartes par booster (Mon catalogue) 5 → 6, … » ; un niveau qui n'améliore que des statistiques donne « Niveau 15 : Recharge du booster d'écoute 60 min d'écoute → 50 min d'écoute ». Rien n'est annoncé au premier affichage d'une session ni quand le niveau baisse (outil d'aperçu) ; la fenêtre explicative du parcours garde son propre message pour les boosters du jour, sans doublon.
+- **Annonce : fenêtre « Gain de niveau »** (`musytaste/montee_niveau.py`, affichée par `app.py`). De haut en bas : le passage en grand (« Niv. 5 → 6 ») ; les fonctionnalités débloquées par ce passage, s'il y en a (intitulés de `noms` dans `config/reglages_admin.json`, les mêmes que dans « Réglages du jeu », y compris pour les fonctionnalités pas encore codées) ; une section « Statistiques » avec seulement les statistiques qui changent (section 6.6), regroupées par thème comme dans l'onglet « Niveau », le nom puis l'ancienne et la nouvelle valeur (« Réserve des boosters horaires 1 → 2 ») ; une statistique dont la fonctionnalité se débloque à ce niveau s'affiche « 🔒 → valeur ». Rien n'est dit des statistiques qui ne changent pas ; la section est absente si aucune ne change. Puis « Prochaine amélioration au niveau M » et un bouton « Fermer ». Sur téléphone, la liste défile et le bouton reste visible.
+  - **Plusieurs niveaux d'un coup** (5 → 7) : une seule fenêtre « Niv. 5 → 7 », valeurs de départ et d'arrivée cumulées.
+  - **Pendant un booster** : la fenêtre ne coupe pas le retournement des cartes. Elle attend que toutes les cartes du booster affiché soient retournées (carte des Vinyles comprise) et s'ouvre juste après la dernière ; même règle pour l'avance rapide. Un booster abandonné (page rechargée, app fermée) n'est plus affiché : la fenêtre s'ouvre au chargement suivant.
+  - **Une seule fois** : le dernier niveau annoncé est gardé en base (`joueurs.niveau_annonce`) et noté quand le joueur ferme la fenêtre (bouton, croix ou toucher à côté). Fermée, elle ne revient pas après un rechargement ; jamais fermée (app quittée), elle revient à la visite suivante. Un joueur inscrit avant la fenêtre n'a pas d'annonce rétroactive ; un niveau qui baisse (outil d'aperçu) n'annonce rien.
 
 ### 6.5 Parcours d'arrivée
 
@@ -449,16 +452,16 @@ L'interface se dévoile étape par étape. L'étape atteinte est gardée en base
 | --- | --- | --- |
 | 0. Visiteur | Pas encore de compte | Booster de démo (à l'infini, mêmes animations, cartes fictives, rien n'est écrit en base : ni XP, ni Vinyles, ni compteur de tirages), « Relier mon compte Spotify » |
 | 1. Compte validé | Première connexion Spotify d'un compte invité | Écran Compte (message de bienvenue), bandeau, onglet Collection avec « À obtenir » seule, ouverte |
-| 2. Carte expliquée | Fenêtre « Comment lire une carte » fermée | + Aides ; + Boosters (choix entre les deux boosters du jour) dès le niveau du booster quotidien (`progression.deblocages.booster_quotidien`, 2), atteint grâce à l'XP de tutoriel ; à toutes les étapes, sous ce niveau, la section est masquée |
-| 3. Terminé | Premier booster du jour ouvert (l'un ou l'autre) | + Ma collection (cartes possédées, filtres, « À découvrir ») : interface complète |
+| 2. Carte expliquée | Fenêtre « Comment lire une carte » fermée | + Aides ; + Boosters (choix entre les deux boosters horaires) dès le niveau du booster horaire (`progression.deblocages.booster_quotidien`, 2), atteint grâce à l'XP de tutoriel ; à toutes les étapes, sous ce niveau, la section est masquée |
+| 3. Terminé | Premier booster horaire ouvert (l'un ou l'autre) | + Ma collection (cartes possédées, filtres, « À découvrir ») : interface complète |
 
 - **Pas de demande de compte** (phase de test, public restreint) : l'app ne collecte aucune demande ni aucune adresse e-mail. Spotify, en mode développement, n'accepte que les comptes ajoutés un par un par l'administrateur dans son tableau de bord (User Management, section 7.1) : c'est le seul filtre d'accès. La section « Réglages du jeu » de l'onglet Administrateur le rappelle (« Inviter un joueur »).
 - **Création du compte** : la première connexion Spotify d'un compte invité crée le joueur ; ensuite, la connexion le retrouve toujours (un compte Spotify = un joueur, même en s'y reprenant plusieurs fois). Rien ne dépend de l'appareil : autre téléphone, autre navigateur, cookies effacés ou app redémarrée, le visiteur touche « Relier mon compte Spotify » et arrive au même compte. Un compte que Spotify refuse (pas invité) ne crée rien : le message le dit et le bouton devient « Relier un autre compte Spotify » (Spotify laisse alors choisir le compte). Connexion annulée ou expirée : le message invite à recommencer, le bouton reste là.
 - **Ancienne version** : la demande de compte (adresse e-mail, validation par l'administrateur) était retrouvée par un cookie de l'appareil ; un visiteur validé qui revenait sur un autre appareil tournait en boucle. Elle a été retirée, avec sa table (migration `20261218090000_sans_demandes_compte.sql`).
 - **Étape 1 sans écoutes** : si « À obtenir » est vide, elle montre des cartes d'exemple masquées (fictives) pour que l'étape reste faisable.
-- **Étape 2** : toucher une carte de « À obtenir » l'affiche en grand, masquée, et ouvre une fenêtre avec une carte fictive complète dont chaque élément est numéroté et expliqué : nom, type, rareté (contour, couleur et icône), album et artiste liés, couleur du nom (palier de maîtrise), jauge en pourcentage. La fermer (bouton ou croix) donne l'XP de tutoriel avec le « +N XP » du bandeau, une seule fois, et un message annonce les boosters du jour débloqués : chaque jour, « Mon catalogue » ou « Catalogue commun ». Un joueur qui n'a pas encore 5 cartes écoutées voit « Mon catalogue » grisé avec son explication et peut ouvrir le catalogue commun.
+- **Étape 2** : toucher une carte de « À obtenir » l'affiche en grand, masquée, et ouvre une fenêtre avec une carte fictive complète dont chaque élément est numéroté et expliqué : nom, type, rareté (contour, couleur et icône), album et artiste liés, couleur du nom (palier de maîtrise), jauge en pourcentage. La fermer (bouton ou croix) donne l'XP de tutoriel avec le « +N XP » du bandeau, une seule fois, et un message annonce les boosters horaires débloqués : chaque jour, « Mon catalogue » ou « Catalogue commun ». Un joueur qui n'a pas encore 5 cartes écoutées voit « Mon catalogue » grisé avec son explication et peut ouvrir le catalogue commun.
 - **Réglages** : `progression.deblocages.booster_quotidien` (table des déblocages, section 6.3), `progression.xp.tutoriel` et le bloc `parcours` (jeu de démo, cartes d'exemple, carte annotée), modifiables dans l'écran de l'administrateur. Règle de cohérence : l'XP de tutoriel suffit pour atteindre le niveau du booster.
-- **Joueurs existants** : la migration les place à l'étape finale. Un joueur qui a passé la fenêtre explicative sans recevoir l'XP de tutoriel la reçoit à sa visite suivante (une seule fois), pour atteindre le niveau du booster quotidien.
+- **Joueurs existants** : la migration les place à l'étape finale. Un joueur qui a passé la fenêtre explicative sans recevoir l'XP de tutoriel la reçoit à sa visite suivante (une seule fois), pour atteindre le niveau du booster horaire.
 - **Outils de l'aperçu** : créer un joueur fictif au début du parcours, placer le joueur à une étape, ou réinitialiser son parcours (l'XP de tutoriel déjà reçue n'est pas redonnée).
 
 ### 6.6 Statistiques du joueur
@@ -468,15 +471,15 @@ Chaque joueur a des statistiques qui s'améliorent avec son niveau et pilotent l
 - **Format : des paliers.** Chaque statistique est une table « niveau → valeur » ; la valeur tient jusqu'au palier suivant (comme la table des déblocages, section 6.3). Le palier 1 est obligatoire. Une statistique peut être déclinée par type de booster : sa clé est alors pointée (`cartes_par_booster.catalogue_commun`).
 - **Lecture unique** : `stat_joueur(cle, niveau, reglages)` (`musytaste/stats_joueur.py`) est le seul moyen de lire une statistique. Une clé inconnue lève une erreur, jamais une valeur par défaut en silence.
 - **Verrouillage** : une statistique ne vaut jamais 0 pour dire « pas encore débloqué ». Seule la table des déblocages (section 6.3, `est_debloque`) verrouille une fonctionnalité ; la logique de jeu vérifie le niveau, puis lit la statistique.
-- **Validation** (`musytaste/coherence.py`, avant tout enregistrement par l'administrateur) : palier 1 présent ; niveaux entiers entre 1 et le niveau maximum ; valeurs entières d'au moins 1 (une probabilité : entre 0 et 100 %) ; une valeur ne baisse jamais d'un palier au suivant, sauf un temps de recharge, qui ne remonte jamais (une recharge plus courte est une amélioration) ; un booster a toujours au moins autant de cartes que de garanties de rareté ; la recharge des boosters du jour divise 24 h. Bornes de l'écran : 12 cartes au plus par booster.
+- **Validation** (`musytaste/coherence.py`, avant tout enregistrement par l'administrateur) : palier 1 présent ; niveaux entiers entre 1 et le niveau maximum ; valeurs entières d'au moins 1 (une probabilité : entre 0 et 100 %) ; une valeur ne baisse jamais d'un palier au suivant, sauf un temps de recharge, qui ne remonte jamais (une recharge plus courte est une amélioration) ; un booster a toujours au moins autant de cartes que de garanties de rareté ; la recharge des boosters horaires divise 24 h. Bornes de l'écran : 12 cartes au plus par booster.
 - **Joueurs existants** : leurs statistiques découlent de leur niveau actuel ; aucune donnée de jeu n'est migrée.
 
 | Clé | Statistique | Paliers (niveau : valeur) | Niveau 1 / 10 / 25 / 50 | En jeu |
 | --- | --- | --- | --- | --- |
 | `cartes_par_booster.mon_catalogue` | Cartes par booster « Mon catalogue » | 1 : 5 · 10 : 6 · 25 : 7 | 5 / 6 / 7 / 7 | Oui |
 | `cartes_par_booster.catalogue_commun` | Cartes par booster « Catalogue commun » | 1 : 8 · 10 : 9 · 25 : 10 | 8 / 9 / 10 / 10 | Oui |
-| `recharge.boosters_du_jour` | Heures entre deux boosters du jour (diviseur de 24) | 1 : 24 | 24 / 24 / 24 / 24 | Oui |
-| `reserve.boosters_du_jour` | Boosters du jour gardés au maximum | 1 : 1 · 10 : 2 · 30 : 3 | 1 / 2 / 2 / 3 | Oui |
+| `recharge.boosters_du_jour` | Heures entre deux boosters horaires (diviseur de 24) | 1 : 24 | 24 / 24 / 24 / 24 | Oui |
+| `reserve.boosters_du_jour` | Boosters horaires gardés au maximum | 1 : 1 · 10 : 2 · 30 : 3 | 1 / 2 / 2 / 3 | Oui |
 | `cartes_par_booster.ecoute` | Cartes par booster d'écoute | 1 : 2 · 25 : 3 | 2 / 2 / 3 / 3 | Booster d'écoute pas encore codé |
 | `recharge.ecoute` | Minutes d'écoute par booster d'écoute (plein rendement) | 1 : 60 · 15 : 50 · 35 : 45 | 60 / 60 / 50 / 45 | Booster d'écoute pas encore codé |
 | `reserve.ecoute` | Boosters d'écoute non réclamés gardés au maximum | 1 : 2 · 20 : 3 · 40 : 4 | 2 / 2 / 3 / 4 | Booster d'écoute pas encore codé |
@@ -487,9 +490,9 @@ Chaque joueur a des statistiques qui s'améliorent avec son niveau et pilotent l
 
 Un test vérifie que ce tableau dit la même chose que `config/reglages.json` (`tests/test_stats_joueur.py`).
 
-- **Onglet « Niveau »** (écran Compte, section « Statistiques ») : en tête « Niveau N · prochaine amélioration au niveau M » ; puis les statistiques par thème (Boosters du jour, Booster d'écoute, Social, Création de cartes ; « bientôt » sur un thème pas encore en jeu), une ligne chacune, la valeur à droite et, dessous, la prochaine amélioration (« → 10 au niveau 25 ») ou « maximum atteint ». Une statistique d'une fonctionnalité verrouillée affiche « 🔒 Niveau 5 » et sa valeur à ce niveau. Une colonne, lisible sur téléphone. Libellés, unités et thèmes : bloc `statistiques` de `config/reglages_admin.json`.
-- **Montée de niveau** : le message de la section 6.3 liste aussi les statistiques améliorées, avec leur ancienne et leur nouvelle valeur.
-- **Progression sans emballement** (simulation de `tests/test_progression.py`, voir section 8) : cartes tirées par jour (booster du jour « Catalogue commun » et boosters d'écoute) selon le niveau.
+- **Onglet « Niveau »** (écran Compte, section « Statistiques ») : en tête « Niveau N · prochaine amélioration au niveau M » ; puis les statistiques par thème (Boosters horaires, Booster d'écoute, Social, Création de cartes ; « bientôt » sur un thème pas encore en jeu), une ligne chacune, la valeur à droite et, dessous, la prochaine amélioration (« → 10 au niveau 25 ») ou « maximum atteint ». Une statistique d'une fonctionnalité verrouillée affiche « 🔒 Niveau 5 » et sa valeur à ce niveau. Une colonne, lisible sur téléphone. Libellés, unités et thèmes : bloc `statistiques` de `config/reglages_admin.json`.
+- **Montée de niveau** : la fenêtre « Gain de niveau » (section 6.3) liste les statistiques qui changent, avec leur ancienne et leur nouvelle valeur.
+- **Progression sans emballement** (simulation de `tests/test_progression.py`, voir section 8) : cartes tirées par jour (booster horaire « Catalogue commun » et boosters d'écoute) selon le niveau.
 
 | Niveau | 1 | 10 | 25 | 50 | Rapport 50 / 1 |
 | --- | --- | --- | --- | --- | --- |
@@ -588,7 +591,7 @@ Chaîne : instruction (téléphone ou tablette) → Claude sur le PC distant mod
 - **Contrôles automatiques** : simulation de 100 000 boosters, simulation de progression, scénarios de triche, cohérence des réglages.
 
 Ordre de développement :
-1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster quotidien, collection. *(fait)*
+1. Réglages, catalogue dynamique construit à partir des écoutes (simulées dans l'aperçu), booster horaire, collection. *(fait)*
 2. Outils de test. *(partiel : écoutes simulées, booster supplémentaire, ajouter de l'XP, fixer le niveau, étape du parcours d'arrivée)*
 3. Maîtrise, doublons, Vinyles, XP et niveaux. *(partiel : maîtrise par l'écoute, pré-maîtrise, XP, niveaux, pseudo, Vinyles des doublons et bonus de booster faits ; bonus de maîtrise des doublons et fabrication à faire)*
 4. Tirage par réserves, faux amis, échanges, liste de souhaits.
@@ -603,7 +606,7 @@ Ordre de développement :
 | --- | --- | --- |
 | Rétention | Actifs à J1, J7, J30 | J7 sous 20 % |
 | Rétention | Rétention J30 selon le nombre d'amis | Pas d'écart avec ou sans amis |
-| Habitude | Part des actifs qui ouvrent un booster du jour (et part de chacun des deux) | En baisse sur 2 semaines |
+| Habitude | Part des actifs qui ouvrent un booster horaire (et part de chacun des deux) | En baisse sur 2 semaines |
 | Écoute | Boosters d'écoute réclamés / disponibles | Sous 50 % |
 | Écoute | Minutes d'écoute vs groupe témoin | Pas de hausse |
 | Découverte | Cartes Découverte et Écoute ami écoutées sous 48 h | — |
@@ -633,7 +636,9 @@ Ordre de développement :
 - [ ] Fabrication des légendaires : aucun palier ne la débloque (section 6.3).
 - [ ] Vinyles et statistiques du joueur : les cartes en plus des niveaux 10 et 25 donnent ~45 % de Vinyles en plus au jour 90 pour un joueur régulier (~270 par jour au lieu de ~185, section 4.3). À surveiller avec la fabrication (coûts, déblocages).
 - [ ] Vinyles et petit catalogue : avec 800 cartes, les gains sont presque doublés. À revoir quand les réserves de tirage (poids 1/3 d'une carte possédée) seront branchées.
-- [ ] Boosters du jour : faut-il rééquilibrer « Mon catalogue » (5 cartes connues) et « Catalogue commun » (8 cartes) si l'un est presque toujours choisi ? (suivre la part de chacun, section 10)
+- [ ] Booster horaire, noms internes : le nom affiché est « booster horaire », mais les noms internes gardent l'ancien nom « quotidien » / « du jour » : clés de `config/reglages.json` (`progression.deblocages.booster_quotidien`, `progression.xp.booster_quotidien`, `progression.statistiques.recharge.boosters_du_jour`, `progression.statistiques.reserve.boosters_du_jour`, `progression.deblocages.theme_emplacement_quotidien`), fonctions Python (`ouvrir_booster_quotidien`, `prochain_booster_quotidien`, `booster_quotidien_disponible`, `boosters_du_jour_a_ouvrir`, `choix_du_jour`, `stickers_du_jour`, `gain_booster_quotidien`, `TYPES_QUOTIDIENS`, `ANCIEN_QUOTIDIEN`, `coherence.BOOSTERS_DU_JOUR`…) et valeurs en base (type de booster `quotidien`, clés `quotidien:<jour>`, source d'XP `booster_quotidien` et clés `booster_quotidien:<date>`). À renommer plus tard, ensemble : les chemins des réglages modifiés par l'administrateur (`reglages_modifies`, `historique_reglages`) demandent une migration ; les clés d'XP et de boosters en base sont à garder (les renommer pourrait redonner une XP déjà reçue).
+- [ ] Booster horaire : le nom laisse attendre un booster par heure, alors que la recharge vaut 24 h à tous les niveaux (`recharge.boosters_du_jour`). Revoir le nom ou les valeurs.
+- [ ] Boosters horaires : faut-il rééquilibrer « Mon catalogue » (5 cartes connues) et « Catalogue commun » (8 cartes) si l'un est presque toujours choisi ? (suivre la part de chacun, section 10)
 - [ ] Politique de confidentialité : à écrire (données gardées, suppression du compte, accès Spotify), section 7.2.
 - [ ] Suppression du compte et règle des 30 jours : garder ou non une empreinte non réversible (avec clé secrète) de l'identifiant Spotify pendant 30 jours pour bloquer une réinscription immédiate (section 8).
-- [ ] Série de jours consécutifs : le bonus de +10 % par jour s'applique-t-il à toute l'XP du jour ou au booster quotidien seulement ? Qu'est-ce qui compte comme jour joué (section 6.1) ?
+- [ ] Série de jours consécutifs : le bonus de +10 % par jour s'applique-t-il à toute l'XP du jour ou au booster horaire seulement ? Qu'est-ce qui compte comme jour joué (section 6.1) ?

@@ -7,11 +7,11 @@ Chaque gain a une clé, unique par joueur (ex. « carte:artiste:… », « palie
 la base refuse une clé déjà présente, donc la même XP n'est jamais donnée deux fois, même si
 le calcul est relancé à chaque affichage.
 
-XP d'un booster : celle du booster du jour est donnée à l'ouverture ; celle de chaque carte (nouvelle
+XP d'un booster : celle du booster horaire est donnée à l'ouverture ; celle de chaque carte (nouvelle
 carte, paliers atteints dès l'obtention) est mise de côté à l'ouverture (`XPReservee`) et donnée quand
 le joueur retourne la carte, ou plus tard s'il ne la retourne pas (voir `jeu.crediter_xp_en_attente`).
 
-Sources branchées : booster quotidien, nouvelle carte, palier de maîtrise, tutoriel du parcours
+Sources branchées : booster horaire, nouvelle carte, palier de maîtrise, tutoriel du parcours
 d'arrivée (et outil d'aperçu).
 Pas encore branchées, faute de fonctionnalité : booster d'écoute, missions, échanges, sets,
 bonus de série de jours.

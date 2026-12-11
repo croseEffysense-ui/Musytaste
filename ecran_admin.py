@@ -270,7 +270,7 @@ def inviter_un_joueur() -> None:
 
 
 def boosters_offerts(depot, joueur_id: str, admin_id: str, fuseau: str) -> None:
-    """Offre un booster du jour de plus à chaque joueur inscrit, après confirmation, et montre les derniers dons."""
+    """Offre un booster horaire de plus à chaque joueur inscrit, après confirmation, et montre les derniers dons."""
     try:
         offres = depot.offres(HISTORIQUE_AFFICHE)
     except Exception as erreur:  # noqa: BLE001 — sans la base (ou sans sa migration), rien à offrir
@@ -278,8 +278,8 @@ def boosters_offerts(depot, joueur_id: str, admin_id: str, fuseau: str) -> None:
         return
     with st.expander("Offrir un booster à tous", key="admin_offrir"):
         st.caption(
-            "Chaque joueur inscrit reçoit un booster du jour de plus (« Mon catalogue » ou « Catalogue commun », "
-            "à son choix), à ouvrir quand il veut. Son booster du jour et son compte à rebours ne changent pas."
+            "Chaque joueur inscrit reçoit un booster horaire de plus (« Mon catalogue » ou « Catalogue commun », "
+            "à son choix), à ouvrir quand il veut. Son booster horaire et son compte à rebours ne changent pas."
         )
         if not st.session_state.get("admin_offrir_confirmer"):
             if st.button("🎁 Offrir un booster à tous les joueurs", key="admin_offrir_bouton", width="stretch"):

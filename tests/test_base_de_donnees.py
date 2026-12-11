@@ -157,6 +157,14 @@ def test_supabase_envoie_les_gains_d_xp_a_la_fonction_d_ouverture():
     assert parametres["p_gains_xp"] == [{"source": "nouvelle_carte", "cle": "carte:artiste:x", "montant": 5}]
 
 
+def test_supabase_rend_les_premiers_tirages_du_booster():
+    """La fonction SQL rend déjà les cartes dont c'est le premier tirage du jeu : gommette « 1er » du booster."""
+    client = Enregistreur({"booster_id": 7, "mouvements": [], "premiers_tirages": ["artiste:x"]})
+    ouverture = DepotSupabase(client).ouvrir_booster("j", "quotidien", "c", ["artiste:x", "artiste:y"], 6, {}, 1, MAINTENANT)
+    assert ouverture.premiers_tirages == ["artiste:x"]
+    assert "'premiers_tirages', v_premiers" in SCHEMA
+
+
 def test_fonction_sql_d_ouverture_fait_tout_dans_la_transaction():
     # Version de la migration 20261214090000 (XP carte par carte), qui reprend celle de la remise en ordre.
     fonction = bloc(MIGRATION_XP, "-- Ouvre un booster en une seule transaction", f"{OUVRIR_10} to service_role;")

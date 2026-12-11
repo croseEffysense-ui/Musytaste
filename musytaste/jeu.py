@@ -52,13 +52,15 @@ class BoosterOuvert(list):
     def __init__(self, cartes_tirees: list[Carte], booster_id: int | None = None,
                  mouvements: list[vinyles.MouvementVinyles] | None = None,
                  xp_reservee: list[progression.XPReservee] | None = None,
-                 type_booster: str | None = None, hors_perimetre: set[int] | None = None):
+                 type_booster: str | None = None, hors_perimetre: set[int] | None = None,
+                 premiers_tirages: list[str] | None = None):
         super().__init__(cartes_tirees)
         self.booster_id = booster_id
         self.vinyles = mouvements or []
         self.xp_reservee = xp_reservee or []
         self.type_booster = type_booster
         self.hors_perimetre = hors_perimetre or set()  # positions venues du repli, hors du périmètre
+        self.premiers_tirages = set(premiers_tirages or ())  # cartes tirées pour la 1re fois du jeu ici
 
     @property
     def total_vinyles(self) -> int:
@@ -68,6 +70,15 @@ class BoosterOuvert(list):
     def xp_par_carte(self) -> list[int]:
         """XP que rapporte chaque carte quand on la retourne, dans l'ordre du booster."""
         return progression.xp_par_position(self.xp_reservee, len(self))
+
+    @property
+    def positions_premier_tirage(self) -> set[int]:
+        """Cartes dont ce booster est le premier tirage du jeu (gommette « 1er »). Une carte sortie deux fois
+        n'est marquée qu'à sa première position ; retirée plus tard, même par ce joueur, elle ne l'est plus."""
+        premieres = {}
+        for position, carte in enumerate(self):
+            premieres.setdefault(carte.id, position)
+        return {p for carte_id, p in premieres.items() if carte_id in self.premiers_tirages}
 
     @property
     def positions_nouvelles(self) -> set[int]:
@@ -291,7 +302,8 @@ def ouvrir_booster_quotidien(
         raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert." if offert is not None
                                 else "Booster du jour déjà ouvert aujourd'hui.")
     hors = {i for i, c in enumerate(tirees) if perimetre is not None and c.id not in perimetre}
-    return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee, type_booster, hors)
+    return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee, type_booster, hors,
+                         ouverture.premiers_tirages)
 
 
 def maitrises_une_fois_obtenues(

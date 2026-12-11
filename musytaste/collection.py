@@ -113,6 +113,14 @@ def compter(cartes: list[Carte], exemplaires: dict, type_carte: str, rarete: str
     return Compteurs(sum(c.id in exemplaires for c in choisies), len(choisies))
 
 
+def creees_par(entites: list, joueur_id: str | None) -> set[str]:
+    """Cartes de « Mon catalogue » (onglet de « Ma collection ») : celles que ce joueur a fait entrer dans
+    le catalogue par ses écoutes (`Entite.cree_par`)."""
+    if joueur_id is None:
+        return set()
+    return {e.carte_id for e in entites if e.cree_par == joueur_id}
+
+
 def possedees(cartes: list[Carte], exemplaires: dict, reglages: dict) -> list[Carte]:
     """Cartes du joueur, de la plus rare à la plus commune, puis par nom."""
     ordre = reglages["raretes"]["ordre"]

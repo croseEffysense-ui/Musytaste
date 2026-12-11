@@ -406,3 +406,19 @@ def test_carte_inconnue_ne_devoile_rien():
         assert f'class="mt-nom mt-p-{GRIS_BLANC}">{MASQUE}<' in code  # nom masqué, gris-blanc
         assert "mt-phare" not in code and "pts" not in code             # ni phares, ni nombre de points
         assert not any(secret in code for secret in NOMS_SECRETS)
+
+
+# --- Onglet « Mon catalogue » de « Ma collection » ---
+
+
+def test_mon_catalogue_cartes_creees_par_le_joueur():
+    from musytaste.collection import creees_par
+
+    entites = [
+        Entite("artiste", "sim:a", "A", "commune", cree_par="moi"),
+        Entite("album", "sim:b", "B", "rare", cree_par="autre"),
+        Entite("morceau", "sim:c", "C", "epique", cree_par="moi"),
+        Entite("artiste", "sim:d", "D", "commune"),
+    ]
+    assert creees_par(entites, "moi") == {"artiste:sim:a", "morceau:sim:c"}
+    assert creees_par(entites, None) == set()

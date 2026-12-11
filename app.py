@@ -267,9 +267,11 @@ def afficher_cartes(
     leur vrai identifiant, qui n'est jamais envoyé au navigateur."""
     joueur_id = st.session_state.get("joueur_id")
     maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
+    premiers = premiers_tirages(joueur_id)  # gommette « 1er » : le joueur a été le premier de tous à la tirer
     touchee = composant_grille.grille_cliquable(
         [
-            (c.id, carte_html(c, possedee=c.id in exemplaires, exemplaires=exemplaires.get(c.id, 1),
+            (c.id, carte_html(c, possedee=c.id in exemplaires, premier=c.id in exemplaires and c.id in premiers,
+                              exemplaires=exemplaires.get(c.id, 1),
                               maitrise=maitrises.get(c.id),
                               progression=collection.progression_maitrise(maitrises.get(c.id)),
                               phares=phares.get(c.id) if c.id in exemplaires else None, reglages=REGLAGES))
@@ -1041,12 +1043,14 @@ def cartes_du_booster(joueur_id: str | None) -> None:
     booster = st.session_state.get("booster")
     if not booster:
         return
-    premiers = premiers_tirages(joueur_id)
     maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
+    # Gommette « 1er » : seulement dans le booster où la carte a été tirée pour la première fois du jeu ;
+    # retirée plus tard, même par ce joueur, elle ne la porte plus (la collection la garde).
+    premieres = getattr(booster, "positions_premier_tirage", set())
     # Gommette « New » : carte entrée dans la collection avec ce booster (une homonyme déjà possédée,
     # comme le même titre en single, n'est donc pas prise pour un doublon).
     nouvelles_cartes = getattr(booster, "positions_nouvelles", set())
-    faces = [carte_html(c, premier=c.id in premiers, maitrise=maitrises.get(c.id),
+    faces = [carte_html(c, premier=i in premieres, maitrise=maitrises.get(c.id),
                         progression=collection.progression_maitrise(maitrises.get(c.id)), phares=phares.get(c.id),
                         reglages=REGLAGES, nouvelle=i in nouvelles_cartes) for i, c in enumerate(booster)]
     dos, libelles, xp, nouvelles = [], [], None, None
@@ -1258,13 +1262,17 @@ def contenu_boosters(
 
 
 GRILLE_COLLECTION = "mt-grille mt-collection"  # 4 colonnes sur téléphone, 8 sur ordinateur
-FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES}  # clé de session → défaut
+TOUTES_MES_CARTES, MON_CATALOGUE = "toutes", "mon_catalogue"
+ONGLETS_COLLECTION = {TOUTES_MES_CARTES: "Toutes mes cartes", MON_CATALOGUE: "Mon catalogue"}
+# clé de session → défaut
+FILTRES = {"filtre_type": collection.TOUS, "filtre_rarete": collection.TOUTES, "onglet_collection": TOUTES_MES_CARTES}
 
 
 def garder_les_filtres() -> None:
     """Recopiés à chaque affichage : sans cela, Streamlit oublie la valeur d'une liste déroulante dès
     qu'un écran (Compte) ne l'affiche pas. Une valeur devenue invalide (rareté retirée) revient au défaut."""
-    valides = {"filtre_type": collection.options_type(), "filtre_rarete": collection.options_rarete(REGLAGES)}
+    valides = {"filtre_type": collection.options_type(), "filtre_rarete": collection.options_rarete(REGLAGES),
+               "onglet_collection": list(ONGLETS_COLLECTION)}
     for cle, defaut in FILTRES.items():
         valeur = st.session_state.get(cle, defaut)
         st.session_state[cle] = valeur if valeur in valides[cle] else defaut
@@ -1281,6 +1289,15 @@ def filtres_collection() -> None:
             "Rareté", collection.options_rarete(REGLAGES), key="filtre_rarete",
             format_func=lambda r: LIBELLES.get(r, "Toutes"), width="stretch",
         )
+
+
+def onglets_collection() -> None:
+    """Sous les filtres : « Toutes mes cartes » ou « Mon catalogue » (les cartes que le joueur a fait entrer
+    dans le catalogue par ses écoutes). Boutons côte à côte, même sur téléphone ; toujours un choisi."""
+    st.segmented_control(
+        "Cartes affichées", list(ONGLETS_COLLECTION), key="onglet_collection", required=True,
+        format_func=ONGLETS_COLLECTION.get, label_visibility="collapsed", width="stretch",
+    )
 
 
 def filtres_actifs(type_carte: str, rarete: str) -> str:
@@ -1324,14 +1341,22 @@ def onglet_collection(v: parcours.Visibles) -> None:
 
     touchee = None
     if v.ma_collection:
-        compteurs = collection.compter(cartes_du_jeu, possedees, type_carte, rarete, REGLAGES)
-        a_moi = collection.possedees(choisies, possedees, REGLAGES)
+        # Onglet « Mon catalogue » : seulement les cartes que le joueur a fait entrer dans le catalogue.
+        mon_catalogue = st.session_state["onglet_collection"] == MON_CATALOGUE
+        creees = collection.creees_par(entites_du_catalogue(), joueur_id) if mon_catalogue else None
+        de_l_onglet = cartes_du_jeu if creees is None else [c for c in cartes_du_jeu if c.id in creees]
+        compteurs = collection.compter(de_l_onglet, possedees, type_carte, rarete, REGLAGES)
+        a_moi = collection.possedees([c for c in choisies if creees is None or c.id in creees], possedees, REGLAGES)
         # Clés fixes : l'état ouvert ou fermé est gardé même quand le nombre du titre change.
         with st.expander(f"Ma collection ({len(a_moi)})", expanded=True, key="possedees"):
             filtres_collection()
-            st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}")
+            onglets_collection()
+            rappel_onglet = " · cartes entrées dans le jeu grâce à vos écoutes" if mon_catalogue else ""
+            st.caption(f"Possédées : {nombre(compteurs.possedees)} / {nombre(compteurs.total)}{rappel_onglet}")
             if a_moi:
                 touchee = afficher_cartes(a_moi, possedees, "grille_possedees", GRILLE_COLLECTION)
+            elif mon_catalogue:
+                st.caption("Aucune carte de votre catalogue possédée avec ces filtres.")
             else:
                 st.caption("Aucune carte possédée avec ces filtres.")
     rappel = filtres_actifs(type_carte, rarete)

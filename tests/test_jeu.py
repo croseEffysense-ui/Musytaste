@@ -231,3 +231,30 @@ def test_pitie_ne_lit_que_les_boosters_utiles():
         depot.enregistrer_booster(joueur, "quotidien", [COMMUNE.id], debut + timedelta(days=i))
     n = boosters_sans_rarete_visee(depot, joueur, [COMMUNE, VISEE], REGLAGES)
     assert n < 100 and bonus_pitie(n, REGLAGES) == PITIE["max_pct"]
+
+
+# --- Gommette « 1er » : premier tirage du jeu, dans le booster où il a lieu ---
+
+
+MAINTENANT_PREMIER = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+
+
+def test_gommette_premier_seulement_au_premier_tirage_du_jeu():
+    depot = DepotMemoire()
+    createur = depot.joueur_par_spotify("createur", "Créateur")
+    importer_ecoutes(depot, createur, ecoutes_simulees(REGLAGES, random.Random(0), MAINTENANT_PREMIER), REGLAGES,
+                     MAINTENANT_PREMIER)
+    une_carte = cartes(depot.entites_catalogue(), REGLAGES)[:1]  # chaque booster ne tire que cette carte
+    a = debloquer_boosters(depot, depot.joueur_par_spotify("a", "A"), REGLAGES)
+    b = debloquer_boosters(depot, depot.joueur_par_spotify("b", "B"), REGLAGES)
+
+    premier = ouvrir_booster_quotidien(depot, a, une_carte, REGLAGES, random.Random(1), MAINTENANT_PREMIER)
+    # Sortie plusieurs fois dans le même booster : « 1er » seulement à sa première position.
+    assert premier.positions_premier_tirage == {0}
+    # Retirée ensuite, par le même joueur ou par un autre : plus de gommette dans le booster.
+    for joueur, jours in ((a, 1), (b, 1)):
+        suivant = ouvrir_booster_quotidien(depot, joueur, une_carte, REGLAGES, random.Random(2),
+                                           MAINTENANT_PREMIER + timedelta(days=jours))
+        assert suivant.positions_premier_tirage == set()
+    # La collection, elle, garde le premier joueur de tous (gommette sur sa carte).
+    assert {e.carte_id: e.premier_tirage_par for e in depot.entites_catalogue()}[une_carte[0].id] == a

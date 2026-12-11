@@ -1239,3 +1239,37 @@ def test_filtres_gardes_entre_les_relances_et_les_ecrans(retournees):
     aller(app, "collection")
     assert (app.selectbox(key="filtre_type").value, app.selectbox(key="filtre_rarete").value) == ("album", "commune")
     assert all(i.startswith("album:") for i in ids_de_ma_collection(app))
+
+
+# --- Onglet « Mon catalogue » et gommette « 1er » dans la collection ---
+
+
+def test_onglet_mon_catalogue_sous_les_filtres(monkeypatch):
+    from musytaste import collection
+
+    app = collection_garnie()
+    onglet = app.segmented_control(key="onglet_collection")
+    assert onglet.value == "toutes"
+    assert [s.key for s in expander(app, "Ma collection").selectbox] == ["filtre_type", "filtre_rarete"]
+    toutes = ids_de_ma_collection(app)
+    assert len(toutes) >= 2
+    # Le joueur fictif a fait entrer tout le catalogue : on ne lui en attribue qu'une partie.
+    creees = set(toutes[: len(toutes) // 2])
+    monkeypatch.setattr(collection, "creees_par", lambda entites, joueur_id: creees)
+    onglet.set_value("mon_catalogue").run()
+    assert not app.exception
+    assert set(ids_de_ma_collection(app)) == creees
+    assert len(creees) == sections(app)[0] == possedees_annoncees(app)[0]
+    assert any("grâce à vos écoutes" in c.value for c in expander(app, "Ma collection").caption)
+    # Le choix est gardé entre les écrans, comme les filtres.
+    aller(app, "compte")
+    aller(app, "collection")
+    assert app.segmented_control(key="onglet_collection").value == "mon_catalogue"
+    app.segmented_control(key="onglet_collection").set_value("toutes").run()
+    assert set(ids_de_ma_collection(app)) == set(toutes)
+
+
+def test_gommette_premier_dans_la_collection():
+    app = collection_garnie()  # catalogue neuf : le joueur est le premier à tirer chaque carte de son booster
+    cartes = cartes_affichees(expander(app, "Ma collection"))
+    assert cartes and all("mt-gommette-premier" in c for c in cartes)

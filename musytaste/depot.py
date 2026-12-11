@@ -223,9 +223,9 @@ class DepotMemoire:
                 mouvements.append(MouvementVinyles("bonus_booster", cle_bonus(booster_id), bonus, booster_id, None, moment))
             self.mouvementer_vinyles(joueur_id, mouvements, moment)
             self.compter_tirages(carte_ids)
-            self.marquer_premier_tirage(carte_ids, joueur_id, moment)
+            premiers = self.marquer_premier_tirage(carte_ids, joueur_id, moment)
             self.gagner_xp(joueur_id, list(gains_xp), moment)
-            return Ouverture(booster_id, mouvements, self._reserver_xp(joueur_id, booster_id, xp_reservee))
+            return Ouverture(booster_id, mouvements, self._reserver_xp(joueur_id, booster_id, xp_reservee), premiers)
         finally:
             with self._verrou:
                 self._ouvertures.discard(joueur_id)
@@ -591,6 +591,7 @@ class DepotSupabase:
                 for m in reponse.data["mouvements"]
             ],
             [_xp_reservee(ligne, booster_id) for ligne in reponse.data.get("xp_reservee") or []],
+            list(reponse.data.get("premiers_tirages") or []),
         )
 
     def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:

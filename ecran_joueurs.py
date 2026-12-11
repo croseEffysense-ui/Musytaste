@@ -1,5 +1,5 @@
-"""Section « Joueurs » de l'onglet Administrateur : tableau des joueurs, booster offert à un joueur, rappels
-Spotify et suppression d'un joueur.
+"""Sections « Joueurs » et « Journal d'XP » de l'onglet Administrateur : tableau des joueurs, booster offert à
+un joueur, rappels Spotify, suppression d'un joueur, et gains d'XP du joueur choisi.
 
 Réservée à l'administrateur (vérifié aussi par la logique de jeu et par la base). La suppression suit les
 mêmes règles que « Supprimer mon compte » (section 7.3 du document de conception).
@@ -22,6 +22,15 @@ from musytaste.suppression import CompteAdministrateur, ConfirmationIncorrecte, 
 MESSAGE = "admin_joueurs_message"
 CHOIX = "admin_joueur_a_supprimer"
 CHOIX_DON = "admin_joueur_a_gater"
+CHOIX_JOURNAL = "admin_joueur_journal_xp"
+JOURNAL_AFFICHE = 100  # derniers gains montrés (affichage, pas une règle de jeu)
+SOURCES_XP = {
+    "booster_quotidien": "booster du jour",
+    "nouvelle_carte": "nouvelle carte",
+    "palier_maitrise": "palier de maîtrise",
+    "tutoriel": "découverte d'une carte",
+    "apercu": "outil de test",
+}
 MIGRATION = "supabase/migrations/20261220090000_suppression_compte.sql"
 MIGRATION_DON = "supabase/migrations/20261221090000_booster_offert_a_un_joueur.sql"
 MIGRATION_SUIVI = "supabase/migrations/20261222090000_suivi_des_joueurs.sql"
@@ -41,6 +50,39 @@ def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
         tableau(joueurs, reglages, fuseau)
         offrir_un_booster(base, admin_connecte, admin_id, joueurs)
         supprimer_un_joueur(base, admin_connecte, admin_id, [j for j in joueurs if j.id != admin_connecte])
+    journal_xp(base, joueurs, fuseau)
+
+
+def journal_xp(base, joueurs: list[FicheJoueur], fuseau: ZoneInfo) -> None:
+    """Gains d'XP du joueur choisi, du plus récent au plus ancien."""
+    if not joueurs:
+        return
+    with st.expander("Journal d'XP", expanded=False, key="journal_xp_admin"):
+        par_id = {j.id: j for j in joueurs}
+        choisi = st.selectbox("Joueur", list(par_id), format_func=lambda i: libelle(par_id[i]),
+                              index=None, placeholder="Choisir un joueur", key=CHOIX_JOURNAL)
+        if choisi is None:
+            return
+        try:
+            journal = base.journal_xp(choisi)
+        except Exception as erreur:  # noqa: BLE001 — base injoignable : affiché ici, sans bloquer l'onglet
+            st.error(f"Journal d'XP illisible ({erreur}).")
+            return
+        if not journal:
+            st.caption("Aucun gain d'XP pour ce joueur.")
+            return
+        st.caption(f"{len(journal)} gain(s) · {sum(g.montant for g, _ in journal)} XP au total"
+                   + (f" · {JOURNAL_AFFICHE} derniers affichés" if len(journal) > JOURNAL_AFFICHE else ""))
+        st.dataframe(
+            [
+                {"Date": moment.astimezone(fuseau).strftime("%d/%m/%Y %H:%M"),
+                 "XP": f"{'+' if gain.montant > 0 else ''}{gain.montant}",
+                 "Source": SOURCES_XP.get(gain.source, gain.source)}
+                for gain, moment in reversed(journal[-JOURNAL_AFFICHE:])
+            ],
+            hide_index=True,
+            width="stretch",
+        )
 
 
 def rappels(base, admin_connecte: str, fuseau: ZoneInfo) -> None:

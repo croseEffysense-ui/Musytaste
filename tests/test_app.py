@@ -874,7 +874,31 @@ def test_pseudo_modifiable_dans_le_compte():
     app.button(key="pseudo_compte_valider").click().run()
     assert pseudo_affiche(app) == "Camille_B"
     assert any("Pseudo enregistré" in s.value for s in app.success)
-    assert any(e.label == "Journal d'XP" for e in app.expander)
+    assert not any(e.label == "Journal d'XP" for e in app.expander)  # dans l'onglet Administrateur
+
+
+def test_journal_d_xp_d_un_joueur_dans_l_onglet_administrateur():
+    autre = remplir_catalogue()  # un joueur fictif qui a déjà gagné de l'XP (rattrapage du tutoriel)
+    app = remplir_catalogue()
+    app.secrets["ADMIN_JOUEUR_ID"] = app.session_state["joueur_id"]
+    app.run()
+    assert not any(e.label == "Journal d'XP" for e in app.expander)  # pas dans la collection
+    aller(app, "admin")
+    section = expander(app, "Journal d'XP")
+    assert not section.proto.expanded and not section.dataframe  # aucun joueur choisi
+    app.selectbox(key="admin_joueur_journal_xp").set_value(autre.session_state["joueur_id"]).run()
+    assert not app.exception
+    tableau = expander(app, "Journal d'XP").dataframe[0].value
+    assert list(tableau.columns) == ["Date", "XP", "Source"] and len(tableau) >= 1
+    assert all(x.startswith(("+", "-")) for x in tableau["XP"])
+    total = sum(int(x) for x in tableau["XP"])
+    assert f"{total} XP au total" in " ".join(c.value for c in expander(app, "Journal d'XP").caption)
+
+
+def test_journal_d_xp_reserve_a_l_administrateur():
+    app = remplir_catalogue()  # aperçu sans administrateur désigné : onglet visible, mais pas les joueurs
+    aller(app, "admin")
+    assert not any(e.label == "Journal d'XP" for e in app.expander)
 
 
 def test_joueur_fictif_de_l_apercu_a_deja_un_pseudo():

@@ -90,14 +90,6 @@ ONGLETS = {
     "amis": ":material/group: Amis",
     "admin": ":material/admin_panel_settings: Administrateur",
 }
-SOURCES_XP = {
-    "booster_quotidien": "booster du jour",
-    "nouvelle_carte": "nouvelle carte",
-    "palier_maitrise": "palier de maîtrise",
-    "tutoriel": "découverte d'une carte",
-    "apercu": "outil de test",
-}
-JOURNAL_AFFICHE = 30  # derniers gains montrés dans l'écran Compte (affichage, pas une règle de jeu)
 # Réglage technique, pas une règle de jeu : un joueur supprimé ailleurs (autre onglet, administrateur)
 # est déconnecté au plus tard après ce délai, quand sa session n'est plus en base.
 VERIFICATION_SESSION_S = 60
@@ -828,7 +820,7 @@ def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
 
 
 def section_profil(joueur_id: str) -> None:
-    """Écran Compte : pseudo modifiable, niveau et journal des gains d'XP."""
+    """Écran Compte : pseudo modifiable et niveau. (Le journal des gains d'XP est dans l'onglet Administrateur.)"""
     fiche = fiche_joueur(joueur_id)
     if fiche is None:
         return
@@ -846,17 +838,6 @@ def section_profil(joueur_id: str) -> None:
             text=f"**Niveau {etat.niveau}** · {nombre(etat.xp_dans_niveau)} / {nombre(etat.xp_du_niveau)} XP "
             f"vers le niveau {etat.niveau + 1} · {nombre(etat.xp_totale)} XP au total",
         )
-    with st.expander("Journal d'XP"):
-        try:
-            journal = depot().journal_xp(joueur_id)
-        except Exception:  # noqa: BLE001 — base injoignable : l'indicateur d'état l'affiche déjà
-            journal = []
-        if not journal:
-            st.caption("Aucun gain pour l'instant : ouvrez un booster.")
-        fuseau = ZoneInfo(REGLAGES["temps"]["fuseau_horaire"])
-        for gain, moment in reversed(journal[-JOURNAL_AFFICHE:]):
-            signe = "+" if gain.montant > 0 else ""
-            st.caption(f"{signe}{gain.montant} XP · {SOURCES_XP[gain.source]} · {moment.astimezone(fuseau):%d/%m %H:%M}")
 
 
 def jeton_de_session() -> str | None:

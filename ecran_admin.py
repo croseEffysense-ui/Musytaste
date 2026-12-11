@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from musytaste import admin, jeu
+from musytaste import admin, jeu, resistance
 from musytaste.admin import DEFAUT, AccesRefuse, Champ, ReglagesRefuses
 from musytaste.reglages import appliquer
 
@@ -29,6 +29,10 @@ def texte_valeur(valeur) -> str:
         return "oui" if valeur else "non"
     if isinstance(valeur, (int, float)):
         return f"{valeur:g}"
+    if isinstance(valeur, dict) and valeur and all(isinstance(v, list) for v in valeur.values()):
+        # Table des taps : « Commune 90/100 · Rare 40/70/100 … »
+        noms = admin.charger_presentation()["noms"]
+        return " · ".join(f"{noms.get(r, r)} {'/'.join(texte_valeur(c) for c in ligne)}" for r, ligne in valeur.items())
     if isinstance(valeur, list) and valeur and all(isinstance(v, dict) for v in valeur):
         standard = sum(1 for v in valeur if v.get("taux") == "standard")
         return f"{len(valeur)} emplacements ({standard} au taux standard)"
@@ -107,6 +111,46 @@ def _emplacements(champ: Champ, valeur: list, reglages: dict) -> list:
     return nouveaux
 
 
+def _taps(champ: Champ, valeur: dict, reglages: dict) -> dict:
+    """Tableau raretés × taps (cases de 0 à 100 %), boutons pour ajouter ou retirer la dernière colonne,
+    et sous le tableau le nombre de taps minimum, moyen et maximum de chaque rareté."""
+    import pandas as pd  # installé avec Streamlit
+
+    ordre, noms = reglages["raretes"]["ordre"], admin.charger_presentation()["noms"]
+    colonnes = max((len(ligne) for ligne in valeur.values()), default=1)
+    # Une rareté absente de la valeur (ajoutée au fichier depuis) arrive avec une seule colonne à 100 %.
+    lignes = {r: list(valeur.get(r, [100])) for r in ordre}
+    lignes = {r: ligne + [100] * (colonnes - len(ligne)) for r, ligne in lignes.items()}
+    titres = [f"Tap {n}" for n in range(1, colonnes + 1)]
+    tableau = pd.DataFrame([lignes[r] for r in ordre], index=[noms.get(r, r) for r in ordre], columns=titres)
+    saisi = st.data_editor(
+        tableau, key=_cle(champ, "tableau"), width="stretch",
+        column_config={t: st.column_config.NumberColumn(t, min_value=0, max_value=100, step=1, format="%g %%")
+                       for t in titres},
+    )
+    nouvelle = {r: [_propre(float(v)) for v in saisi.iloc[i].tolist()] for i, r in enumerate(ordre)}
+    erreurs = resistance.erreurs_table(nouvelle, ordre, noms)
+    if erreurs:
+        st.error("\n".join(f"- {e}" for e in erreurs))
+    else:
+        st.caption(" · ".join(
+            f"{noms.get(r, r)} : {mini}–{maxi} taps, {moyenne:.1f} en moyenne".replace(".", ",")
+            for r in ordre for mini, moyenne, maxi in [resistance.resume(nouvelle[r])]
+        ) + ". Les cases après un premier 100 % ne servent pas.")
+    with st.container(horizontal=True):
+        if st.button("＋ Tap", key=_cle(champ, "ajouter"), disabled=champ.max is not None and colonnes >= champ.max,
+                     help="Ajoute à droite une colonne à 100 % ; baissez ensuite l'avant-dernière pour qu'une carte puisse résister un tap de plus."):
+            st.session_state[BROUILLON][champ.chemin] = {r: ligne + [100] for r, ligne in nouvelle.items()}
+            st.session_state[VERSION] += 1
+            st.rerun()
+        if st.button("− Dernier tap", key=_cle(champ, "retirer"), disabled=colonnes <= (champ.min or 1),
+                     help="Retire la dernière colonne ; la nouvelle dernière colonne doit valoir 100 %."):
+            st.session_state[BROUILLON][champ.chemin] = {r: ligne[:-1] for r, ligne in nouvelle.items()}
+            st.session_state[VERSION] += 1
+            st.rerun()
+    return nouvelle
+
+
 def _saisie(champ: Champ, valeur, reglages: dict):
     """Le champ de saisie adapté au genre du réglage ; rend la valeur saisie."""
     if champ.genre == "nombre":
@@ -124,6 +168,8 @@ def _saisie(champ: Champ, valeur, reglages: dict):
         st.markdown(f"**{champ.libelle}**")
         return [_nombre(champ, element, v, _cle(champ, str(i))) for i, (element, v) in enumerate(zip(champ.elements, valeur))]
     st.markdown(f"**{champ.libelle}**")
+    if champ.genre == "taps":
+        return _taps(champ, valeur, reglages)
     return _emplacements(champ, valeur, reglages)
 
 

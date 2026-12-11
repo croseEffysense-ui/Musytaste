@@ -18,10 +18,12 @@ from pathlib import Path
 
 from musytaste.coherence import incoherences
 from musytaste.reglages import appliquer, lire
+from musytaste.resistance import erreurs_table
 
 CHEMIN_PRESENTATION = Path(__file__).resolve().parent.parent / "config" / "reglages_admin.json"
 SECTION_AUTRES = "Autres"
 DEFAUT = "__valeur_par_defaut__"  # dans un brouillon : revenir à la valeur de reglages.json
+TABLE_TAPS = "taps_pour_retourner"  # nom de la table des cartes qui résistent (genre « taps »)
 
 
 class AccesRefuse(PermissionError):
@@ -43,7 +45,7 @@ class Champ:
     groupe: str          # libellés des parents, ex. "Booster quotidien" ; vide au premier niveau
     libelle: str
     aide: str
-    genre: str           # "nombre", "booleen", "texte", "choix", "liste" ou "emplacements"
+    genre: str           # "nombre", "booleen", "texte", "choix", "liste", "emplacements" ou "taps"
     defaut: object
     decimal: bool = False
     min: float | None = None
@@ -138,11 +140,13 @@ def champs(defauts: dict, presentation: dict | None = None) -> list[Champ]:
             if any(correspond(m, chemin) for m in presentation["exclus"]):
                 continue
             props = _proprietes(chemin, presentation)
-            if isinstance(valeur, dict):
+            if cle == TABLE_TAPS and isinstance(valeur, dict):
+                genre = "taps"  # tableau raretés × taps, modifié d'un bloc (pas une liste par rareté)
+            elif isinstance(valeur, dict):
                 # Le premier niveau (« boosters », « tirage »…) est déjà dit par la section.
                 parcourir(valeur, chemin + ".", groupes + ((props["libelle"],) if prefixe else ()))
                 continue
-            if cle == "emplacements" and isinstance(valeur, list):
+            elif cle == "emplacements" and isinstance(valeur, list):
                 genre = "emplacements"
             elif isinstance(valeur, list) and valeur and all(_est_nombre(v) for v in valeur):
                 genre = "liste"
@@ -228,6 +232,18 @@ def _erreurs_emplacements(champ: Champ, valeur, nom: str, ordre: list[str]) -> l
     return erreurs
 
 
+def _erreurs_taps(champ: Champ, valeur, ordre: list[str]) -> list[str]:
+    """Table des taps : raretés, bornes et dernière colonne (resistance.erreurs_table), nombre de colonnes."""
+    erreurs = erreurs_table(valeur, ordre, charger_presentation()["noms"])
+    if isinstance(valeur, dict) and valeur:
+        colonnes = max(len(ligne) if isinstance(ligne, list) else 0 for ligne in valeur.values())
+        if champ.min is not None and colonnes < champ.min:
+            erreurs.append(f"{champ.libelle} : au moins {champ.min:g} colonne(s) de tap.")
+        if champ.max is not None and colonnes > champ.max:
+            erreurs.append(f"{champ.libelle} : au plus {champ.max:g} colonnes de tap.")
+    return erreurs
+
+
 def erreurs_valeur(champ: Champ, valeur, reglages: dict) -> list[str]:
     """Types et bornes d'une valeur (la cohérence avec les autres réglages est vérifiée à part)."""
     nom = f"{champ.groupe} › {champ.libelle}" if champ.groupe else champ.libelle
@@ -244,6 +260,8 @@ def erreurs_valeur(champ: Champ, valeur, reglages: dict) -> list[str]:
         if not isinstance(valeur, list) or len(valeur) != len(champ.defaut):
             return [f"{nom} : {len(champ.defaut)} valeurs sont attendues."]
         return [e for i, v in enumerate(valeur) if (e := _erreur_nombre(champ, v, f"{nom} ({champ.elements[i]})"))]
+    if champ.genre == "taps":
+        return _erreurs_taps(champ, valeur, reglages["raretes"]["ordre"])
     return _erreurs_emplacements(champ, valeur, nom, reglages["raretes"]["ordre"])
 
 

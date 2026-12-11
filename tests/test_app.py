@@ -284,6 +284,22 @@ def test_indicateur_sans_base():
     assert any("non configurée" in e.label for e in app.expander)
 
 
+def test_table_des_taps_dans_les_reglages_du_jeu():
+    """Section « Ouverture des boosters » : la table des taps en tableau, résumée sous le tableau."""
+    app = AppTest.from_file("../app.py")
+    app.secrets["ADMIN_JOUEUR_ID"] = "joueur-admin"
+    app.session_state["joueur_id"] = "joueur-admin"
+    app.run()
+    aller(app, "admin")
+    app.selectbox(key="admin_section").set_value("Ouverture des boosters").run()
+    assert not app.exception
+    assert any("Légendaire : 3–4 taps, 3,5 en moyenne" in c.value for c in app.caption)
+    assert any(b.label == "＋ Tap" for b in app.button) and any(b.label == "− Dernier tap" for b in app.button)
+    next(b for b in app.button if b.label == "＋ Tap").click().run()
+    assert not app.exception
+    assert app.session_state["admin_brouillon"]["ouverture.taps_pour_retourner"]["commune"] == [90, 100, 100, 100, 100]
+
+
 def test_indicateur_adresse_invalide():
     app = AppTest.from_file("../app.py")
     app.secrets["supabase"] = {"url": "pas-une-url", "cle_secrete": "x"}
@@ -895,8 +911,8 @@ def retournees(monkeypatch) -> list:
 
     positions, vrai = [], composant_booster.cartes_a_retourner
 
-    def faux(booster_id, cartes_html, dos_html=None, libelles=None, xp=None, nouvelles=None):
-        vrai(booster_id, cartes_html, dos_html, libelles, xp, nouvelles)
+    def faux(booster_id, cartes_html, dos_html=None, libelles=None, xp=None, nouvelles=None, taps=None, couleurs=None):
+        vrai(booster_id, cartes_html, dos_html, libelles, xp, nouvelles, taps, couleurs)
         return list(positions)
 
     monkeypatch.setattr(composant_booster, "cartes_a_retourner", faux)
@@ -988,6 +1004,22 @@ def test_booster_d_un_joueur_connecte_a_une_7e_carte_des_vinyles():
     assert contenu["dos"][-1].startswith("<svg") and contenu["dos"][0] == "🎴"
     total = app.session_state["booster"].total_vinyles
     assert solde_affiche(app) == total  # le bandeau est déjà à jour
+
+
+def test_taps_des_cartes_passes_au_composant():
+    """Cartes qui résistent (section 4.5) : le composant reçoit les taps enregistrés à l'ouverture ; la carte
+    des Vinyles se retourne en 1 tap. Couleur de la rareté seulement pour l'éclat du retournement."""
+    app = ouvrir_booster_du_jour(mode_apercu=False)
+    boost, contenu = app.session_state["booster"], booster_contenu(app)
+    assert contenu["taps"] == boost.taps + [1]
+    assert len(contenu["couleurs"]) == len(contenu["cartes"]) and contenu["couleurs"][-1] == ""
+
+
+def test_booster_demo_avec_taps():
+    remplir_catalogue()
+    app = ouvrir(AppTest.from_file("../app.py").run())
+    contenu = booster(app)
+    assert contenu["taps"] == app.session_state["booster"].taps and len(contenu["taps"]) == len(contenu["cartes"])
 
 
 def test_booster_demo_sans_carte_des_vinyles():

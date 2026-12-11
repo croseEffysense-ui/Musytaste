@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import collection, deblocages, maitrise, parcours, progression, stickers, vinyles
+from musytaste import collection, deblocages, maitrise, parcours, progression, resistance, stickers, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
@@ -46,14 +46,14 @@ class CatalogueVide(Exception):
 
 
 class BoosterOuvert(list):
-    """Les cartes tirées (une liste, comme avant), plus le booster enregistré, ses Vinyles et l'XP de
-    ses cartes mise de côté (donnée quand le joueur les retourne)."""
+    """Les cartes tirées (une liste, comme avant), plus le booster enregistré, ses Vinyles, l'XP de
+    ses cartes mise de côté (donnée quand le joueur les retourne) et les taps pour retourner chacune."""
 
     def __init__(self, cartes_tirees: list[Carte], booster_id: int | None = None,
                  mouvements: list[vinyles.MouvementVinyles] | None = None,
                  xp_reservee: list[progression.XPReservee] | None = None,
                  type_booster: str | None = None, hors_perimetre: set[int] | None = None,
-                 premiers_tirages: list[str] | None = None):
+                 premiers_tirages: list[str] | None = None, taps: list[int] | None = None):
         super().__init__(cartes_tirees)
         self.booster_id = booster_id
         self.vinyles = mouvements or []
@@ -61,6 +61,7 @@ class BoosterOuvert(list):
         self.type_booster = type_booster
         self.hors_perimetre = hors_perimetre or set()  # positions venues du repli, hors du périmètre
         self.premiers_tirages = set(premiers_tirages or ())  # cartes tirées pour la 1re fois du jeu ici
+        self.taps = resistance.taps_par_position(taps, len(self))  # 1 pour un booster enregistré sans taps
 
     @property
     def total_vinyles(self) -> int:
@@ -84,6 +85,21 @@ class BoosterOuvert(list):
     def positions_nouvelles(self) -> set[int]:
         """Cartes qui entrent pour la première fois dans la collection (elles ont une XP de nouvelle carte)."""
         return {r.position for r in self.xp_reservee if r.gain.source == "nouvelle_carte"}
+
+
+class BoosterDeDemo(list):
+    """Booster de démo du visiteur : les cartes fictives et les taps pour retourner chacune, sans rien en base."""
+
+    def __init__(self, cartes_tirees: list[Carte], taps: list[int] | None = None):
+        super().__init__(cartes_tirees)
+        self.taps = resistance.taps_par_position(taps, len(self))
+
+
+def ouvrir_booster_demo(jeu_de_demo: list[Carte], reglages: dict, rng: random.Random) -> BoosterDeDemo:
+    """Tire le booster de démo dans le jeu fictif (`demo.jeu_de_demo`), avec ses taps comme un vrai booster.
+    Rien n'est lu ni écrit dans la base : ni XP, ni Vinyles, ni compteur de tirages, ni « premier tirage »."""
+    tirees = tirer_booster("demo", jeu_de_demo, reglages, rng)
+    return BoosterDeDemo(tirees, resistance.taps_du_booster(tirees, reglages, rng))
 
 
 @dataclass(frozen=True)
@@ -246,6 +262,8 @@ def ouvrir_booster_quotidien(
     et éventuel bonus), compteurs de tirages, premier tirage et XP. Une coupure ne peut donc pas en
     laisser une partie de côté, et un booster relancé ne rapporte rien de plus.
     Un seul booster à la fois par joueur : lève BoosterEnCours si une ouverture est déjà en cours.
+    Taps (section 4.5) : le nombre de taps pour retourner chaque carte est tiré ici, après tout le reste
+    (même graine, mêmes cartes et mêmes Vinyles qu'avant), et enregistré dans la même opération.
     XP : celle du booster du jour (une fois par jour) est donnée tout de suite. Celle de chaque carte
     (nouvelle carte et, si `entites` est fourni, paliers de maîtrise atteints dès l'obtention) est mise
     de côté dans la même opération : elle est donnée quand le joueur retourne la carte
@@ -293,17 +311,18 @@ def ouvrir_booster_quotidien(
         [c.id for c in tirees], {c.id: c.rarete for c in tirees}, maitrises_a_l_obtention, reglages
     )
     gains = [] if ignorer_limite or offert is not None else [progression.gain_booster_quotidien(jour_de_jeu(maintenant, reglages), reglages)]
+    bonus = vinyles.tirer_bonus(type_booster, reglages, rng)
+    taps = resistance.taps_du_booster(tirees, reglages, rng)  # en dernier : ne décale aucun autre tirage
     ouverture = depot.ouvrir_booster(
         joueur_id, type_booster, cle, [c.id for c in tirees], exemplaires_max(reglages),
-        vinyles.valeurs_doublon(tirees, reglages), vinyles.tirer_bonus(type_booster, reglages, rng), maintenant,
-        gains, reservees,
+        vinyles.valeurs_doublon(tirees, reglages), bonus, maintenant, gains, reservees, taps,
     )
     if ouverture is None:
         raise BoosterDejaOuvert("Ce booster offert a déjà été ouvert." if offert is not None
                                 else "Booster du jour déjà ouvert aujourd'hui.")
     hors = {i for i, c in enumerate(tirees) if perimetre is not None and c.id not in perimetre}
     return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee, type_booster, hors,
-                         ouverture.premiers_tirages)
+                         ouverture.premiers_tirages, ouverture.taps)
 
 
 def maitrises_une_fois_obtenues(

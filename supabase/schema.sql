@@ -364,10 +364,13 @@ grant select, insert, update, delete on mouvements_vinyles to service_role;
 -- ouverture la tient déjà, la fonction échoue tout de suite (erreur 55P03) et rien n'est enregistré.
 -- Doublon : carte déjà possédée au moment de son ajout ; elle rapporte p_valeurs->carte (lu dans
 -- config/reglages.json par l'app). p_bonus : bonus tiré par l'app, 0 s'il n'y en a pas.
--- Rend {booster_id, mouvements, premiers_tirages, xp, xp_reservee}, ou null si ce booster (p_cle) est déjà enregistré.
+-- p_taps : nombre de taps pour retourner chaque carte (section 4.5), tiré par l'app et gardé avec le booster ;
+-- absent (app d'avant les cartes qui résistent) : tableau vide, soit 1 tap par carte.
+-- Rend {booster_id, mouvements, premiers_tirages, xp, xp_reservee, taps}, ou null si ce booster (p_cle) est déjà enregistré.
 create or replace function ouvrir_booster(
     p_joueur uuid, p_type text, p_cle text, p_cartes text[], p_max int,
-    p_valeurs jsonb, p_bonus int, p_moment timestamptz, p_gains_xp jsonb, p_xp_reservee jsonb
+    p_valeurs jsonb, p_bonus int, p_moment timestamptz, p_gains_xp jsonb, p_xp_reservee jsonb,
+    p_taps smallint[] default '{}'
 )
 returns jsonb
 language plpgsql
@@ -389,8 +392,8 @@ declare
 begin
     perform 1 from joueurs where id = p_joueur for update nowait;
 
-    insert into boosters (joueur_id, type, cle, cartes, ouvert_le)
-    values (p_joueur, p_type, p_cle, p_cartes, p_moment)
+    insert into boosters (joueur_id, type, cle, cartes, taps, ouvert_le)
+    values (p_joueur, p_type, p_cle, p_cartes, coalesce(p_taps, '{}'), p_moment)
     on conflict (joueur_id, cle) do nothing
     returning id into v_booster;
     if v_booster is null then
@@ -455,14 +458,19 @@ begin
 
     return jsonb_build_object(
         'booster_id', v_booster, 'mouvements', v_mouvements, 'premiers_tirages', v_premiers, 'xp', v_xp,
-        'xp_reservee', v_reservee
+        'xp_reservee', v_reservee, 'taps', to_jsonb(coalesce(p_taps, '{}'))
     );
 end;
 $$;
 
-revoke execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb)
+revoke execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb, smallint[])
     from public, anon, authenticated;
-grant execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb) to service_role;
+grant execute on function ouvrir_booster(uuid, text, text, text[], int, jsonb, int, timestamptz, jsonb, jsonb, smallint[]) to service_role;
+
+-- Migration 20261219090000_cartes_resistantes.sql.
+-- Taps pour retourner chaque carte (section 4.5 : cartes qui résistent), dans l'ordre de `cartes`.
+-- Vide pour les boosters ouverts avant cette règle : 1 tap par carte.
+alter table boosters add column if not exists taps smallint[] not null default '{}' check (1 <= all (taps));
 
 -- Enregistre des mouvements (tableau JSON de {source, cle, montant, booster_id, carte_id}) et les ajoute
 -- au solde, seulement ceux dont la clé est nouvelle. Si le solde devenait négatif, la contrainte

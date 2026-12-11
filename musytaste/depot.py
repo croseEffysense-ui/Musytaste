@@ -189,7 +189,7 @@ class DepotMemoire:
     def ouvrir_booster(
         self, joueur_id: str, type_booster: str, cle: str, carte_ids: list[str], max_exemplaires: int,
         valeurs_doublon: dict[str, int], bonus: int, moment: datetime, gains_xp: list[GainXP] = (),
-        xp_reservee: list[XPReservee] = (),
+        xp_reservee: list[XPReservee] = (), taps: list[int] = (),
     ) -> Ouverture | None:
         """Enregistre le booster, ajoute ses cartes et crédite ses Vinyles, en une seule opération.
 
@@ -200,6 +200,7 @@ class DepotMemoire:
         Doublon : carte déjà possédée au moment de son ajout (une carte sortie deux fois dans le
         même booster compte donc une fois en double). Rend None si ce booster (`cle`) est déjà
         enregistré : rien ne change. Lève BoosterEnCours si le joueur ouvre déjà un booster.
+        `taps` : nombre de taps pour retourner chaque carte, gardé avec le booster (musytaste.resistance).
         """
         with self._verrou:
             if joueur_id in self._ouvertures:
@@ -209,6 +210,7 @@ class DepotMemoire:
             if any(b["joueur_id"] == joueur_id and b["cle"] == cle for b in self._boosters):
                 return None
             booster_id = self.enregistrer_booster(joueur_id, type_booster, carte_ids, moment, cle)
+            self._boosters[-1]["taps"] = list(taps)
             for ancien in {r.booster_id for j, r in self._xp_reservee if j == joueur_id}:
                 self.crediter_xp_reservee(joueur_id, ancien, None, moment)
             mouvements = []
@@ -225,10 +227,19 @@ class DepotMemoire:
             self.compter_tirages(carte_ids)
             premiers = self.marquer_premier_tirage(carte_ids, joueur_id, moment)
             self.gagner_xp(joueur_id, list(gains_xp), moment)
-            return Ouverture(booster_id, mouvements, self._reserver_xp(joueur_id, booster_id, xp_reservee), premiers)
+            return Ouverture(booster_id, mouvements, self._reserver_xp(joueur_id, booster_id, xp_reservee), premiers,
+                             list(taps))
         finally:
             with self._verrou:
                 self._ouvertures.discard(joueur_id)
+
+    def taps_du_booster(self, joueur_id: str, booster_id: int) -> list[int]:
+        """Taps enregistrés pour retourner chaque carte de ce booster du joueur ; [] s'il n'en a pas
+        (booster ouvert avant les cartes qui résistent : 1 tap par carte)."""
+        for b in self._boosters:
+            if b["id"] == booster_id and b["joueur_id"] == joueur_id:
+                return list(b.get("taps") or [])
+        return []
 
     def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:
         """Cartes des `limite` derniers boosters du joueur, tous types, du plus récent au plus ancien."""
@@ -559,13 +570,13 @@ class DepotSupabase:
     def ouvrir_booster(
         self, joueur_id: str, type_booster: str, cle: str, carte_ids: list[str], max_exemplaires: int,
         valeurs_doublon: dict[str, int], bonus: int, moment: datetime, gains_xp: list[GainXP] = (),
-        xp_reservee: list[XPReservee] = (),
+        xp_reservee: list[XPReservee] = (), taps: list[int] = (),
     ) -> Ouverture | None:
         """Fonction SQL `ouvrir_booster` : booster, cartes, Vinyles, compteurs de tirages, premier tirage,
         XP du booster et XP des cartes mise de côté (`xp_reservee`, après avoir crédité celle d'un booster
         précédent) en une seule transaction, la ligne du joueur verrouillée sans attente. Rend None si ce
         booster (`cle`) est déjà enregistré ; lève BoosterEnCours si le joueur ouvre déjà un booster
-        (erreur 55P03 de la base)."""
+        (erreur 55P03 de la base). `taps` est enregistré avec le booster ; la base rend ce qu'elle a gardé."""
         try:
             reponse = self.db.rpc("ouvrir_booster", {
                 "p_joueur": joueur_id, "p_type": type_booster, "p_cle": cle, "p_cartes": carte_ids,
@@ -575,6 +586,7 @@ class DepotSupabase:
                     {"position": r.position, "source": r.gain.source, "cle": r.gain.cle, "montant": r.gain.montant}
                     for r in xp_reservee if r.gain.montant > 0
                 ],
+                "p_taps": list(taps),
             }).execute()
         except Exception as erreur:  # noqa: BLE001 — seul le verrou déjà pris est traduit
             if "55P03" in str(erreur) or "could not obtain lock" in str(erreur):
@@ -592,7 +604,16 @@ class DepotSupabase:
             ],
             [_xp_reservee(ligne, booster_id) for ligne in reponse.data.get("xp_reservee") or []],
             list(reponse.data.get("premiers_tirages") or []),
+            list(reponse.data.get("taps") or []),
         )
+
+    def taps_du_booster(self, joueur_id: str, booster_id: int) -> list[int]:
+        """Taps enregistrés pour retourner chaque carte de ce booster du joueur ; [] s'il n'en a pas
+        (booster ouvert avant les cartes qui résistent : 1 tap par carte)."""
+        reponse = (
+            self.db.table("boosters").select("taps").eq("id", booster_id).eq("joueur_id", joueur_id).limit(1).execute()
+        )
+        return list((reponse.data or [{}])[0].get("taps") or [])
 
     def derniers_boosters(self, joueur_id: str, limite: int) -> list[list[str]]:
         """Cartes des `limite` derniers boosters du joueur, tous types, du plus récent au plus ancien."""

@@ -19,6 +19,8 @@
                  "catalogue.rarete_creation.**"] },
     { "titre": "Réserves de tirage", "aide": "Parts des réserves (total 100 %, Écoute ami au-dessus de Découverte), fenêtres et poids.",
       "motifs": ["tirage.reserves.**", "tirage.fenetre_*", "tirage.fenetre_*.**", "tirage.poids_*", "tirage.sans_ami_vers"] },
+    { "titre": "Ouverture des boosters", "aide": "Cartes qui résistent (section 4.5) : selon sa rareté, une carte peut demander plusieurs taps avant de se retourner. Ni les cartes, ni l'XP, ni les Vinyles ne changent ; l'avance rapide ignore les taps.",
+      "motifs": ["ouverture.**"] },
     { "titre": "Compteur de tirages et pitié", "aide": "Usure des cartes souvent tirées et chances croissantes de la rareté visée.",
       "motifs": ["tirage.usure.**", "tirage.pitie.**"] },
     { "titre": "Maîtrise", "aide": "Points gagnés par l'écoute et points nécessaires pour chaque palier.",
@@ -103,6 +105,9 @@
     { "motif": "tirage.poids_souhait_ami", "libelle": "Poids d'un souhait d'ami", "decimal": true },
     { "motif": "tirage.poids_tendance_groupe", "libelle": "Poids d'une tendance du groupe", "decimal": true },
     { "motif": "tirage.sans_ami_vers", "libelle": "Sans ami, la part Écoute ami va vers", "choix": "tirage.reserves" },
+
+    { "motif": "ouverture.taps_pour_retourner", "libelle": "Chance de se retourner à chaque tap (%)", "min": 1, "max": 8,
+      "aide": "Case « Tap n » : chance que la carte se retourne à ce tap si elle a résisté avant. La dernière colonne vaut 100 % pour chaque rareté ; des 0 en tête imposent un minimum de taps." },
 
     { "motif": "tirage.usure", "libelle": "Usure" },
     { "motif": "tirage.usure.demi_vie_tirages", "libelle": "Demi-vie (tirages)", "min": 1, "decimal": true,

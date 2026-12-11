@@ -8,7 +8,9 @@ Quatre états, choisis par `app.py` :
 - « choix » : les deux boosters du jour côte à côte (même sur téléphone) ; un toucher en choisit un ;
 - « ferme » : le paquet scellé, à déchirer en glissant le long des pointillés ;
 - « ouvert » : les cartes face cachée, un toucher retourne une carte, ⏭️ les retourne toutes d'un coup ;
-  la dernière peut être la carte des Vinyles gagnés, avec son propre dos. Chaque retournement envoie
+  la dernière peut être la carte des Vinyles gagnés, avec son propre dos. Une carte peut résister
+  (section 4.5 : nombre de taps tiré par Python à l'ouverture) : chaque tap qui échoue la secoue, la
+  fissure et la fait luire un peu plus, sans trahir sa rareté ; l'avance rapide ignore les taps. Chaque retournement envoie
   à Python la liste des cartes retournées (pour créditer leur XP mise de côté à l'ouverture) et
   prévient le bandeau (composant_bandeau, événement « musytaste-xp ») pour qu'il anime l'XP tout de suite ;
 - « vide » : le paquet déjà ouvert et le compte à rebours jusqu'au prochain booster.
@@ -122,12 +124,52 @@ CSS = """
   justify-content: center; font-size: 2rem; background: linear-gradient(160deg, #5b2bd6 0%, #2f6fd6 55%, #1fb5a8 100%); }
 .mb-dos svg { width: 2.2rem; height: 2.2rem; }
 .mb-carte:focus-visible .mb-dos { outline: 3px solid #d4a017; outline-offset: 2px; }
+
+/* Carte qui résiste (section 4.5). --coups : taps déjà faits sans la retourner (posé par le JS).
+   La lueur est la même pour toutes les raretés (blanc doré) : seule son intensité grandit. */
+.mb-dos { position: relative; }
+.mb-carte[data-coups] .mb-dos {
+  --lueur: min(var(--coups), 5);
+  box-shadow: 0 0 calc(var(--lueur) * 7px - 7px) calc(var(--lueur) * 2px - 2px) rgba(255, 226, 150, calc(var(--lueur) * 0.18)); }
+/* À partir du 3e tap raté, la lueur pulse. */
+.mb-carte[data-coups="3"] .mb-dos, .mb-carte[data-coups="4"] .mb-dos, .mb-carte[data-plus] .mb-dos {
+  animation: mb-pulsation 0.9s ease-in-out infinite; }
+@keyframes mb-pulsation { 50% { filter: brightness(1.25); } }
+/* Fissures : tracés SVG cachés, un de plus à chaque tap raté (classe mb-visible posée par le JS). */
+/* « .mb-dos » en plus : sinon la taille de l'icône du dos (.mb-dos svg) s'appliquerait aux fissures. */
+.mb-dos .mb-fissures { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mb-fissures path { fill: none; stroke: rgba(255, 255, 255, 0.92); stroke-width: 2.2; stroke-linecap: round;
+  stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9));
+  opacity: 0; transition: opacity 0.15s; }
+.mb-fissures path.mb-visible { opacity: 1; }
+/* Secousse : --force grandit à chaque tap raté. Relancée par le JS (classe retirée puis remise). */
+.mb-secoue { animation: mb-resiste 0.38s; }
+@keyframes mb-resiste {
+  20% { transform: translateX(calc(var(--force) * -3px)) rotate(calc(var(--force) * -1.5deg)); }
+  45% { transform: translateX(calc(var(--force) * 3px)) rotate(calc(var(--force) * 1.5deg)); }
+  70% { transform: translateX(calc(var(--force) * -1.5px)); } }
+/* Retournement d'une carte qui a résisté : bref éclat de la couleur de sa rareté (--eclat), seulement là. */
+.mb-eclat .mb-face { animation: mb-eclat 0.9s ease-out; }
+@keyframes mb-eclat { 0% { box-shadow: 0 0 0 0 var(--eclat); } 35% { box-shadow: 0 0 22px 8px var(--eclat); }
+  100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .mb-secoue, .mb-carte[data-coups] .mb-dos, .mb-eclat .mb-face { animation: none; } }
 """
 
 JS = """
 const SEUIL = 0.7;  // part de la largeur à parcourir pour déchirer le paquet
 // Cartes déjà retournées, par booster : gardées si Streamlit réaffiche la page.
 const revelees = (globalThis.__musytasteRevelees ||= {});
+// Taps déjà faits sur les cartes qui résistent, par booster puis par position : gardés de même
+// (pas en base : un rechargement de page ne réaffiche pas le booster).
+const coupsFaits = (globalThis.__musytasteCoups ||= {});
+// Fissures du dos, dans l'ordre où elles apparaissent (repère 100 × 140, étiré à la taille de la carte).
+const FISSURES = [
+  "M50 0 L46 20 L55 33 L47 52 M55 33 L66 38",
+  "M100 58 L82 63 L73 79 L58 81 M73 79 L76 92",
+  "M0 96 L17 90 L28 105 L45 100 M28 105 L24 118",
+  "M62 140 L57 121 L65 108 L54 90 L47 52",
+];
 
 function texte(valeur) {
   const div = document.createElement("div");
@@ -268,25 +310,49 @@ function paquetVide(racine, data, setTriggerValue) {
 
 function cartesARetourner(racine, data, setStateValue) {
   const vues = (revelees[data.booster_id] ||= []);
+  const coups = (coupsFaits[data.booster_id] ||= {});
+  const fissures = `<svg class="mb-fissures" viewBox="0 0 100 140" preserveAspectRatio="none">${
+    FISSURES.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
   racine.innerHTML = `
     <div class="mb-entete">
-      <span class="mb-aide">Touchez une carte pour la retourner</span>
+      <span class="mb-aide">Touchez une carte pour la retourner : certaines résistent</span>
       <button class="mb-tout" type="button">⏭️ Tout révéler</button>
     </div>
     <div class="mt-grille">${data.cartes.map((carte, i) => `
       <div class="mb-carte${vues.includes(i) ? " mb-revelee" : ""}" data-i="${i}" role="button" tabindex="0"
            aria-label="${texte((data.libelles || [])[i] || `Retourner la carte ${i + 1}`)}">
-        <div class="mb-dos" aria-hidden="true">${(data.dos || [])[i] || "🎴"}</div>
+        <div class="mb-dos" aria-hidden="true">${(data.dos || [])[i] || "🎴"}${fissures}</div>
         <div class="mb-face">${carte}</div>
       </div>`).join("")}
     </div>`;
   const entete = racine.querySelector(".mb-entete");
   const tout = racine.querySelector(".mb-tout");
   const cachees = () => [...racine.querySelectorAll(".mb-carte:not(.mb-revelee)")];
+  // Aspect d'une carte qui a résisté `n` fois : fissures, lueur (CSS, via --coups) et texte lu.
+  const marquer = (carte, n) => {
+    carte.dataset.coups = String(n);
+    carte.style.setProperty("--coups", n);
+    if (n > 4) carte.dataset.plus = "";  // la lueur continue de pulser au-delà de 4 taps
+    carte.querySelectorAll(".mb-fissures path").forEach((p, k) => p.classList.toggle("mb-visible", k < n));
+    carte.setAttribute("aria-label", "La carte résiste : touchez-la encore");
+  };
+  // Tap qui ne retourne pas la carte : secousse de plus en plus forte. La classe est retirée puis remise
+  // (après un calcul de mise en page forcé) pour relancer l'animation à chaque tap.
+  const resister = (carte, n) => {
+    marquer(carte, n);
+    carte.style.setProperty("--force", Math.min(n, 4));
+    carte.classList.remove("mb-secoue");
+    void carte.offsetWidth;
+    carte.classList.add("mb-secoue");
+  };
   // Rend la position de la carte si elle vient d'être retournée, sinon null.
   const retourner = (carte) => {
     const i = Number(carte.dataset.i);
     if (carte.classList.contains("mb-revelee")) return null;
+    if (coups[i]) {  // elle a résisté : éclat de la couleur de sa rareté au retournement
+      carte.style.setProperty("--eclat", (data.couleurs || [])[i] || "#ffe296");
+      carte.classList.add("mb-eclat");
+    }
     carte.classList.add("mb-revelee");
     carte.removeAttribute("role");
     if (!vues.includes(i)) vues.push(i);
@@ -304,13 +370,23 @@ function cartesARetourner(racine, data, setStateValue) {
     setStateValue("retournees", { booster: data.booster_id, positions: [...vues] });
   };
   racine.querySelectorAll(".mb-carte").forEach((carte) => {
-    const choisir = () => { const i = retourner(carte); if (i !== null) signaler([i]); };
+    const i = Number(carte.dataset.i);
+    if (coups[i] && !vues.includes(i)) marquer(carte, coups[i]);  // réaffichage : fissures déjà faites
+    // Un tap : tant que la carte n'a pas reçu ses `taps[i]` taps, elle résiste ; le dernier la retourne.
+    const choisir = () => {
+      if (carte.classList.contains("mb-revelee")) return;
+      const faits = (coups[i] || 0) + 1;
+      if (faits < ((data.taps || [])[i] || 1)) { coups[i] = faits; resister(carte, faits); return; }
+      const r = retourner(carte);
+      if (r !== null) signaler([r]);
+    };
     carte.addEventListener("click", choisir);
     carte.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(); }
     });
   });
-  // Avance rapide : toutes les cartes restantes d'un coup, un seul « +N XP » pour leur total.
+  // Avance rapide : toutes les cartes restantes d'un coup, sans tenir compte des taps, un seul
+  // « +N XP » pour leur total.
   tout.addEventListener("click", () => signaler(cachees().map(retourner)));
   if (!cachees().length) entete.hidden = true;  // tout est déjà révélé : plus d'aide ni de bouton
 }
@@ -379,17 +455,21 @@ def paquet_vide(secondes: int, choix: str = "", theme: str = "", logo: str = "�
 
 def cartes_a_retourner(
     booster_id: str, cartes_html: list[str], dos_html: list[str] | None = None, libelles: list[str] | None = None,
-    xp: list[int] | None = None, nouvelles: list[bool] | None = None,
+    xp: list[int] | None = None, nouvelles: list[bool] | None = None, taps: list[int] | None = None,
+    couleurs: list[str] | None = None,
 ) -> list[int]:
     """Les cartes du booster, face cachée ; `cartes_html` vient de interface (déjà échappé).
     `dos_html` : dos particulier de certaines cartes (sinon 🎴) ; `libelles` : texte lu par les lecteurs d'écran.
     `xp` et `nouvelles` (joueur connecté) : XP de chaque carte et cartes nouvelles, pour animer le bandeau.
+    `taps` : taps pour retourner chaque carte (1 par défaut) ; `couleurs` : couleur de la rareté de chaque
+    carte, montrée seulement au retournement d'une carte qui a résisté.
 
     Rend les positions des cartes déjà retournées de ce booster (liste vide au début)."""
     suivre = xp is not None
     etat = _monter(
         {"etat": "ouvert", "booster_id": booster_id, "cartes": cartes_html, "dos": dos_html or [],
-         "libelles": libelles or [], "suivre": suivre, "xp": xp or [], "nouvelles": nouvelles or []},
+         "libelles": libelles or [], "suivre": suivre, "xp": xp or [], "nouvelles": nouvelles or [],
+         "taps": taps or [], "couleurs": couleurs or []},
         "booster_cartes",
     ).retournees
     if isinstance(etat, dict) and etat.get("booster") == booster_id and isinstance(etat.get("positions"), list):

@@ -100,6 +100,17 @@
     }
   },
 
+  "ouverture": {
+    "explication": "Cartes qui résistent (section 4.5) : chance (%) qu'une carte se retourne au tap n, si elle a résisté avant. Une colonne par tap, le même nombre pour chaque rareté ; la dernière vaut 100. Des 0 en tête imposent un minimum de taps.",
+    "taps_pour_retourner": {
+      "commune":     [ 90, 100, 100, 100],
+      "peu_commune": [ 70, 100, 100, 100],
+      "rare":        [ 40,  70, 100, 100],
+      "epique":      [  0,  50,  80, 100],
+      "legendaire":  [  0,   0,  50, 100]
+    }
+  },
+
   "tirage": {
     "reserves": { "ton_ecoute": 45, "affinite": 25, "ecoute_ami": 18, "decouverte": 12 },
     "fenetre_ton_ecoute_jours": { "quotidien": 7, "ecoute": 0.0417 },

@@ -282,6 +282,30 @@ Chaque booster du jour a son emballage : couleur, logo et titre propres (« Mon 
 - **Moins de cartes que de stickers** : moins de stickers, voire aucun.
 - **Sur téléphone** : les deux paquets côte à côte, chacun avec son nombre de cartes en dessous. Toucher un paquet le choisit et l'affiche en grand, prêt à être déchiré (même animation qu'avant) ; « ← Changer de booster » revient au choix tant qu'il n'est pas ouvert. Une fois ouvert, le paquet grisé rappelle « Booster du jour : … » et le compte à rebours jusqu'au suivant.
 
+### 4.5 Cartes qui résistent
+
+À l'ouverture d'un booster, une carte face cachée peut **résister** : selon sa rareté, il faut parfois la toucher plusieurs fois avant qu'elle se retourne. Seul le suspense change : les cartes tirées, leur rareté, l'XP et les Vinyles sont les mêmes.
+
+- **Table** (`ouverture.taps_pour_retourner`) : une ligne par rareté, une colonne par tap. La case « tap n » donne la chance que la carte se retourne à ce tap si elle a résisté avant. Toutes les raretés ont le même nombre de colonnes et **la dernière vaut 100 %** : la carte finit toujours par se retourner. Des 0 % en tête imposent un minimum de taps.
+
+| Rareté | Tap 1 | Tap 2 | Tap 3 | Tap 4 | Taps : minimum / moyenne / maximum |
+| --- | --- | --- | --- | --- | --- |
+| Commune | 90 % | 100 % | 100 % | 100 % | 1 / 1,1 / 2 |
+| Peu commune | 70 % | 100 % | 100 % | 100 % | 1 / 1,3 / 2 |
+| Rare | 40 % | 70 % | 100 % | 100 % | 1 / 1,8 / 3 |
+| Épique | 0 % | 50 % | 80 % | 100 % | 2 / 2,6 / 4 |
+| Légendaire | 0 % | 0 % | 50 % | 100 % | 3 / 3,5 / 4 |
+
+Une Commune résiste une fois sur dix : une carte qui résiste n'est donc pas forcément une bonne carte. Une Épique ou une Légendaire résiste toujours. Simulation de 100 000 cartes par rareté (`tests/test_resistance.py`) : la répartition suit la table à moins d'un point près.
+
+- **Tirage** : le nombre de taps de chaque carte est tiré à l'ouverture, côté logique (`musytaste/resistance.py`), après tous les autres tirages, et enregistré avec le booster (colonne `boosters.taps`, dans la même opération que les cartes, l'XP et les Vinyles). Recharger la page ou changer d'appareil ne le change pas, et rouvrir le même booster ne le relance pas. Un booster ouvert avant cette règle n'a pas de taps enregistrés : 1 tap par carte.
+- **À l'écran** : chaque tap qui ne retourne pas la carte la secoue (de plus en plus fort), ajoute une fissure sur son dos et, à partir du 2e tap raté, la fait luire, de plus en plus fort (la lueur pulse dès le 3e). La lueur est **la même pour toutes les raretés** (blanc doré) : elle ne trahit pas la rareté. Le tap qui retourne la carte garde le comportement habituel (retournement, « +N XP », Vinyles) ; une carte qui a résisté jette en plus un bref éclat de la couleur de sa rareté. Sans animations (réglage d'accessibilité du téléphone) : pas de secousse, fissures et lueur seulement.
+- **Avance rapide** (« Tout révéler ») : ignore les taps et retourne toutes les cartes restantes d'un coup, comme avant. La base ne vérifie jamais les taps : ce n'est qu'un effet d'ouverture.
+- **Taps déjà faits** : gardés par le navigateur tant que le booster est affiché (un réaffichage de la page ne les remet pas à zéro), pas en base : un rechargement ne réaffiche pas le booster, ses cartes non retournées donnent leur XP au chargement suivant (section 6.1).
+- **Carte des Vinyles** : sans rareté, elle se retourne toujours en 1 tap.
+- **Booster de démo** : même mécanique, sans rien en base.
+- **Réglage en direct** : l'écran « Réglages du jeu », section « Ouverture des boosters », montre la table en tableau (raretés en lignes, taps en colonnes), avec « ＋ Tap » et « − Dernier tap » (1 à 8 colonnes) et, sous le tableau, le nombre de taps minimum, moyen et maximum de chaque rareté. Il refuse d'enregistrer une table où une chance sort de 0 à 100 %, où la dernière colonne d'une rareté ne vaut pas 100 %, où il manque une rareté ou dont les lignes n'ont pas la même longueur.
+
 ## 5. Communauté et échanges
 
 | Règle | Détail | Raison |

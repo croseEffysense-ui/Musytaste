@@ -188,6 +188,13 @@ def pseudo(r: dict) -> list[str]:
     return problemes
 
 
+def cartes_resistantes(r: dict) -> list[str]:
+    """Table des taps (section 4.5) : chaque rareté, même nombre de colonnes, 0 à 100 %, la dernière à 100 %."""
+    from musytaste.resistance import erreurs_table  # import local : resistance dépend du catalogue
+
+    return erreurs_table(r["ouverture"]["taps_pour_retourner"], r["raretes"]["ordre"])
+
+
 def deblocages(r: dict) -> list[str]:
     """Table des déblocages (section 6.3) : chaque niveau requis est un entier entre 1 et le niveau maximum."""
     maximum = r["progression"]["niveau_max"]
@@ -230,7 +237,7 @@ def parcours(r: dict) -> list[str]:
 
 
 REGLES = (taux_a_100, emplacements_des_boosters, reserves_de_tirage, maitrise, xp, vinyles,
-          boosters_du_jour, boosters_d_ecoute, tirage, pseudo, deblocages, parcours)
+          boosters_du_jour, boosters_d_ecoute, tirage, pseudo, deblocages, parcours, cartes_resistantes)
 
 
 def incoherences(reglages: dict) -> list[str]:

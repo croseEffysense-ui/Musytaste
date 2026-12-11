@@ -39,13 +39,15 @@ class MouvementVinyles:
 @dataclass(frozen=True)
 class Ouverture:
     """Booster enregistré par le dépôt, avec les Vinyles qu'il a rapportés, l'XP de ses cartes mise de
-    côté (progression.XPReservee, donnée quand le joueur retourne chaque carte) et les cartes dont c'est
-    le premier tirage du jeu (personne ne les avait tirées avant ce booster)."""
+    côté (progression.XPReservee, donnée quand le joueur retourne chaque carte), les cartes dont c'est
+    le premier tirage du jeu (personne ne les avait tirées avant ce booster) et le nombre de taps
+    enregistré pour retourner chaque carte (musytaste.resistance)."""
 
     booster_id: int
     mouvements: list[MouvementVinyles]
     xp_reservee: list = field(default_factory=list)
     premiers_tirages: list[str] = field(default_factory=list)
+    taps: list[int] = field(default_factory=list)
 
     @property
     def total(self) -> int:

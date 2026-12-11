@@ -19,6 +19,7 @@ import composant_grille
 import composant_session
 import ecran_admin
 from interface import (
+    COULEURS,
     ICONE_VINYLE,
     LIBELLES,
     PALIERS,
@@ -39,8 +40,7 @@ from interface import (
     nombre,
     provenance,
 )
-from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, sessions, spotify
-from musytaste.booster import tirer_booster
+from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
 from musytaste.ecoutes import ecoutes_simulees
@@ -1098,8 +1098,11 @@ def cartes_du_booster(joueur_id: str | None) -> None:
     if suivi:
         xp = booster.xp_par_carte + [0] * (len(faces) - len(booster))
         nouvelles = [i in booster.positions_nouvelles for i in range(len(faces))]
+    # Cartes qui résistent (section 4.5) : taps tirés à l'ouverture ; la carte des Vinyles se retourne en 1 tap.
+    taps = resistance.taps_par_position(getattr(booster, "taps", None), len(booster)) + [1] * (len(faces) - len(booster))
+    couleurs = [COULEURS[c.rarete] for c in booster] + [""] * (len(faces) - len(booster))
     positions = composant_booster.cartes_a_retourner(
-        st.session_state.get("booster_id", ""), faces, dos, libelles, xp, nouvelles
+        st.session_state.get("booster_id", ""), faces, dos, libelles, xp, nouvelles, taps, couleurs
     )
     if suivi and positions:
         crediter_retournees(joueur_id, booster, positions)
@@ -1115,7 +1118,7 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
     if joueur_id is None:
         # Mode démo (jeu fictif de musytaste.demo) : rien n'est lu ni écrit dans la base, ni XP, ni Vinyles,
         # ni compteur de tirages, ni « premier tirage ».
-        garder_booster(tirer_booster("demo", cartes_du_jeu, REGLAGES, random.Random()))
+        garder_booster(jeu.ouvrir_booster_demo(cartes_du_jeu, REGLAGES, random.Random()))
         st.rerun()
     st.session_state.pop("choix_booster", None)  # ouvert ou refusé : le choix est à refaire ou terminé
     try:

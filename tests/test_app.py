@@ -472,8 +472,13 @@ def noms_du_catalogue(monkeypatch) -> set:
 
 
 def joueur_qui_a_ecoute() -> AppTest:
-    """Un joueur connecté avec des écoutes simulées, sans aucune carte : tout est en pré-maîtrise."""
-    app = remplir_catalogue()  # l'outil d'aperçu connecte un joueur fictif
+    """Un joueur connecté avec des écoutes simulées, sans aucune carte : tout est en pré-maîtrise.
+    Aucune carte obtenue à sa création (chance de la statistique du joueur, testée dans test_creation_par_niveau)."""
+    from musytaste import jeu
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(jeu, "obtenir_a_la_creation", lambda *args, **kwargs: ())
+        app = remplir_catalogue()  # l'outil d'aperçu connecte un joueur fictif
     return aller(app, "collection")
 
 
@@ -878,6 +883,10 @@ def test_options_pseudo_et_zone_danger():
     assert any(t.label.startswith("Pour confirmer") for t in expander(app, "Options").text_input)
 
 
+# Ancien jeton gardé en clair : assez long pour ne jamais apparaître par hasard dans un jeton chiffré (base64).
+JETON_EN_CLAIR = "ancien-jeton-en-clair-r1"
+
+
 def preparer_import_spotify(monkeypatch, renouvellement):
     """Joueur reconnu par le cookie, avec un accès Spotify gardé en base ; Spotify est simulé."""
     from datetime import datetime, timezone
@@ -889,7 +898,7 @@ def preparer_import_spotify(monkeypatch, renouvellement):
     from musytaste.reglages import charger
 
     gardes, supprimes = {}, []
-    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: gardes.get(joueur, ("r1", None)))
+    monkeypatch.setattr(DepotMemoire, "jeton_spotify", lambda self, joueur: gardes.get(joueur, (JETON_EN_CLAIR, None)))
     monkeypatch.setattr(DepotMemoire, "enregistrer_jeton_spotify",
                         lambda self, joueur, jeton: gardes.__setitem__(joueur, (jeton, None)))
     monkeypatch.setattr(DepotMemoire, "supprimer_jeton_spotify",
@@ -912,7 +921,7 @@ def test_import_automatique_avec_l_acces_garde(monkeypatch):
     assert any("écoute(s) importée(s)" in t.value for t in app.toast)  # indicateur discret
     assert booster(app)["etat"] == "choix"  # le catalogue s'est rempli : choix du booster du jour
     jeton = next(iter(gardes.values()))[0]
-    assert jeton.startswith("v1:") and "r1" not in jeton  # l'ancien jeton en clair est réécrit chiffré
+    assert jeton.startswith("v1:") and JETON_EN_CLAIR not in jeton  # l'ancien jeton en clair est réécrit chiffré
     assert "t2" not in str(dict(app.session_state))  # le jeton d'accès reste dans le cache du serveur
 
 

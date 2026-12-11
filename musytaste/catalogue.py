@@ -69,6 +69,12 @@ def rarete_creation(categorie: str, reglages: dict, rng: random.Random) -> str:
     return rng.choices(raretes, weights=[poids[r] for r in raretes], k=1)[0]
 
 
+def cartes_d_une_ecoute(e: Ecoute) -> list[str]:
+    """Identifiants de carte des artistes, de l'album et du morceau d'une écoute, sans doublon."""
+    ids = [id_carte("artiste", a.id) for a in (*e.album.artistes, *e.morceau.artistes)]
+    return list(dict.fromkeys(ids + [id_carte("album", e.album.id), id_carte("morceau", e.morceau.id)]))
+
+
 def lot_depuis_ecoutes(ecoutes: list[Ecoute], reglages: dict, rng: random.Random | None = None) -> list[Entite]:
     """Artistes, albums et morceaux des écoutes, sans doublon, dans l'ordre d'enregistrement.
 

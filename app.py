@@ -513,10 +513,21 @@ def traiter_retour_spotify(conf: dict) -> None:
     st.query_params.clear()  # un code ne sert qu'une fois
 
 
+def suite_import(resultat) -> str:
+    """Cartes obtenues à leur création et écoutes laissées pour demain (statistiques du joueur, section 6.6)."""
+    texte = ""
+    if resultat.cartes_obtenues:
+        texte += f" 🎉 {len(resultat.cartes_obtenues)} carte(s) obtenue(s) à leur création."
+    if resultat.ecoutes_au_dela_du_plafond:
+        texte += (f" {resultat.ecoutes_au_dela_du_plafond} écoute(s) de plus créeraient trop de cartes pour "
+                  "aujourd'hui : elles seront reprises demain si Spotify les renvoie encore.")
+    return texte
+
+
 def message_import(resultat, prefixe: str) -> str:
     return (
         f"{prefixe} : {resultat.ecoutes_ajoutees} nouvelles écoutes dans votre historique, "
-        f"{resultat.elements_crees} éléments ajoutés au catalogue."
+        f"{resultat.elements_crees} éléments ajoutés au catalogue." + suite_import(resultat)
     )
 
 
@@ -530,9 +541,9 @@ def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
         ecoutes = spotify.ecoutes_au_format_commun(jeton, REGLAGES)
         resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
         depot().noter_import_spotify(joueur_id, maintenant)
-        if resultat.ecoutes_ajoutees:
-            demander_synchro_xp()  # de nouvelles écoutes peuvent faire passer un palier de maîtrise
-        if resultat.ecoutes_ajoutees or resultat.elements_crees:
+        if resultat.ecoutes_ajoutees or resultat.cartes_obtenues:
+            demander_synchro_xp()  # paliers de maîtrise, XP des cartes obtenues à leur création
+        if resultat.ecoutes_ajoutees or resultat.elements_crees or resultat.ecoutes_au_dela_du_plafond:
             st.session_state["import_message"] = message_import(resultat, "Écoutes Spotify importées")
     except Exception as erreur:  # noqa: BLE001 — l'import ne doit pas empêcher de jouer
         st.session_state["import_erreur"] = f"Import de vos écoutes impossible : {erreur}"
@@ -558,9 +569,10 @@ def import_automatique(conf: dict) -> None:
         st.session_state["import_toast"] = (
             f"{resultat.ecoutes_ajoutees} nouvelle(s) écoute(s) importée(s)"
             + (f", {resultat.elements_crees} carte(s) créée(s)" if resultat.elements_crees else "")
+            + (f", {len(resultat.cartes_obtenues)} obtenue(s) 🎉" if resultat.cartes_obtenues else "")
         )
-        if resultat.ecoutes_ajoutees:
-            demander_synchro_xp()  # de nouvelles écoutes peuvent faire passer un palier de maîtrise
+        if resultat.ecoutes_ajoutees or resultat.cartes_obtenues:
+            demander_synchro_xp()  # paliers de maîtrise, XP des cartes obtenues à leur création
         st.rerun()  # bandeau et collection à jour ; pas de nouvel import avant l'intervalle
 
 

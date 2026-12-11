@@ -11,7 +11,7 @@ from musytaste import collection, deblocages, maitrise, parcours, progression, r
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
-from musytaste.catalogue import Carte, cartes, lot_depuis_ecoutes
+from musytaste.catalogue import Carte, cartes, cartes_d_une_ecoute, lot_depuis_ecoutes
 from musytaste.depot import PREFIXE_OFFERT, BoosterEnCours  # noqa: F401 — BoosterEnCours : levée par le dépôt, attrapée par l'app
 from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
 from musytaste.stats_joueur import stat_joueur
@@ -109,6 +109,8 @@ class ResultatImport:
     elements_crees: int      # artistes, albums et morceaux entrés dans le catalogue
     ecoutes_ajoutees: int    # écoutes valides nouvelles dans l'historique du joueur
     ecoutes_ignorees: int = 0  # écoutes valides de morceaux nouveaux, pendant que la création de cartes est suspendue
+    ecoutes_au_dela_du_plafond: int = 0  # écoutes qui auraient dépassé les cartes créées par jour du joueur
+    cartes_obtenues: tuple[str, ...] = ()  # cartes créées par le joueur et reçues aussitôt dans sa collection
 
 
 def creation_active(reglages: dict) -> bool:
@@ -130,6 +132,12 @@ def importer_ecoutes(
     Création de cartes suspendue par l'administrateur : rien n'entre dans le catalogue. Les écoutes des
     morceaux déjà présents sont gardées (maîtrise et pré-maîtrise continuent) ; celles des morceaux
     nouveaux sont ignorées, sans être gardées pour plus tard.
+
+    Plafond (statistique `cartes_creees_par_jour`, section 6.6) : cartes créées par le joueur dans le jour
+    de jeu. Écoute par écoute, en tout ou rien : une écoute dont les cartes nouvelles dépasseraient le plafond
+    est ignorée (ni catalogue ni historique) ; elle sera reprise si la source la renvoie plus tard.
+    Chance (statistique `chance_obtenir_creation_pct`) : chaque carte créée par le joueur entre aussitôt
+    dans sa collection avec cette probabilité ; son XP de nouvelle carte vient de `synchroniser_xp`.
     """
     valides = ecoutes_valides(ecoutes, reglages)
     if not valides:
@@ -139,9 +147,38 @@ def importer_ecoutes(
         gardees = [e for e in valides if e.morceau.id in connus]
         ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in gardees])
         return ResultatImport(0, ajoutees, len(valides) - len(gardees))
-    crees = depot.enregistrer_lot(lot_depuis_ecoutes(valides, reglages, rng), joueur_id, maintenant)
-    ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in valides])
-    return ResultatImport(crees, ajoutees)
+    rng = rng or random.Random()
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
+    avant = depot.entites_catalogue()
+    connues = {e.carte_id for e in avant}
+    jour = jour_de_jeu(maintenant, reglages)
+    place = stat_joueur("cartes_creees_par_jour", niveau, reglages) - sum(
+        1 for e in avant if e.cree_par == joueur_id and e.cree_le is not None and jour_de_jeu(e.cree_le, reglages) == jour
+    )
+    acceptees, prevues = [], set()
+    for e in valides:
+        nouvelles = [c for c in cartes_d_une_ecoute(e) if c not in connues and c not in prevues]
+        if len(nouvelles) <= place:
+            acceptees.append(e)
+            prevues.update(nouvelles)
+            place -= len(nouvelles)
+    crees = depot.enregistrer_lot(lot_depuis_ecoutes(acceptees, reglages, rng), joueur_id, maintenant) if acceptees else 0
+    ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in acceptees])
+    obtenues = obtenir_a_la_creation(depot, joueur_id, prevues, niveau, reglages, rng, maintenant) if crees else ()
+    return ResultatImport(crees, ajoutees, 0, len(valides) - len(acceptees), obtenues)
+
+
+def obtenir_a_la_creation(
+    depot, joueur_id: str, candidates: set[str], niveau: int, reglages: dict, rng: random.Random, maintenant: datetime,
+) -> tuple[str, ...]:
+    """Parmi `candidates`, les cartes que le joueur a vraiment créées (un autre joueur a pu les créer au même
+    moment) : chacune entre dans sa collection avec la probabilité `chance_obtenir_creation_pct`."""
+    chance = stat_joueur("chance_obtenir_creation_pct", niveau, reglages) / 100
+    creees = sorted(e.carte_id for e in depot.entites_catalogue() if e.carte_id in candidates and e.cree_par == joueur_id)
+    obtenues = tuple(c for c in creees if rng.random() < chance)
+    for carte_id in obtenues:
+        depot.ajouter_carte(joueur_id, carte_id, exemplaires_max(reglages), maintenant)
+    return obtenues
 
 
 def import_spotify_du(dernier_import: datetime | None, maintenant: datetime, reglages: dict) -> bool:

@@ -129,7 +129,7 @@ def test_libelles_lisibles_et_groupes():
     champ = CHAMPS["progression.xp.nouvelle_carte.legendaire"]
     assert champ.section == "XP et niveaux"
     assert champ.groupe == "Gains d'XP › XP par nouvelle carte" and champ.libelle == "Légendaire"
-    assert CHAMPS["boosters.ecoute.max_par_jour"].groupe == "Booster d'écoute"
+    assert CHAMPS["progression.statistiques.boosters_par_jour.ecoute"].libelle == "Booster d'écoute"
     assert all("_" not in c.libelle for c in CHAMPS.values()), [c.libelle for c in CHAMPS.values() if "_" in c.libelle]
 
 

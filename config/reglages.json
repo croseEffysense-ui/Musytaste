@@ -79,9 +79,6 @@
       ]
     },
     "ecoute": {
-      "plein_rendement_par_jour": 4,
-      "minutes_par_booster_au_dela": 120,
-      "max_par_jour": 6,
       "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } }
       ]
@@ -101,7 +98,7 @@
 
   "tirage": {
     "reserves": { "ton_ecoute": 45, "affinite": 25, "ecoute_ami": 18, "decouverte": 12 },
-    "fenetre_ton_ecoute_jours": { "quotidien": 7, "ecoute": 0.0417 },
+    "fenetre_ton_ecoute_jours": { "quotidien": 7 },
     "fenetre_ecoute_ami_jours": 7,
     "ordre_repli": ["affinite", "decouverte"],
     "poids_carte_possedee": 0.3333,
@@ -128,7 +125,7 @@
       "ecoute": { "probabilite_pct": 25, "montants": { "5": 80, "15": 18, "50": 2 }, "minimum": 1 }
     },
     "simulation": {
-      "explication": "Hypothèses de la simulation des gains (tests/test_vinyles.py), pas des règles du jeu. Les profils sont ceux de progression.simulation ; le booster d'écoute, pas encore codé, est modélisé avec ses cartes (statistique du joueur), ses garanties et son bonus.",
+      "explication": "Hypothèses de la simulation des gains (tests/test_vinyles.py), pas des règles du jeu. Les profils sont ceux de progression.simulation ; leurs boosters d'écoute sont calculés à partir de leurs minutes d'écoute (statistiques du joueur).",
       "tailles_catalogue": [3000, 800],
       "jours": 150,
       "graines": 30
@@ -166,7 +163,7 @@
       "booster_quotidien": 50,
       "tutoriel": 10,
       "booster_ecoute": 20,
-      "booster_ecoute_max_par_jour": 4,
+      "booster_ecoute_max_par_jour": 3,
       "nouvelle_carte": { "commune": 5, "peu_commune": 10, "rare": 25, "epique": 60, "legendaire": 150 },
       "palier_maitrise": { "bronze": 10, "argent": 20, "or": 50, "platine": 100, "holo": 250 },
       "mission_quotidienne": 40,
@@ -203,14 +200,18 @@
         "ecoute": { "1": 2, "25": 3 }
       },
       "recharge": {
-        "explication": "Boosters horaires : heures entre deux boosters, un diviseur de 24 (créneaux alignés sur minuit du fuseau du jeu). Booster d'écoute : minutes d'écoute par booster, au plein rendement.",
+        "explication": "Boosters horaires : heures entre deux boosters, un diviseur de 24 (créneaux alignés sur minuit du fuseau du jeu). Booster d'écoute : minutes d'écoute valide par booster.",
         "boosters_du_jour": { "1": 24 },
-        "ecoute": { "1": 60, "15": 50, "35": 45 }
+        "ecoute": { "1": 120, "15": 100, "35": 90 }
       },
       "reserve": {
         "explication": "Boosters gardés au maximum sans être ouverts. Boosters horaires : le joueur peut ouvrir l'un des N derniers créneaux qu'il n'a pas encore ouverts.",
         "boosters_du_jour": { "1": 1, "10": 2, "30": 3 },
         "ecoute": { "1": 2, "20": 3, "40": 4 }
+      },
+      "boosters_par_jour": {
+        "explication": "Boosters d'écoute gagnés au plus par jour de jeu (minuit, fuseau du jeu). Au-delà, les minutes remplissent la jauge jusqu'à une tranche complète, puis sont perdues jusqu'à minuit.",
+        "ecoute": { "1": 3, "15": 4, "35": 5 }
       },
       "echanges_par_jour": { "1": 3, "20": 4, "40": 5 },
       "liste_souhaits_max": { "1": 10, "10": 15, "25": 20, "40": 25 },
@@ -219,24 +220,24 @@
     },
     "saison_semaines": 10,
     "simulation": {
-      "explication": "Hypothèses du test de progression (tests/test_progression.py), pas des règles du jeu. Les sources pas encore codées (booster d'écoute, missions, échanges) sont modélisées avec leurs montants de la section 6.1 ; sets et série de jours ne sont pas modélisés.",
+      "explication": "Hypothèses du test de progression (tests/test_progression.py), pas des règles du jeu. Chaque profil écoute un nombre fixe de minutes par jour ; ses boosters d'écoute en découlent (statistiques du joueur). Les sources pas encore codées (missions, échanges) sont modélisées avec leurs montants de la section 6.1 ; sets et série de jours ne sont pas modélisés.",
       "taille_catalogue": 3000,
       "jours_max": 1500,
-      "cartes_par_jour_rapport_max": 1.5,
+      "cartes_par_jour_rapport_max": 1.6,
       "profils": {
         "regulier": {
-          "explication": "~380 XP par jour : booster horaire, 4 boosters d'écoute, 2 missions, 2 échanges",
-          "boosters_ecoute_par_jour": 4, "missions_par_jour": 2, "echanges_par_jour": 2,
+          "explication": "4 h d'écoute par jour (2 boosters d'écoute au niveau 1), 2 missions, 2 échanges",
+          "minutes_ecoute_par_jour": 240, "missions_par_jour": 2, "echanges_par_jour": 2,
           "paliers_par_jour": { "argent": 0.5, "or": 0.2, "platine": 0.05, "holo": 0.01 }
         },
         "gros_auditeur": {
-          "explication": "Écoute 1,5 fois plus (6 boosters d'écoute, dont 4 rapportent de l'XP) et fait toutes ses missions et échanges",
-          "boosters_ecoute_par_jour": 6, "missions_par_jour": 3, "echanges_par_jour": 3,
+          "explication": "Écoute 1,5 fois plus (6 h par jour, 3 boosters d'écoute au niveau 1) et fait toutes ses missions et échanges",
+          "minutes_ecoute_par_jour": 360, "missions_par_jour": 3, "echanges_par_jour": 3,
           "paliers_par_jour": { "argent": 0.75, "or": 0.3, "platine": 0.08, "holo": 0.015 }
         },
         "leger": {
-          "explication": "~180 XP par jour : booster horaire, 1 booster d'écoute, 1 mission",
-          "boosters_ecoute_par_jour": 1, "missions_par_jour": 1, "echanges_par_jour": 0,
+          "explication": "2 h d'écoute par jour (1 booster d'écoute), 1 mission",
+          "minutes_ecoute_par_jour": 120, "missions_par_jour": 1, "echanges_par_jour": 0,
           "paliers_par_jour": { "argent": 0.2, "or": 0.08, "platine": 0.02, "holo": 0.004 }
         }
       }
@@ -267,13 +268,12 @@
   "anti_triche": {
     "ecoute_valide_secondes": 30,
     "morceau_max_par_heure": 3,
-    "heures_avant_rendement_decroissant": 4,
     "alerte_heures_par_jour": 12,
     "volume_zero_exclu": true,
     "confiance": {
-      "haute": { "sources": ["android", "spotify_api", "simulation"], "boosters_plein_rendement": 4, "maitrise_max_par_carte_jour": 20 },
-      "moyenne": { "sources": ["lastfm", "autre_service"], "boosters_plein_rendement": 3, "maitrise_max_par_carte_jour": 12 },
-      "historique": { "sources": ["export_rgpd"], "boosters_plein_rendement": 0, "maitrise_max_par_carte_jour": 0 }
+      "haute": { "sources": ["android", "spotify_api", "simulation"], "compte_pour_booster_ecoute": true, "maitrise_max_par_carte_jour": 20 },
+      "moyenne": { "sources": ["lastfm", "autre_service"], "compte_pour_booster_ecoute": true, "maitrise_max_par_carte_jour": 12 },
+      "historique": { "sources": ["export_rgpd"], "compte_pour_booster_ecoute": false, "maitrise_max_par_carte_jour": 0 }
     },
     "delai_reliaison_compte_jours": 30
   }

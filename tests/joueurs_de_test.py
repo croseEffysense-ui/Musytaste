@@ -32,27 +32,18 @@ def cartes_attendues(depot, joueur_id: str, type_booster: str, reglages: dict) -
 
 
 def minutes_d_ecoute(profil: dict, reglages: dict) -> float:
-    """Minutes d'écoute par jour d'un profil de simulation : celles qui lui donnent, au niveau 1, ses
-    `boosters_ecoute_par_jour` (section 4.1 : recharge du plein rendement, puis `minutes_par_booster_au_dela`)."""
-    from musytaste.stats_joueur import stat_joueur
-
-    conf = reglages["boosters"]["ecoute"]
-    n = min(profil["boosters_ecoute_par_jour"], conf["max_par_jour"])
-    pleins = min(n, conf["plein_rendement_par_jour"])
-    return pleins * stat_joueur("recharge.ecoute", 1, reglages) + (n - pleins) * conf["minutes_par_booster_au_dela"]
+    """Minutes d'écoute valide par jour d'un profil de simulation (`progression.simulation.profils`)."""
+    return profil["minutes_ecoute_par_jour"]
 
 
 def boosters_ecoute_par_jour(minutes: float, niveau: int, reglages: dict) -> int:
-    """Boosters d'écoute gagnés en `minutes` d'écoute au niveau donné (le booster d'écoute n'est pas encore
-    codé : modèle de la section 4.1, avec la recharge du joueur)."""
+    """Boosters d'écoute gagnés en un jour de `minutes` d'écoute au niveau donné, ouverts dans la journée :
+    une tranche de `recharge.ecoute` minutes par booster, au plus `boosters_par_jour.ecoute`. C'est la règle de
+    `musytaste.booster_ecoute` sans le report d'un jour sur l'autre (vérifié par tests/test_booster_ecoute.py)."""
     from musytaste.stats_joueur import stat_joueur
 
-    conf = reglages["boosters"]["ecoute"]
     recharge = stat_joueur("recharge.ecoute", niveau, reglages)
-    pleins = min(conf["plein_rendement_par_jour"], int(minutes // recharge))
-    reste = minutes - pleins * recharge
-    au_dela = int(reste // conf["minutes_par_booster_au_dela"]) if pleins == conf["plein_rendement_par_jour"] else 0
-    return min(conf["max_par_jour"], pleins + au_dela)
+    return min(stat_joueur("boosters_par_jour.ecoute", niveau, reglages), int(minutes // recharge))
 
 
 def mettre_au_niveau(depot, joueur_id: str, niveau: int, reglages: dict) -> str:

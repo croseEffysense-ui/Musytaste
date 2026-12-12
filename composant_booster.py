@@ -93,9 +93,11 @@ CSS = """
 .mb-vide .mb-corps::after { display: none; }
 
 /* Thèmes : seul le dégradé change (taille et position restent celles de .mb-haut et .mb-corps, pour que
-   le haut détaché prolonge le corps). « commun » et « demo » gardent le dégradé d'origine. */
+   le haut détaché prolonge le corps). « commun » et « demo » gardent le dégradé d'origine ; « ecoute » : booster d'écoute. */
 .mb-theme-mon_catalogue .mb-haut, .mb-theme-mon_catalogue .mb-corps {
   background-image: linear-gradient(160deg, #b8195a 0%, #e0582a 55%, #f0a41c 100%); }
+.mb-theme-ecoute .mb-haut, .mb-theme-ecoute .mb-corps {
+  background-image: linear-gradient(160deg, #0b6e4f 0%, #12a27a 55%, #7bd389 100%); }
 
 /* Stickers : posés en absolu sur le corps, sous le reflet (.mb-corps::after, dessiné après eux).
    Un liseré blanc (bordure) découpe l'autocollant ; l'anneau intérieur (ombre « inset ») prend la

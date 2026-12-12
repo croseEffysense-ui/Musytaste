@@ -1,9 +1,10 @@
 """Tirage d'un booster : une rareté par emplacement, puis une carte de cette rareté.
 
 Périmètre : un booster peut ne tirer que dans une partie du catalogue (« Mon catalogue » : les cartes
-que le joueur a écoutées). Les réserves liées à l'écoute (Ton écoute, Affinité, Écoute ami, Découverte),
-pas encore branchées, se calculeront à l'intérieur de ce périmètre ; d'ici là, la carte est tirée dans
-tout le périmètre.
+que le joueur a écoutées). Les réserves liées à l'écoute (Ton écoute, Affinité, Écoute ami, Découverte)
+se calculeront à l'intérieur de ce périmètre. Seule « Ton écoute » est branchée, pour le booster d'écoute
+(`ton_ecoute` : les cartes de sa tranche d'écoute) : chaque carte y est tirée avec sa part
+(`tirage.reserves.ton_ecoute`), sinon dans tout le périmètre (repli des autres réserves, pas encore codées).
 
 Repli, sans jamais réduire la rareté tant que le catalogue en a de quoi (`reserve_de_repli`) :
 1. le périmètre, à la rareté tirée ;
@@ -129,21 +130,37 @@ def reserve_de_repli(
     return tout
 
 
+def part_ton_ecoute(reglages: dict) -> float:
+    """Chance (0 à 1) qu'une carte soit tirée dans la réserve « Ton écoute »."""
+    reserves = reglages["tirage"]["reserves"]
+    return reserves["ton_ecoute"] / sum(reserves.values())
+
+
 def tirer_booster(
     type_booster: str, catalogue: list[Carte], reglages: dict, rng: random.Random, bonus: float = 0,
     perimetre: set[str] | None = None, niveau: int | None = None,
+    ton_ecoute: set[str] | None = None, possedees: set[str] = frozenset(),
 ) -> list[Carte]:
     """`bonus` : points de pitié du joueur (voir `bonus_pitie`) ; 0 pour le booster de démonstration.
     `perimetre` : identifiants des cartes où tirer d'abord ; None : tout le catalogue.
-    `niveau` : niveau du joueur, qui donne le nombre de cartes (inutile pour la démo)."""
+    `niveau` : niveau du joueur, qui donne le nombre de cartes (inutile pour la démo).
+    `ton_ecoute` : réserve « Ton écoute » (booster d'écoute), où une carte déjà possédée (`possedees`) pèse
+    moins (fraîcheur) ; sans carte de la rareté tirée, repli sur le périmètre. None : réserve non branchée,
+    et le tirage est exactement celui d'avant (mêmes appels au hasard)."""
     if not catalogue:
         return []
     groupes = par_rarete(catalogue)
     dans_perimetre = groupes if perimetre is None else par_rarete([c for c in catalogue if c.id in perimetre])
+    dans_ton_ecoute = None if ton_ecoute is None else par_rarete([c for c in catalogue if c.id in ton_ecoute])
 
     cartes = []
     for emplacement in emplacements(type_booster, niveau, reglages):
         rarete = tirer_rarete(taux_avec_pitie(taux_emplacement(emplacement, reglages), bonus, reglages), rng)
-        reserve = reserve_de_repli(rarete, dans_perimetre, groupes, catalogue, reglages)
-        cartes.append(rng.choices(reserve, weights=[poids_carte(c, reglages) for c in reserve], k=1)[0])
+        if dans_ton_ecoute is not None and rng.random() < part_ton_ecoute(reglages) and dans_ton_ecoute.get(rarete):
+            reserve = dans_ton_ecoute[rarete]
+            poids = [poids_carte(c, reglages, possedee=c.id in possedees) for c in reserve]
+        else:
+            reserve = reserve_de_repli(rarete, dans_perimetre, groupes, catalogue, reglages)
+            poids = [poids_carte(c, reglages) for c in reserve]
+        cartes.append(rng.choices(reserve, weights=poids, k=1)[0])
     return cartes

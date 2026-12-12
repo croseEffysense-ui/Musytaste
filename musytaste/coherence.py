@@ -114,9 +114,11 @@ def xp(r: dict) -> list[str]:
         problemes.append("XP : il faut un gain de nouvelle carte par rareté.")
     if list(conf["palier_maitrise"]) != r["maitrise"]["paliers"][1:]:
         problemes.append("XP : il faut un gain par palier de maîtrise (sauf le premier).")
-    if conf["booster_ecoute_max_par_jour"] != r["boosters"]["ecoute"]["plein_rendement_par_jour"]:
+    par_jour = r["progression"].get("statistiques", {}).get("boosters_par_jour", {}).get("ecoute", {})
+    if isinstance(par_jour, dict) and "1" in par_jour and conf["booster_ecoute_max_par_jour"] > par_jour["1"]:
         problemes.append(
-            "XP : le nombre de boosters d'écoute qui rapportent de l'XP doit être égal à leur plein rendement par jour."
+            "XP : les boosters d'écoute qui rapportent de l'XP par jour ne dépassent pas les boosters d'écoute "
+            "gagnés par jour au niveau 1 (boosters_par_jour.ecoute)."
         )
     if conf["set_complete_min"] > conf["set_complete_max"]:
         problemes.append("XP : le gain minimum d'un set complété dépasse le maximum.")
@@ -175,10 +177,15 @@ def recharge_des_boosters_du_jour(r: dict) -> list[str]:
 
 
 def boosters_d_ecoute(r: dict) -> list[str]:
-    conf = r["boosters"]["ecoute"]
-    if conf["plein_rendement_par_jour"] > conf["max_par_jour"]:
-        return ["Booster d'écoute : le plein rendement par jour dépasse le maximum par jour."]
-    return []
+    """Statistiques du booster d'écoute présentes ; chaque confiance dit si ses minutes comptent."""
+    stats, problemes = r["progression"].get("statistiques", {}), []
+    for groupe in ("cartes_par_booster", "recharge", "reserve", "boosters_par_jour"):
+        if not isinstance(stats.get(groupe, {}).get("ecoute"), dict):
+            problemes.append(f"Booster d'écoute : la statistique {groupe}.ecoute manque.")
+    for nom, conf in r["anti_triche"]["confiance"].items():
+        if not isinstance(conf.get("compte_pour_booster_ecoute"), bool):
+            problemes.append(f"Confiance « {nom} » : il faut dire si ses minutes comptent pour le booster d'écoute (oui / non).")
+    return problemes
 
 
 def tirage(r: dict) -> list[str]:

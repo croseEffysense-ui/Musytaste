@@ -50,9 +50,11 @@ def test_valeur_au_niveau_1_au_palier_et_au_maximum(cle):
 
 
 def test_valeurs_de_depart():
-    """Niveau 1 : les valeurs fixes d'avant la refonte (cartes par booster, échanges, liste, booster d'écoute)."""
+    """Niveau 1 : les valeurs fixes d'avant la refonte (cartes par booster, échanges, liste) ; booster d'écoute :
+    120 min d'écoute par booster, 3 par jour au plus (section 4.1)."""
     attendu = {"cartes_par_booster.mon_catalogue": 5, "cartes_par_booster.catalogue_commun": 8,
-               "cartes_par_booster.ecoute": 2, "recharge.ecoute": 60, "reserve.ecoute": 2,
+               "cartes_par_booster.ecoute": 2, "recharge.ecoute": 120, "reserve.ecoute": 2,
+               "boosters_par_jour.ecoute": 3,
                "echanges_par_jour": 3, "liste_souhaits_max": 10,
                "recharge.boosters_du_jour": 24, "reserve.boosters_du_jour": 1,
                "cartes_creees_par_jour": 50, "chance_obtenir_creation_pct": 5}
@@ -84,7 +86,7 @@ def test_prochaine_amelioration():
     assert prochaine_amelioration("cartes_par_booster.catalogue_commun", 1, REGLAGES) == (10, 9)
     assert prochaine_amelioration("cartes_par_booster.catalogue_commun", 10, REGLAGES) == (25, 10)
     assert prochaine_amelioration("cartes_par_booster.catalogue_commun", MAX, REGLAGES) is None
-    assert prochaine_amelioration("recharge.ecoute", 14, REGLAGES) == (15, 50)  # une recharge qui baisse
+    assert prochaine_amelioration("recharge.ecoute", 14, REGLAGES) == (15, 100)  # une recharge qui baisse
 
 
 def test_un_palier_qui_ne_change_rien_n_est_pas_une_amelioration():

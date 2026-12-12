@@ -83,6 +83,22 @@ class EcouteHistorique:
                    ecoute.duree_estimee)
 
 
+def absentes_de_l_historique(ecoutes: list[EcouteHistorique], historique: list[EcouteHistorique]) -> list[EcouteHistorique]:
+    """Écoutes pas encore dans l'historique, sans doublon : même morceau et fin à moins d'une seconde près
+    (la base garde la durée en nombre réel, la fin recalculée peut différer d'une fraction de seconde)."""
+    fins: dict[str, list[datetime]] = {}
+    for e in historique:
+        fins.setdefault(e.morceau_id, []).append(e.fin)
+    resultat = []
+    for e in ecoutes:
+        deja = fins.setdefault(e.morceau_id, [])
+        if any(abs((f - e.fin).total_seconds()) < 1 for f in deja):
+            continue
+        deja.append(e.fin)
+        resultat.append(e)
+    return resultat
+
+
 def confiance_de(source: str, reglages: dict) -> str:
     for niveau, info in reglages["anti_triche"]["confiance"].items():
         if source in info["sources"]:
@@ -138,4 +154,38 @@ def ecoutes_simulees(reglages: dict, rng: random.Random, maintenant: datetime) -
         debut = fin - timedelta(seconds=duree)
         ecoutes.append(Ecoute(morceau, album, debut, duree, SOURCE_SIMULATION, confiance))
         fin = debut
+    return ecoutes
+
+
+def ecoutes_simulees_continues(reglages: dict, rng: random.Random, maintenant: datetime, minutes: float,
+                               historique: list[EcouteHistorique] = (), connus: set[str] = frozenset()) -> list[Ecoute]:
+    """Écoutes fictives valides, en entier et à la suite, qui durent `minutes` en tout et finissent `maintenant`
+    (durées en secondes entières ; la dernière prend le reste s'il serait trop court). Les morceaux viennent de
+    l'univers fictif, mélangé, les morceaux `connus` (déjà au catalogue) d'abord : ils ne créent pas de carte, donc
+    le plafond de cartes créées par jour ne retient aucune de leurs écoutes. Un morceau n'est pris que s'il a moins de
+    `morceau_max_par_heure` écoutes commencées dans l'heure qui précède : toutes les minutes comptent."""
+    seuil = reglages["anti_triche"]["ecoute_valide_secondes"]
+    maximum = reglages["anti_triche"]["morceau_max_par_heure"]
+    confiance = confiance_de(SOURCE_SIMULATION, reglages)
+    debuts: dict[str, list[datetime]] = {}
+    for e in historique:
+        debuts.setdefault(e.morceau_id, []).append(e.debut)
+    univers = univers_fictif(reglages)
+    rng.shuffle(univers)
+
+    def libre(morceau: MorceauSource, debut: datetime) -> bool:
+        return sum(debut - timedelta(hours=1) < d <= debut for d in debuts.get(morceau.id, ())) < maximum
+
+    reste = int(minutes * 60)
+    debut, ecoutes = maintenant - timedelta(seconds=reste), []
+    while reste >= seuil:
+        libres = [(m, a) for m, a in univers if libre(m, debut)] or univers
+        morceau, album = min(libres, key=lambda paire: paire[0].id not in connus)  # un morceau connu d'abord
+        duree = min(morceau.duree_ms // 1000, reste)
+        if reste - duree < seuil:  # le reste serait trop court pour une écoute valide : cette écoute le prend
+            duree = reste
+        ecoutes.append(Ecoute(morceau, album, debut, duree, SOURCE_SIMULATION, confiance))
+        debuts.setdefault(morceau.id, []).append(debut)
+        univers.append(univers.pop(univers.index((morceau, album))))  # au bout de la file
+        debut, reste = debut + timedelta(seconds=duree), reste - duree
     return ecoutes

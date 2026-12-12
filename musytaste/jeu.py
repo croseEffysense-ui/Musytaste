@@ -7,13 +7,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import collection, deblocages, maitrise, parcours, progression, recapitulatif, resistance, sessions, stickers, vinyles
+from musytaste import booster_ecoute, collection, deblocages, maitrise, parcours, progression, recapitulatif, resistance, sessions, stickers, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
 from musytaste.catalogue import Carte, cartes, cartes_d_une_ecoute, lot_depuis_ecoutes
-from musytaste.depot import PREFIXE_OFFERT, BoosterEnCours  # noqa: F401 — BoosterEnCours : levée par le dépôt, attrapée par l'app
-from musytaste.ecoutes import Ecoute, EcouteHistorique, ecoutes_valides
+from musytaste.booster_ecoute import BoosterEcoute
+from musytaste.depot import PREFIXE_OFFERT, BoosterEnCours, ImportConcurrent  # noqa: F401 — BoosterEnCours : levée par le dépôt, attrapée par l'app
+from musytaste.ecoutes import Ecoute, EcouteHistorique, absentes_de_l_historique, ecoutes_valides
 from musytaste.stats_joueur import stat_joueur
 from musytaste.suppression import Bilan, CarteRetiree, CompteAdministrateur  # noqa: F401 — CarteRetiree : levée par le dépôt
 
@@ -24,6 +25,10 @@ MON_CATALOGUE = "mon_catalogue"        # cartes que le joueur a écoutées
 CATALOGUE_COMMUN = "catalogue_commun"  # tout le catalogue
 TYPES_QUOTIDIENS = (MON_CATALOGUE, CATALOGUE_COMMUN)
 ANCIEN_QUOTIDIEN = "quotidien"  # booster unique d'avant le choix : il compte encore pour son jour
+ECOUTE = "ecoute"  # booster d'écoute : un par tranche d'écoute (musytaste.booster_ecoute), en plus des horaires
+# Réglage technique, pas une règle de jeu : un import refait son calcul si un autre import du même joueur
+# passe au même moment (deux onglets) ; au-delà, l'erreur remonte et l'import suivant reprendra.
+TENTATIVES_IMPORT = 3
 # Noms internes : « quotidien » et « du jour » (fonctions, clés des réglages, valeurs en base) désignent le
 # booster horaire, son ancien nom. Ils restent tels quels pour l'instant (section 11 du document de conception).
 
@@ -113,6 +118,7 @@ class ResultatImport:
     ecoutes_ignorees: int = 0  # écoutes valides de morceaux nouveaux, pendant que la création de cartes est suspendue
     ecoutes_au_dela_du_plafond: int = 0  # écoutes qui auraient dépassé les cartes créées par jour du joueur
     cartes_obtenues: tuple[str, ...] = ()  # cartes créées par le joueur et reçues aussitôt dans sa collection
+    boosters_ecoute_gagnes: int = 0   # boosters d'écoute gagnés grâce à ces écoutes
 
 
 def creation_active(reglages: dict) -> bool:
@@ -140,17 +146,21 @@ def importer_ecoutes(
     est ignorée (ni catalogue ni historique) ; elle sera reprise si la source la renvoie plus tard.
     Chance (statistique `chance_obtenir_creation_pct`) : chaque carte créée par le joueur entre aussitôt
     dans sa collection avec cette probabilité ; son XP de nouvelle carte vient de `synchroniser_xp`.
+    Booster d'écoute : les minutes des écoutes gardées et les boosters gagnés sont enregistrés dans la même
+    opération que ces écoutes (`enregistrer_avec_boosters`).
     """
     valides = ecoutes_valides(ecoutes, reglages)
     if not valides:
         return ResultatImport(0, 0)
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
     if not creation_active(reglages):
         connus = {e.id for e in depot.entites_catalogue() if e.categorie == "morceau"}
         gardees = [e for e in valides if e.morceau.id in connus]
-        ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in gardees], maintenant)
-        return ResultatImport(0, ajoutees, len(valides) - len(gardees))
+        ajoutees, gagnes = enregistrer_avec_boosters(
+            depot, joueur_id, [EcouteHistorique.depuis(e) for e in gardees], niveau, reglages, maintenant
+        )
+        return ResultatImport(0, ajoutees, len(valides) - len(gardees), boosters_ecoute_gagnes=gagnes)
     rng = rng or random.Random()
-    niveau = niveau_du_joueur(depot, joueur_id, reglages)
     avant = depot.entites_catalogue()
     connues = {e.carte_id for e in avant}
     jour = jour_de_jeu(maintenant, reglages)
@@ -165,9 +175,40 @@ def importer_ecoutes(
             prevues.update(nouvelles)
             place -= len(nouvelles)
     crees = depot.enregistrer_lot(lot_depuis_ecoutes(acceptees, reglages, rng), joueur_id, maintenant) if acceptees else 0
-    ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in acceptees], maintenant)
+    ajoutees, gagnes = enregistrer_avec_boosters(
+        depot, joueur_id, [EcouteHistorique.depuis(e) for e in acceptees], niveau, reglages, maintenant
+    )
     obtenues = obtenir_a_la_creation(depot, joueur_id, prevues, niveau, reglages, rng, maintenant) if crees else ()
-    return ResultatImport(crees, ajoutees, 0, len(valides) - len(acceptees), obtenues)
+    return ResultatImport(crees, ajoutees, 0, len(valides) - len(acceptees), obtenues, gagnes)
+
+
+def enregistrer_avec_boosters(
+    depot, joueur_id: str, ecoutes: list[EcouteHistorique], niveau: int, reglages: dict, maintenant: datetime,
+) -> tuple[int, int]:
+    """Garde les écoutes nouvelles et, si le booster d'écoute est débloqué, compte leurs minutes : tout est
+    enregistré en une opération. Un autre import passé au même moment : le calcul est refait.
+    Rend (écoutes ajoutées, boosters d'écoute gagnés)."""
+    for tentative in range(TENTATIVES_IMPORT):
+        etat = depot.etat_ecoute(joueur_id)
+        historique = depot.historique(joueur_id)
+        nouvelles = absentes_de_l_historique(ecoutes, historique)
+        if not nouvelles:
+            return 0, 0
+        if deblocages.est_debloque("booster_ecoute", niveau, reglages):
+            gains = booster_ecoute.calculer_gains(
+                etat, nouvelles, historique, depot.boosters_ecoute(joueur_id), niveau, reglages
+            )
+        else:
+            gains = booster_ecoute.Gains(etat, ())
+        try:
+            ajoutees = depot.enregistrer_ecoutes_et_boosters(
+                joueur_id, nouvelles, maintenant, etat, gains.etat, list(gains.boosters)
+            )
+            return ajoutees, len(gains.boosters)
+        except ImportConcurrent:
+            if tentative == TENTATIVES_IMPORT - 1:
+                raise
+    return 0, 0
 
 
 def obtenir_a_la_creation(
@@ -250,7 +291,8 @@ def boosters_en_attente(
     depot, joueur_id: str, maintenant: datetime, reglages: dict, depuis: datetime | None = None,
 ) -> recapitulatif.BoostersPrets | None:
     """Ce qui attend le joueur dans la section Boosters (récapitulatif d'absence), ou None si les boosters
-    horaires ne sont pas encore débloqués. `nouveaux` : un créneau prêt a commencé après `depuis`.
+    horaires ne sont pas encore débloqués. `nouveaux` : un créneau prêt a commencé après `depuis`, ou un booster
+    d'écoute a été gagné depuis.
     Quelques lectures en tout (une par créneau de la réserve), quel que soit le nombre de cartes."""
     niveau = niveau_du_joueur(depot, joueur_id, reglages)
     if not deblocages.est_debloque("booster_quotidien", niveau, reglages):
@@ -258,12 +300,19 @@ def boosters_en_attente(
     prets = [d for d in creneaux_ouvrables(maintenant, niveau, reglages)
              if depot.type_du_booster(joueur_id, cle_du_creneau(d)) is None]
     prets = list({cle_du_creneau(d): d for d in prets}.values())
+    ecoute, reserve_ecoute, gagnes = 0, 0, 0
+    if deblocages.est_debloque("booster_ecoute", niveau, reglages):
+        boosters = depot.boosters_ecoute(joueur_id)
+        ecoute = sum(1 for b in boosters if not b.ouvert)
+        reserve_ecoute = stat_joueur("reserve.ecoute", niveau, reglages)
+        gagnes = sum(1 for b in boosters if depuis is not None and b.gagne_le is not None and b.gagne_le > depuis)
     return recapitulatif.BoostersPrets(
         len(prets),
         stat_joueur("reserve.boosters_du_jour", niveau, reglages),
         prochain_booster_quotidien(maintenant, niveau, reglages),
         len(depot.boosters_offerts(joueur_id)),
-        depuis is not None and any(d > depuis for d in prets),
+        depuis is not None and (any(d > depuis for d in prets) or gagnes > 0),
+        ecoute, reserve_ecoute, gagnes,
     )
 
 
@@ -290,6 +339,82 @@ def offrir_booster(depot, admin_connecte: str | None, joueur_id: str, admin_id: 
     if not est_admin(admin_connecte, admin_id):
         raise AccesRefuse("Seul l'administrateur peut offrir un booster.")
     return depot.offrir_booster(admin_connecte, joueur_id, maintenant)
+
+
+def boosters_ecoute_a_ouvrir(depot, joueur_id: str) -> list[BoosterEcoute]:
+    """Boosters d'écoute gagnés et pas encore ouverts, du plus ancien au plus récent."""
+    return [b for b in depot.boosters_ecoute(joueur_id) if not b.ouvert]
+
+
+@dataclass(frozen=True)
+class JaugeEcoute:
+    """Ce que montre l'onglet « Écoute » : boosters prêts, réserve, minutes vers le prochain et blocage."""
+
+    disponibles: int
+    reserve: int
+    minutes: int          # minutes acquises vers le prochain booster
+    minutes_par_booster: int
+    bloque: str | None    # "reserve" (réserve pleine), "jour" (plafond du jour atteint) ou None
+    par_jour: int         # boosters d'écoute gagnés au plus par jour
+
+
+def jauge_ecoute(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> JaugeEcoute:
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
+    etat, boosters = depot.etat_ecoute(joueur_id), depot.boosters_ecoute(joueur_id)
+    return JaugeEcoute(
+        sum(1 for b in boosters if not b.ouvert),
+        stat_joueur("reserve.ecoute", niveau, reglages),
+        etat.secondes // 60,
+        stat_joueur("recharge.ecoute", niveau, reglages),
+        booster_ecoute.bloque(etat, boosters, niveau, maintenant, reglages),
+        stat_joueur("boosters_par_jour.ecoute", niveau, reglages),
+    )
+
+
+def ouvrir_booster_ecoute(
+    depot, joueur_id: str, catalogue: list[Carte], reglages: dict, rng: random.Random, maintenant: datetime,
+    entites: list | None = None,
+) -> BoosterOuvert:
+    """Ouvre le plus ancien booster d'écoute gagné et pas encore ouvert (clé « ecoute:<numéro> »).
+
+    Même ouverture que les boosters horaires (`ouvrir_booster_quotidien`) : nombre de cartes (statistique
+    `cartes_par_booster.ecoute`), garanties, pitié, compteur de tirages, premier tirage, Vinyles, taps et XP
+    des cartes mise de côté, en une seule opération. La réserve « Ton écoute » est faite des écoutes de la
+    tranche qui a donné ce booster. XP du booster : `booster_ecoute.gain_xp_du_booster`. Il ne touche pas au
+    booster horaire du créneau.
+    Lève NiveauInsuffisant sous le niveau du booster d'écoute, CatalogueVide, BoosterDejaOuvert s'il n'y a
+    rien à ouvrir, BoosterEnCours si une ouverture est déjà en cours.
+    """
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
+    deblocages.exiger("booster_ecoute", niveau, reglages)
+    if not catalogue:
+        raise CatalogueVide("Le catalogue est vide : il se construit avec les écoutes des joueurs.")
+    tous = depot.boosters_ecoute(joueur_id)
+    a_ouvrir = [b for b in tous if not b.ouvert]
+    if not a_ouvrir:
+        raise BoosterDejaOuvert("Aucun booster d'écoute à ouvrir.")
+    gagne = a_ouvrir[0]
+    entites = entites if entites is not None else depot.entites_catalogue()
+    ton_ecoute = booster_ecoute.perimetre_ton_ecoute(gagne, depot.historique(joueur_id), entites, reglages)
+    pitie = bonus_pitie(boosters_sans_rarete_visee(depot, joueur_id, catalogue, reglages), reglages)
+    tirees = tirer_booster(ECOUTE, catalogue, reglages, rng, pitie, None, niveau, ton_ecoute,
+                           set(depot.collection(joueur_id)))
+    maitrises_a_l_obtention = maitrises_une_fois_obtenues(depot, joueur_id, [c.id for c in tirees], entites,
+                                                          reglages, maintenant)
+    reservees = progression.gains_par_carte(
+        [c.id for c in tirees], {c.id: c.rarete for c in tirees}, maitrises_a_l_obtention, reglages
+    )
+    bonus = vinyles.tirer_bonus(ECOUTE, reglages, rng)
+    taps = resistance.taps_du_booster(tirees, reglages, rng)  # en dernier, comme les boosters horaires
+    ouverture = depot.ouvrir_booster(
+        joueur_id, ECOUTE, gagne.cle, [c.id for c in tirees], exemplaires_max(reglages),
+        vinyles.valeurs_doublon(tirees, reglages), bonus, maintenant,
+        booster_ecoute.gain_xp_du_booster(gagne, tous, reglages), reservees, taps,
+    )
+    if ouverture is None:
+        raise BoosterDejaOuvert("Ce booster d'écoute a déjà été ouvert.")
+    return BoosterOuvert(tirees, ouverture.booster_id, ouverture.mouvements, ouverture.xp_reservee, ECOUTE, set(),
+                         ouverture.premiers_tirages, ouverture.taps)
 
 
 def niveau_du_joueur(depot, joueur_id: str, reglages: dict) -> int:

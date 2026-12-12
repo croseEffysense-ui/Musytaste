@@ -1099,3 +1099,72 @@ grant execute on function prendre_recapitulatif(uuid, text, timestamptz, timesta
 grant execute on function clore_recapitulatif(uuid, text) to service_role;
 grant execute on function avancer_recapitulatif(uuid, timestamptz) to service_role;
 -- Fin du bloc du récapitulatif d'absence.
+
+-- Booster d'écoute : minutes vers le prochain booster, boosters gagnés, import en une transaction.
+-- Migration 20261227090000_booster_ecoute.sql (même bloc).
+alter table joueurs add column if not exists ecoute_secondes int not null default 0 check (ecoute_secondes >= 0);
+alter table joueurs add column if not exists ecoute_tranche_debut timestamptz;
+alter table joueurs add column if not exists ecoute_version int not null default 0;
+
+create table if not exists boosters_ecoute (
+    joueur_id uuid not null references joueurs(id) on delete cascade,
+    numero int not null check (numero >= 1),
+    debut timestamptz not null,               -- début de la première écoute de la tranche
+    fin timestamptz not null,                 -- fin de l'écoute qui a complété la tranche
+    jour date not null,                       -- jour de jeu de « fin » (plafond de boosters par jour)
+    gagne_le timestamptz not null default now(),
+    primary key (joueur_id, numero)
+);
+alter table boosters_ecoute enable row level security;  -- seul le service (clé secrète) y accède
+
+-- Enregistre l'import d'un joueur : écoutes nouvelles, minutes vers le prochain booster et boosters gagnés.
+-- La ligne du joueur est verrouillée (for update) : deux imports au même moment passent l'un après l'autre.
+-- Si un autre import est passé depuis la lecture de l'app (version différente) ou si une écoute était déjà là,
+-- rien n'est enregistré : l'erreur « Musytaste : import concurrent » fait refaire le calcul.
+-- Rend le nombre d'écoutes ajoutées.
+create or replace function enregistrer_ecoutes_et_boosters(
+    p_joueur uuid, p_ecoutes jsonb, p_moment timestamptz, p_version int, p_secondes int,
+    p_tranche_debut timestamptz, p_boosters jsonb
+)
+returns int
+language plpgsql
+set search_path = public
+as $$
+declare
+    v_version int;
+    v_ajoutees int;
+begin
+    select ecoute_version into v_version from joueurs where id = p_joueur for update;
+    if not found or v_version <> p_version then
+        raise exception 'Musytaste : import concurrent.' using errcode = 'P0003';
+    end if;
+
+    insert into ecoutes (joueur_id, morceau_id, debut, fin, duree_ecoutee_s, duree_estimee, source, confiance, importee_le)
+    select p_joueur, e->>'morceau_id', (e->>'debut')::timestamptz, (e->>'fin')::timestamptz,
+           (e->>'duree_ecoutee_s')::real, coalesce((e->>'duree_estimee')::boolean, false), e->>'source',
+           e->>'confiance', p_moment
+    from jsonb_array_elements(coalesce(p_ecoutes, '[]'::jsonb)) as e
+    on conflict (joueur_id, morceau_id, fin) do nothing;
+    get diagnostics v_ajoutees = row_count;
+    if v_ajoutees < jsonb_array_length(coalesce(p_ecoutes, '[]'::jsonb)) then
+        raise exception 'Musytaste : import concurrent.' using errcode = 'P0003';
+    end if;
+
+    update joueurs
+        set ecoute_secondes = p_secondes, ecoute_tranche_debut = p_tranche_debut, ecoute_version = ecoute_version + 1
+        where id = p_joueur;
+
+    insert into boosters_ecoute (joueur_id, numero, debut, fin, jour, gagne_le)
+    select p_joueur, (b->>'numero')::int, (b->>'debut')::timestamptz, (b->>'fin')::timestamptz,
+           (b->>'jour')::date, p_moment
+    from jsonb_array_elements(coalesce(p_boosters, '[]'::jsonb)) as b;
+
+    return v_ajoutees;
+end;
+$$;
+
+revoke execute on function enregistrer_ecoutes_et_boosters(uuid, jsonb, timestamptz, int, int, timestamptz, jsonb)
+    from public, anon, authenticated;
+grant execute on function enregistrer_ecoutes_et_boosters(uuid, jsonb, timestamptz, int, int, timestamptz, jsonb)
+    to service_role;
+-- Fin du bloc du booster d'écoute.

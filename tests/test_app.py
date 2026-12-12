@@ -1702,3 +1702,60 @@ def test_outils_de_creation_caches_aux_autres_joueurs():
     app.run()
     assert not any(t.label == "Créer des cartes à partir des écoutes" for t in app.toggle)
     assert not any(e.label == "Journal des cartes créées" for e in app.expander)
+
+
+# --- Booster d'écoute : onglets « Horaires » et « Écoute » (section 4.1) ---
+
+BOUTON_MINUTES = "🛠️ Simuler des minutes d'écoute"
+
+
+def simuler_minutes(app: AppTest, minutes: int) -> AppTest:
+    """Outil d'aperçu de l'onglet Administrateur, puis retour à la collection."""
+    aller(app, "admin")
+    app.number_input(key="apercu_minutes_ecoute").set_value(minutes)
+    next(b for b in app.button if b.label == BOUTON_MINUTES).click().run()
+    assert not app.exception
+    return aller(app, "collection")
+
+
+def onglets_boosters(app: AppTest) -> list[str]:
+    return list(app.segmented_control(key="onglets_boosters").options)
+
+
+def test_onglets_horaires_et_ecoute_avec_leur_nombre_de_boosters():
+    app = remplir_catalogue()
+    assert onglets_boosters(app) == ["Horaires (1)", "Écoute (0)"]
+    assert app.segmented_control(key="onglets_boosters").value == "horaires"  # celui qui a un booster à ouvrir
+    simuler_minutes(app, REGLAGES["progression"]["statistiques"]["recharge"]["ecoute"]["1"])
+    assert onglets_boosters(app) == ["Horaires (1)", "Écoute (1)"]
+    assert nombre_du_titre(expander(app, "Boosters")) == 2
+
+
+def test_onglet_ecoute_jauge_et_ouverture():
+    app = remplir_catalogue()
+    simuler_minutes(app, 130)
+    app.segmented_control(key="onglets_boosters").set_value("ecoute").run()
+    assert not app.exception
+    assert any("10 / 120 min" in p.proto.text for p in app.get("progress"))
+    paquet = booster(app)
+    assert paquet["etat"] == "ferme" and paquet["theme"] == "ecoute"
+    assert paquet["nombre"] == REGLAGES["progression"]["statistiques"]["cartes_par_booster"]["ecoute"]["1"]
+    next(b for b in app.button if b.label == BOUTON_OUVRIR).click().run()
+    assert not app.exception
+    assert booster(app)["etat"] == "ouvert"
+    assert app.segmented_control(key="onglets_boosters").value == "ecoute"  # le dernier choisi reste
+    assert onglets_boosters(app) == ["Horaires (1)", "Écoute (0)"]
+    # Les cartes du booster d'écoute ne remplacent pas le choix du booster horaire.
+    app.segmented_control(key="onglets_boosters").set_value("horaires").run()
+    assert booster(app)["etat"] == "choix"
+
+
+def test_onglet_ecoute_ouvert_d_abord_s_il_est_le_seul_a_avoir_un_booster():
+    app = remplir_catalogue()
+    ouvrir(app)  # le booster horaire du créneau
+    simuler_minutes(app, 120)
+    if "onglet_boosters" in app.session_state:  # nouvelle visite : aucun onglet choisi
+        del app.session_state["onglet_boosters"]
+    app.run()
+    assert onglets_boosters(app) == ["Horaires (0)", "Écoute (1)"]
+    assert app.segmented_control(key="onglets_boosters").value == "ecoute"

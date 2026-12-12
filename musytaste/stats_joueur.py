@@ -26,6 +26,7 @@ FONCTIONS = {
     "reserve.boosters_du_jour": "booster_quotidien",
     "recharge.ecoute": "booster_ecoute",
     "reserve.ecoute": "booster_ecoute",
+    "boosters_par_jour.ecoute": "booster_ecoute",
     "echanges_par_jour": "echanges",
     "liste_souhaits_max": "liste_souhaits",
 }

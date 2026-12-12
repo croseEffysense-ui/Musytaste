@@ -10,10 +10,11 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from musytaste import journal, parcours, suppression
 from musytaste.admin import AccesRefuse, Modification
+from musytaste.booster_ecoute import PREFIXE as PREFIXE_ECOUTE, BoosterEcoute, EtatEcoute
 from musytaste.catalogue import Entite, decouper_id_carte
 from musytaste.ecoutes import EcouteHistorique
 from musytaste.progression import GainXP, XPReservee
@@ -23,7 +24,7 @@ from musytaste.vinyles import MouvementVinyles, Ouverture, SoldeInsuffisant, cle
 
 TABLES = ("joueurs", "collection", "boosters", "sessions", "artistes", "albums", "morceaux", "ecoutes",
           "jetons_spotify", "gains_xp", "xp_reservee", "mouvements_vinyles", "reglages_modifies",
-          "historique_reglages", "boosters_offerts")
+          "historique_reglages", "boosters_offerts", "boosters_ecoute")
 TABLE_DE = {"artiste": "artistes", "album": "albums", "morceau": "morceaux"}
 TAILLE_PAGE = 1000  # nombre maximal de lignes rendues par Supabase en une requête (réglage par défaut)
 # Réglage technique, pas une règle de jeu : durée pendant laquelle le catalogue et l'historique d'écoute
@@ -72,6 +73,11 @@ class FicheJoueur:
 
 class BoosterEnCours(Exception):
     """Le joueur ouvre déjà un booster : un seul à la fois."""
+
+
+class ImportConcurrent(Exception):
+    """Un autre import du même joueur est passé entre la lecture et l'enregistrement : rien n'a été enregistré,
+    le calcul est à refaire (`jeu.importer_ecoutes` le refait)."""
 
 
 # Refus des fonctions SQL de suppression et de don (repérés par leur message) → exceptions de la logique de jeu.
@@ -151,6 +157,8 @@ class DepotMemoire:
         self._offerts: list[dict] = []             # boosters offerts : id, joueur_id, offert_le
         self._comptes_supprimes: list[datetime] = []  # rappels pour l'administrateur : dates seulement
         self._retirees: set[str] = set()           # cartes retirées du catalogue par une suppression de compte
+        self._etats_ecoute: dict[str, EtatEcoute] = {}  # joueur_id -> minutes vers le prochain booster d'écoute
+        self._boosters_ecoute: list[tuple[str, BoosterEcoute]] = []  # (joueur, booster d'écoute gagné)
 
     def joueur_par_spotify(self, spotify_id: str, nom: str | None) -> str:
         joueur = self._joueurs.setdefault(spotify_id, {"id": str(uuid.uuid4()), "cree_le": datetime.now(timezone.utc)})
@@ -330,6 +338,32 @@ class DepotMemoire:
 
     def historique(self, joueur_id: str) -> list[EcouteHistorique]:
         return sorted((e for (joueur, _, _), e in self._ecoutes.items() if joueur == joueur_id), key=lambda e: e.debut)
+
+    def etat_ecoute(self, joueur_id: str) -> EtatEcoute:
+        """Minutes acquises vers le prochain booster d'écoute (en secondes), début de la tranche, version."""
+        return self._etats_ecoute.get(joueur_id, EtatEcoute())
+
+    def boosters_ecoute(self, joueur_id: str) -> list[BoosterEcoute]:
+        """Boosters d'écoute gagnés par le joueur, du plus ancien au plus récent, `ouvert` rempli."""
+        ouverts = {b["cle"] for b in self._boosters if b["joueur_id"] == joueur_id}
+        return [replace(b, ouvert=b.cle in ouverts) for j, b in self._boosters_ecoute if j == joueur_id]
+
+    def enregistrer_ecoutes_et_boosters(
+        self, joueur_id: str, ecoutes: list[EcouteHistorique], moment: datetime, avant: EtatEcoute,
+        apres: EtatEcoute, gagnes: list[BoosterEcoute],
+    ) -> int:
+        """En une seule opération : écoutes nouvelles, minutes vers le prochain booster d'écoute et boosters
+        gagnés. Lève ImportConcurrent (rien n'est enregistré) si un autre import est passé depuis la lecture
+        de `avant` ou si une de ces écoutes est déjà dans l'historique. Rend le nombre d'écoutes ajoutées."""
+        with self._verrou:
+            if self.etat_ecoute(joueur_id).version != avant.version or any(
+                (joueur_id, e.morceau_id, e.fin) in self._ecoutes for e in ecoutes
+            ):
+                raise ImportConcurrent("Un autre import vient de passer.")
+            ajoutees = self.enregistrer_ecoutes(joueur_id, ecoutes, moment)
+            self._etats_ecoute[joueur_id] = replace(apres, version=avant.version + 1)
+            self._boosters_ecoute += [(joueur_id, replace(b, gagne_le=moment)) for b in gagnes]
+            return ajoutees
 
     def enregistrer_jeton_spotify(self, joueur_id: str, jeton: str) -> None:
         ligne = self._jetons_spotify.setdefault(joueur_id, {"dernier_import_le": None})
@@ -641,10 +675,11 @@ class DepotMemoire:
         for cle in [c for c, (j, _) in self._sessions.items() if j == joueur_id]:
             del self._sessions[cle]
         for table in (self._jetons_spotify, self._import_auto, self._pseudos, self._xp, self._vinyles, self._etapes,
-                      self._niveaux_annonces, self._recaps):
+                      self._niveaux_annonces, self._recaps, self._etats_ecoute):
             table.pop(joueur_id, None)
         self._boosters = [b for b in self._boosters if b["joueur_id"] != joueur_id]
         self._offerts = [o for o in self._offerts if o["joueur_id"] != joueur_id]
+        self._boosters_ecoute = [(j, b) for j, b in self._boosters_ecoute if j != joueur_id]
         self._gains_xp = [g for g in self._gains_xp if g["joueur_id"] != joueur_id]
         self._xp_reservee = [(j, r) for j, r in self._xp_reservee if j != joueur_id]
         self._mouvements = [(j, m) for j, m in self._mouvements if j != joueur_id]
@@ -694,6 +729,7 @@ class DepotMemoire:
                 "reglages_modifies": len(self._reglages),
                 "historique_reglages": len(self._historique_reglages),
                 "comptes_supprimes": len(self._comptes_supprimes),
+                "boosters_ecoute": len(self._boosters_ecoute),
             },
         )
 
@@ -954,6 +990,66 @@ class DepotSupabase:
             )
             for l in lignes
         ]
+
+    def etat_ecoute(self, joueur_id: str) -> EtatEcoute:
+        """Colonnes `joueurs.ecoute_*` (migration 20261227090000_booster_ecoute.sql)."""
+        reponse = (self.db.table("joueurs").select("ecoute_secondes, ecoute_tranche_debut, ecoute_version")
+                   .eq("id", joueur_id).limit(1).execute())
+        if not reponse.data:
+            return EtatEcoute()
+        ligne = reponse.data[0]
+        debut = ligne.get("ecoute_tranche_debut")
+        return EtatEcoute(ligne.get("ecoute_secondes") or 0, datetime.fromisoformat(debut) if debut else None,
+                          ligne.get("ecoute_version") or 0)
+
+    def boosters_ecoute(self, joueur_id: str) -> list[BoosterEcoute]:
+        """Table `boosters_ecoute` ; un booster est ouvert quand sa clé « ecoute:<numero> » est dans `boosters`."""
+        lignes = (self.db.table("boosters_ecoute").select("numero, debut, fin, jour, gagne_le")
+                  .eq("joueur_id", joueur_id).order("numero").execute().data or [])
+        ouverts = {l["cle"] for l in (self.db.table("boosters").select("cle").eq("joueur_id", joueur_id)
+                                      .like("cle", f"{PREFIXE_ECOUTE}%").execute().data or [])}
+        return [
+            BoosterEcoute(
+                l["numero"], datetime.fromisoformat(l["debut"]), datetime.fromisoformat(l["fin"]),
+                date.fromisoformat(l["jour"]), datetime.fromisoformat(l["gagne_le"]) if l.get("gagne_le") else None,
+                ouvert=f"{PREFIXE_ECOUTE}{l['numero']}" in ouverts,
+            )
+            for l in lignes
+        ]
+
+    def enregistrer_ecoutes_et_boosters(
+        self, joueur_id: str, ecoutes: list[EcouteHistorique], moment: datetime, avant: EtatEcoute,
+        apres: EtatEcoute, gagnes: list[BoosterEcoute],
+    ) -> int:
+        """Fonction SQL `enregistrer_ecoutes_et_boosters` : écoutes, minutes et boosters d'écoute gagnés en une
+        transaction, la ligne du joueur verrouillée. Lève ImportConcurrent si la version a changé ou si une
+        écoute était déjà là (rien n'est enregistré). Rend le nombre d'écoutes ajoutées."""
+        try:
+            reponse = self.db.rpc("enregistrer_ecoutes_et_boosters", {
+                "p_joueur": joueur_id,
+                "p_ecoutes": [
+                    {"morceau_id": e.morceau_id, "debut": e.debut.isoformat(), "fin": e.fin.isoformat(),
+                     "duree_ecoutee_s": e.duree_ecoutee_s, "duree_estimee": e.duree_estimee, "source": e.source,
+                     "confiance": e.confiance}
+                    for e in ecoutes
+                ],
+                "p_moment": moment.isoformat(), "p_version": avant.version, "p_secondes": apres.secondes,
+                "p_tranche_debut": apres.tranche_debut.isoformat() if apres.tranche_debut else None,
+                "p_boosters": [
+                    {"numero": b.numero, "debut": b.debut.isoformat(), "fin": b.fin.isoformat(), "jour": b.jour.isoformat()}
+                    for b in gagnes
+                ],
+            }).execute()
+        except Exception as erreur:  # noqa: BLE001 — seul le conflit d'import est traduit
+            if "Musytaste : import concurrent" in str(erreur):
+                raise ImportConcurrent("Un autre import vient de passer.") from erreur
+            raise
+        finally:
+            with self._verrou_cache:
+                self._cache_historique.pop(joueur_id, None)
+        if reponse.data is None:
+            raise ImportConcurrent("Un autre import vient de passer.")
+        return int(reponse.data)
 
     def enregistrer_jeton_spotify(self, joueur_id: str, jeton: str) -> None:
         self.db.table("jetons_spotify").upsert(

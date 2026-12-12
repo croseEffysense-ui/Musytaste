@@ -64,7 +64,7 @@ from musytaste.chiffrement import CleInvalide, Coffre
 from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
 from musytaste.depot import DepotIndisponible, DepotMemoire, DepotSupabase, EtatBase
-from musytaste.ecoutes import ecoutes_simulees
+from musytaste.ecoutes import ecoutes_simulees, ecoutes_simulees_continues
 from musytaste.jeu import (
     BoosterDejaOuvert,
     BoosterEnCours,
@@ -99,6 +99,7 @@ PRESENTATION_BOOSTERS = {
     jeu.CATALOGUE_COMMUN: {"titre": "Catalogue commun", "logo": "🌍", "theme": "commun"},
     jeu.ANCIEN_QUOTIDIEN: {"titre": "Booster horaire", "logo": "🎴", "theme": "commun"},
     "demo": {"titre": "Booster démo", "logo": "🎴", "theme": "demo"},
+    jeu.ECOUTE: {"titre": "Booster d'écoute", "logo": "🎵", "theme": "ecoute"},
 }
 
 # Onglets de la navigation : clé → libellé du bouton (icônes Material intégrées à Streamlit).
@@ -537,6 +538,8 @@ def suite_import(resultat) -> str:
     if resultat.ecoutes_au_dela_du_plafond:
         texte += (f" {resultat.ecoutes_au_dela_du_plafond} écoute(s) de plus créeraient trop de cartes pour "
                   "aujourd'hui : elles seront reprises demain si Spotify les renvoie encore.")
+    if resultat.boosters_ecoute_gagnes:
+        texte += f" 🎵 {resultat.boosters_ecoute_gagnes} booster(s) d'écoute gagné(s)."
     return texte
 
 
@@ -631,6 +634,18 @@ def simuler_ecoutes(joueur_id: str, pendant_la_visite: bool = True) -> None:
     demander_synchro_xp()
 
 
+def simuler_minutes_d_ecoute(joueur_id: str, minutes: int) -> None:
+    """Outil d'aperçu : `minutes` d'écoutes fictives valides, à la suite, finissant maintenant, importées comme
+    une visite (booster d'écoute : une tranche de `recharge.ecoute` minutes donne un booster)."""
+    maintenant = datetime.now(timezone.utc)
+    connus = {e.id for e in depot().entites_catalogue() if e.categorie == "morceau"}
+    ecoutes = ecoutes_simulees_continues(REGLAGES, random.Random(), maintenant, minutes, depot().historique(joueur_id), connus)
+    resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
+    st.session_state["import_message"] = message_import(resultat, f"{minutes} min d'écoute fictive simulées")
+    apres_import_en_visite(joueur_id, maintenant)
+    demander_synchro_xp()
+
+
 def simuler_une_absence(joueur_id: str) -> None:
     """Outil d'aperçu : des écoutes fictives arrivent « pendant l'absence », puis le joueur « revient » : le
     récapitulatif est recalculé comme à une nouvelle visite."""
@@ -658,9 +673,21 @@ def outils_apercu() -> None:
             if st.button("🛠️ Simuler une absence"):
                 simuler_une_absence(joueur_id)
                 st.rerun()
+            outils_ecoute(joueur_id)
             outils_parcours(joueur_id)
             outils_xp(joueur_id)
             outils_vinyles(joueur_id)
+
+
+def outils_ecoute(joueur_id: str) -> None:
+    """Booster d'écoute : des minutes d'écoute fictive, valides et à la suite (120 par défaut au niveau 1)."""
+    par_booster = stats_joueur.stat_joueur("recharge.ecoute", niveau_affiche(joueur_id) or 1, REGLAGES)
+    st.caption(f"Booster d'écoute : un booster toutes les {par_booster} min d'écoute valide.")
+    minutes = st.number_input("Minutes d'écoute à simuler", min_value=1, value=par_booster, step=10,
+                              key="apercu_minutes_ecoute")
+    if st.button("🛠️ Simuler des minutes d'écoute"):
+        simuler_minutes_d_ecoute(joueur_id, int(minutes))
+        st.rerun()
 
 
 NOMS_ETAPES = {
@@ -1651,6 +1678,9 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
                    offert: int | None = None) -> None:
     """Déclenché par le glissement sur le paquet ou par le bouton « Ouvrir sans glisser ».
     `offert` : booster offert par l'administrateur, ouvert à la place du booster horaire."""
+    if type_booster == jeu.ECOUTE and joueur_id is not None:
+        ouvrir_booster_d_ecoute(joueur_id, cartes_du_jeu, maintenant)
+        return
     if joueur_id is None:
         # Mode démo (jeu fictif de musytaste.demo) : rien n'est lu ni écrit dans la base, ni XP, ni Vinyles,
         # ni compteur de tirages, ni « premier tirage ».
@@ -1678,6 +1708,29 @@ def ouvrir_booster(joueur_id: str | None, cartes_du_jeu: list, maintenant: datet
         st.info(MESSAGE_CATALOGUE_VIDE)
     except deblocages.NiveauInsuffisant as erreur:
         st.warning(f"Les boosters horaires se débloquent au niveau {erreur.niveau_requis} "
+                   f"(vous êtes niveau {erreur.niveau}).")
+
+
+def ouvrir_booster_d_ecoute(joueur_id: str, cartes_du_jeu: list, maintenant: datetime) -> None:
+    """Ouvre le plus ancien booster d'écoute gagné ; ses cartes s'affichent dans l'onglet « Écoute »."""
+    try:
+        garder_booster(jeu.ouvrir_booster_ecoute(
+            depot(), joueur_id, cartes_du_jeu, REGLAGES, random.Random(), maintenant, entites=entites_du_catalogue(),
+        ))
+        st.session_state[ONGLET_BOOSTERS] = jeu.ECOUTE
+        demander_synchro_xp()
+        premier_booster_ouvert(joueur_id)
+        st.rerun()
+    except BoosterDejaOuvert:
+        st.warning("Aucun booster d'écoute à ouvrir : le prochain arrive avec vos minutes d'écoute.")
+    except BoosterEnCours:
+        st.warning("Un booster est déjà en cours d'ouverture.")
+    except CarteRetiree:
+        st.warning("Le catalogue vient de changer : une carte de ce booster a été retirée. Ouvrez-le à nouveau.")
+    except CatalogueVide:
+        st.info(MESSAGE_CATALOGUE_VIDE)
+    except deblocages.NiveauInsuffisant as erreur:
+        st.warning(f"Le booster d'écoute se débloque au niveau {erreur.niveau_requis} "
                    f"(vous êtes niveau {erreur.niveau}).")
 
 
@@ -1758,19 +1811,80 @@ def paquet_a_ouvrir(joueur_id: str | None, type_booster: str, cartes_du_jeu: lis
 LARGEUR_BOOSTER = 704  # px : le booster garde sa taille de page étroite dans la collection, affichée en large
 
 
+ONGLET_BOOSTERS = "onglet_boosters"  # dernier onglet de la section Boosters choisi pendant la visite
+HORAIRES = "horaires"
+
+
+def jauge_ecoute(joueur_id: str | None, maintenant: datetime) -> jeu.JaugeEcoute | None:
+    """État du booster d'écoute du joueur, ou None (visiteur, niveau trop bas, base injoignable)."""
+    if joueur_id is None or not deblocages.est_debloque("booster_ecoute", niveau_affiche(joueur_id) or 1, REGLAGES):
+        return None
+    try:
+        return jeu.jauge_ecoute(depot(), joueur_id, maintenant, REGLAGES)
+    except Exception:  # noqa: BLE001 — base injoignable ou migration du booster d'écoute pas encore lancée
+        return None
+
+
+def onglet_par_defaut(horaires: int, ecoute: int) -> str:
+    """Le dernier choisi pendant la visite ; sinon celui qui a un booster à ouvrir, « Horaires » d'abord."""
+    return st.session_state.get(ONGLET_BOOSTERS) or (jeu.ECOUTE if ecoute and not horaires else HORAIRES)
+
+
+def onglets_boosters(horaires: int, ecoute: int) -> str:
+    """« Horaires (N) » · « Écoute (M) » : boutons côte à côte, même sur téléphone. Le choix est recopié hors
+    du widget, que Streamlit oublie quand la section n'est pas affichée."""
+    st.session_state["onglets_boosters"] = onglet_par_defaut(horaires, ecoute)
+    noms = {HORAIRES: f"Horaires ({horaires})", jeu.ECOUTE: f"Écoute ({ecoute})"}
+
+    def garder_le_choix() -> None:  # avant le réaffichage : le choix touché remplace le précédent
+        st.session_state[ONGLET_BOOSTERS] = st.session_state["onglets_boosters"]
+
+    return st.segmented_control("Boosters", list(noms), key="onglets_boosters", required=True, on_change=garder_le_choix,
+                                format_func=noms.get, label_visibility="collapsed", width="stretch")
+
+
 def section_boosters(joueur_id: str | None, cartes_du_jeu: list) -> None:
     """En haut de la collection : ouverte s'il y a un booster à ouvrir ou des cartes à retourner, fermée
     pendant l'attente du suivant. Sa clé suit cet état : le choix du joueur (replier, déplier) est gardé
-    tant que l'état ne change pas, puis la section reprend son état par défaut."""
+    tant que l'état ne change pas, puis la section reprend son état par défaut.
+    Booster d'écoute débloqué : deux onglets, « Horaires » et « Écoute »."""
     maintenant = datetime.now(timezone.utc)
     nombre, choix = boosters_du_jour_disponibles(joueur_id, cartes_du_jeu, maintenant)
     disponible = nombre > 0
     offerts = boosters_offerts(joueur_id) if cartes_du_jeu else []
-    etat = "a_ouvrir" if disponible or offerts else "ouvert" if st.session_state.get("booster") else "attente"
-    titre = f"Boosters ({nombre + len(offerts)})" if joueur_id else "Booster démo"
+    jauge = jauge_ecoute(joueur_id, maintenant) if cartes_du_jeu else None
+    ecoute = jauge.disponibles if jauge else 0
+    etat = "a_ouvrir" if disponible or offerts or ecoute else "ouvert" if st.session_state.get("booster") else "attente"
+    titre = f"Boosters ({nombre + len(offerts) + ecoute})" if joueur_id else "Booster démo"
     with st.expander(titre, expanded=etat != "attente", key=f"boosters_{etat}"):
         with st.container(width=LARGEUR_BOOSTER):
-            contenu_boosters(joueur_id, cartes_du_jeu, maintenant, disponible, choix, offerts)
+            if jauge is not None and onglets_boosters(nombre + len(offerts), ecoute) == jeu.ECOUTE:
+                contenu_ecoute(joueur_id, cartes_du_jeu, maintenant, jauge)
+            else:
+                contenu_boosters(joueur_id, cartes_du_jeu, maintenant, disponible, choix, offerts)
+
+
+def contenu_ecoute(joueur_id: str, cartes_du_jeu: list, maintenant: datetime, jauge: jeu.JaugeEcoute) -> None:
+    """Onglet « Écoute » : boosters prêts et réserve, paquet à déchirer ou cartes à retourner, puis la jauge
+    des minutes vers le prochain booster."""
+    booster = st.session_state.get("booster")
+    affiche = booster if getattr(booster, "type_booster", None) == jeu.ECOUTE else None
+    st.markdown(f"🎵 **Boosters d'écoute prêts : {jauge.disponibles} / {jauge.reserve}**")
+    if affiche:
+        cartes_du_booster(joueur_id)
+        if jauge.disponibles and st.button(f"🎵 Ouvrir le booster d'écoute suivant ({jauge.disponibles})", type="primary"):
+            st.session_state.pop("booster", None)
+            st.rerun()
+    elif jauge.disponibles:
+        paquet_a_ouvrir(joueur_id, jeu.ECOUTE, cartes_du_jeu, maintenant, [])
+    st.progress(min(1.0, jauge.minutes / jauge.minutes_par_booster),
+                text=f"Prochain booster : {jauge.minutes} / {jauge.minutes_par_booster} min")
+    if jauge.bloque == "reserve":
+        st.caption("Réserve pleine : ouvrez un booster d'écoute pour que vos minutes comptent à nouveau.")
+    elif jauge.bloque == "jour":
+        st.caption(f"Plafond atteint pour aujourd'hui ({jauge.par_jour} boosters d'écoute) : vos minutes comptent à nouveau à minuit.")
+    else:
+        st.caption(f"Un booster toutes les {jauge.minutes_par_booster} min d'écoute, {jauge.par_jour} par jour au plus.")
 
 
 def contenu_boosters(
@@ -1781,6 +1895,8 @@ def contenu_boosters(
     debug de l'aperçu. `choix` : type du booster horaire déjà ouvert dans le créneau en cours.
     `offerts` : boosters offerts par l'administrateur, ouverts après le booster horaire, au même choix."""
     booster = st.session_state.get("booster")
+    if getattr(booster, "type_booster", None) == jeu.ECOUTE:
+        booster = None  # ses cartes sont dans l'onglet « Écoute »
     offerts = offerts or []
     # Booster offert : proposé quand le booster horaire est ouvert et qu'aucune carte n'est affichée.
     offert = offerts[0] if offerts and not disponible and not booster else None

@@ -1187,7 +1187,8 @@ def _autres(reste: int) -> str:
 
 
 def attente_html(boosters: BoostersPrets, maintenant: datetime) -> str:
-    """« Ce qui vous attend » : boosters horaires prêts et réserve, prochaine recharge, boosters offerts."""
+    """« Ce qui vous attend » : boosters horaires prêts et réserve, prochaine recharge, boosters offerts, boosters
+    d'écoute gagnés pendant l'absence et prêts (une fois débloqués)."""
     lignes = []
     if boosters.horaires:
         lignes.append(f"{_pluriel(boosters.horaires, 'booster horaire prêt', 'boosters horaires prêts')} "
@@ -1198,6 +1199,12 @@ def attente_html(boosters: BoostersPrets, maintenant: datetime) -> str:
         lignes.append(f"Prochaine recharge dans {duree_restante((boosters.prochain - maintenant).total_seconds())}")
     if boosters.offerts:
         lignes.append(_pluriel(boosters.offerts, "booster offert", "boosters offerts"))
+    if boosters.reserve_ecoute:
+        if boosters.ecoute_gagnes:
+            lignes.append(f"🎵 {_pluriel(boosters.ecoute_gagnes, 'booster d’écoute gagné', 'boosters d’écoute gagnés')} "
+                          "pendant votre absence")
+        lignes.append(f"{_pluriel(boosters.ecoute, 'booster d’écoute prêt', 'boosters d’écoute prêts')} "
+                      f"(réserve : {nombre(boosters.reserve_ecoute)})")
     return '<div class="mt-recap-titre">🎁 Ce qui vous attend</div>' + "".join(
         f'<div class="mt-recap-note">{html.escape(l)}</div>' for l in lignes)
 

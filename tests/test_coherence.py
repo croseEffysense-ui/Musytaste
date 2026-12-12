@@ -104,8 +104,20 @@ def test_chaque_type_de_booster_a_son_bonus():
     assert "evenement" in coherence.vinyles(reglages)[0]
 
 
-def test_booster_d_ecoute_plein_rendement_sous_le_maximum():
-    assert coherence.boosters_d_ecoute(modifie(boosters__ecoute__max_par_jour=3))
+def test_booster_d_ecoute_a_ses_statistiques_et_ses_sources():
+    assert coherence.boosters_d_ecoute(REGLAGES) == []
+    sans = copy.deepcopy(REGLAGES)
+    del sans["progression"]["statistiques"]["boosters_par_jour"]["ecoute"]
+    assert "boosters_par_jour.ecoute" in coherence.boosters_d_ecoute(sans)[0]
+    assert "historique" in coherence.boosters_d_ecoute(
+        modifie(anti_triche__confiance__historique__compte_pour_booster_ecoute=0))[0]
+
+
+def test_xp_des_boosters_d_ecoute_sous_le_plafond_du_niveau_1():
+    """Section 6.1 : les boosters d'écoute qui rapportent de l'XP ne dépassent pas ceux gagnés par jour au niveau 1."""
+    plafond = REGLAGES["progression"]["statistiques"]["boosters_par_jour"]["ecoute"]["1"]
+    assert coherence.xp(modifie(progression__xp__booster_ecoute_max_par_jour=plafond)) == []
+    assert "boosters_par_jour.ecoute" in coherence.xp(modifie(progression__xp__booster_ecoute_max_par_jour=plafond + 1))[0]
 
 
 def test_tirage_usure_et_pitie():

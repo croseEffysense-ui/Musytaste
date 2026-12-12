@@ -64,11 +64,14 @@ class BoostersPrets:
     reserve: int                  # nombre de boosters horaires que la réserve peut garder
     prochain: datetime | None     # début du créneau suivant
     offerts: int = 0              # boosters offerts par l'administrateur, pas encore ouverts
-    nouveaux: bool = False        # un booster horaire est devenu prêt pendant la période
+    nouveaux: bool = False        # un booster horaire est devenu prêt, ou un booster d'écoute gagné, pendant la période
+    ecoute: int = 0               # boosters d'écoute prêts à ouvrir
+    reserve_ecoute: int = 0       # nombre de boosters d'écoute que la réserve peut garder (0 : pas débloqué)
+    ecoute_gagnes: int = 0        # boosters d'écoute gagnés pendant la période
 
     @property
     def a_ouvrir(self) -> int:
-        return self.horaires + self.offerts
+        return self.horaires + self.offerts + self.ecoute
 
 
 @dataclass(frozen=True)

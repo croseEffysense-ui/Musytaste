@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from musytaste import collection, deblocages, maitrise, parcours, progression, resistance, sessions, stickers, vinyles
+from musytaste import collection, deblocages, maitrise, parcours, progression, recapitulatif, resistance, sessions, stickers, vinyles
 from musytaste import pseudo as pseudos
 from musytaste.admin import AccesRefuse, est_admin
 from musytaste.booster import atteint_rarete_visee, bonus_pitie, tirer_booster
@@ -147,7 +147,7 @@ def importer_ecoutes(
     if not creation_active(reglages):
         connus = {e.id for e in depot.entites_catalogue() if e.categorie == "morceau"}
         gardees = [e for e in valides if e.morceau.id in connus]
-        ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in gardees])
+        ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in gardees], maintenant)
         return ResultatImport(0, ajoutees, len(valides) - len(gardees))
     rng = rng or random.Random()
     niveau = niveau_du_joueur(depot, joueur_id, reglages)
@@ -165,7 +165,7 @@ def importer_ecoutes(
             prevues.update(nouvelles)
             place -= len(nouvelles)
     crees = depot.enregistrer_lot(lot_depuis_ecoutes(acceptees, reglages, rng), joueur_id, maintenant) if acceptees else 0
-    ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in acceptees])
+    ajoutees = depot.enregistrer_ecoutes(joueur_id, [EcouteHistorique.depuis(e) for e in acceptees], maintenant)
     obtenues = obtenir_a_la_creation(depot, joueur_id, prevues, niveau, reglages, rng, maintenant) if crees else ()
     return ResultatImport(crees, ajoutees, 0, len(valides) - len(acceptees), obtenues)
 
@@ -244,6 +244,27 @@ def prochain_booster_quotidien(maintenant: datetime, niveau: int, reglages: dict
     debut = debut_du_creneau(maintenant, niveau, reglages)
     jours, heure = divmod(debut.hour + recharge, 24)  # en heures locales : juste aux changements d'heure
     return datetime.combine(debut.date() + timedelta(days=jours), time(heure), debut.tzinfo)
+
+
+def boosters_en_attente(
+    depot, joueur_id: str, maintenant: datetime, reglages: dict, depuis: datetime | None = None,
+) -> recapitulatif.BoostersPrets | None:
+    """Ce qui attend le joueur dans la section Boosters (récapitulatif d'absence), ou None si les boosters
+    horaires ne sont pas encore débloqués. `nouveaux` : un créneau prêt a commencé après `depuis`.
+    Quelques lectures en tout (une par créneau de la réserve), quel que soit le nombre de cartes."""
+    niveau = niveau_du_joueur(depot, joueur_id, reglages)
+    if not deblocages.est_debloque("booster_quotidien", niveau, reglages):
+        return None
+    prets = [d for d in creneaux_ouvrables(maintenant, niveau, reglages)
+             if depot.type_du_booster(joueur_id, cle_du_creneau(d)) is None]
+    prets = list({cle_du_creneau(d): d for d in prets}.values())
+    return recapitulatif.BoostersPrets(
+        len(prets),
+        stat_joueur("reserve.boosters_du_jour", niveau, reglages),
+        prochain_booster_quotidien(maintenant, niveau, reglages),
+        len(depot.boosters_offerts(joueur_id)),
+        depuis is not None and any(d > depuis for d in prets),
+    )
 
 
 def choix_du_jour(depot, joueur_id: str, maintenant: datetime, reglages: dict) -> str | None:

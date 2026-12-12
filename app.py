@@ -36,6 +36,7 @@ from interface import (
     carte_annotee_html,
     carte_html,
     carte_inconnue_html,
+    case_recap_html,
     carte_vinyles_html,
     chiffres_cles_html,
     comment_gagner,
@@ -43,6 +44,7 @@ from interface import (
     echapper_markdown,
     effets_suppression,
     grille_html,
+    legende_progression,
     legende_paliers,
     legende_raretes,
     ligne_filtres_html,
@@ -52,10 +54,12 @@ from interface import (
     paliers_html,
     profil_html,
     provenance,
+    RECAP_CARTES_MAX,
+    recapitulatif_html,
     tableau_rarete_type_html,
 )
 from musytaste import admin, collection, deblocages, demo, jeu, parcours, progression, resistance, sessions, spotify
-from musytaste import booster as boosters, import_auto, montee_niveau, statistiques, stats_joueur, suppression
+from musytaste import booster as boosters, import_auto, montee_niveau, recapitulatif, statistiques, stats_joueur, suppression
 from musytaste.chiffrement import CleInvalide, Coffre
 from musytaste.admin import AccesRefuse
 from musytaste.catalogue import CATEGORIES_DYNAMIQUES, cartes, cartes_liees
@@ -107,6 +111,9 @@ ONGLETS = {
 # Réglage technique, pas une règle de jeu : un joueur supprimé ailleurs (autre onglet, administrateur)
 # est déconnecté au plus tard après ce délai, quand sa session n'est plus en base.
 VERIFICATION_SESSION_S = 60
+# Réglage technique, pas une règle de jeu : un récapitulatif d'absence affiché dans un onglet n'est pas
+# montré par un autre pendant ce délai ; jamais fermé (onglet quitté), il revient ensuite.
+BAIL_RECAPITULATIF_S = 600
 LECTURES: dict = {}  # vidé à chaque affichage : la page entière est réexécutée à chaque clic
 FENETRE = {"ouverte": False}  # Streamlit n'ouvre qu'une fenêtre (st.dialog) par affichage
 
@@ -251,10 +258,12 @@ def catalogue() -> list:
 
 
 def premiers_tirages(joueur_id: str | None) -> set[str]:
-    """Cartes que ce joueur a été le premier à tirer."""
+    """Cartes que ce joueur a été le premier à tirer, calculées une seule fois par affichage."""
     if joueur_id is None:
         return set()
-    return {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id}
+    if LECTURES.get("premiers", (None,))[0] != joueur_id:
+        LECTURES["premiers"] = (joueur_id, {e.carte_id for e in entites_du_catalogue() if e.premier_tirage_par == joueur_id})
+    return LECTURES["premiers"][1]
 
 
 def collection_du_joueur(joueur_id: str) -> tuple[dict, dict]:
@@ -292,6 +301,20 @@ def phares_du_joueur(joueur_id: str | None) -> dict:
     return LECTURES["phares"]
 
 
+def tuile_de_carte(carte, exemplaires: dict, nouvelle: bool = False) -> str:
+    """Une carte rendue comme dans « Ma collection » : palier, jauge, phares et gommettes (« 1er » : le joueur
+    a été le premier de tous à la tirer ; « New » ou « ×2 »). Grisée si le joueur ne l'a pas."""
+    joueur_id = st.session_state.get("joueur_id")
+    maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
+    possedee = carte.id in exemplaires
+    return carte_html(
+        carte, possedee=possedee, premier=possedee and carte.id in premiers_tirages(joueur_id),
+        exemplaires=exemplaires.get(carte.id, 1), maitrise=maitrises.get(carte.id),
+        progression=collection.progression_maitrise(maitrises.get(carte.id)),
+        phares=phares.get(carte.id) if possedee else None, reglages=REGLAGES, nouvelle=nouvelle,
+    )
+
+
 def afficher_cartes(
     cartes, exemplaires: dict, cle: str, classe: str = "mt-grille", inconnues: list = ()
 ) -> str | None:
@@ -300,18 +323,9 @@ def afficher_cartes(
 
     `inconnues` (déjà masquées, `musytaste.collection`) suivent sous leur clé opaque : un toucher rend
     leur vrai identifiant, qui n'est jamais envoyé au navigateur."""
-    joueur_id = st.session_state.get("joueur_id")
-    maitrises, phares = maitrises_du_joueur(joueur_id), phares_du_joueur(joueur_id)
-    premiers = premiers_tirages(joueur_id)  # gommette « 1er » : le joueur a été le premier de tous à la tirer
     touchee = composant_grille.grille_cliquable(
-        [
-            (c.id, carte_html(c, possedee=c.id in exemplaires, premier=c.id in exemplaires and c.id in premiers,
-                              exemplaires=exemplaires.get(c.id, 1),
-                              maitrise=maitrises.get(c.id),
-                              progression=collection.progression_maitrise(maitrises.get(c.id)),
-                              phares=phares.get(c.id) if c.id in exemplaires else None, reglages=REGLAGES))
-            for c in cartes
-        ] + [(i.carte.id, carte_inconnue_html(i, REGLAGES)) for i in inconnues],
+        [(c.id, tuile_de_carte(c, exemplaires)) for c in cartes]
+        + [(i.carte.id, carte_inconnue_html(i, REGLAGES)) for i in inconnues],
         cle,
         classe,
     )
@@ -543,6 +557,7 @@ def importer_depuis_spotify(jeton: str, joueur_id: str) -> None:
         ecoutes = spotify.ecoutes_au_format_commun(jeton, REGLAGES)
         resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
         depot().noter_import_spotify(joueur_id, maintenant)
+        apres_import_en_visite(joueur_id, maintenant)
         if resultat.ecoutes_ajoutees or resultat.cartes_obtenues:
             demander_synchro_xp()  # paliers de maîtrise, XP des cartes obtenues à leur création
         if resultat.ecoutes_ajoutees or resultat.elements_crees or resultat.ecoutes_au_dela_du_plafond:
@@ -568,6 +583,7 @@ def import_automatique(conf: dict) -> None:
         return
     resultat = etat.resultat
     if resultat.ecoutes_ajoutees or resultat.elements_crees:
+        apres_import_en_visite(joueur_id, maintenant)
         st.session_state["import_toast"] = (
             f"{resultat.ecoutes_ajoutees} nouvelle(s) écoute(s) importée(s)"
             + (f", {resultat.elements_crees} carte(s) créée(s)" if resultat.elements_crees else "")
@@ -603,12 +619,24 @@ def connecter(joueur_id: str) -> None:
     st.session_state.pop("deconnecte", None)
 
 
-def simuler_ecoutes(joueur_id: str) -> None:
+def simuler_ecoutes(joueur_id: str, pendant_la_visite: bool = True) -> None:
+    """Écoutes fictives importées maintenant. `pendant_la_visite` faux : comme si elles avaient été importées
+    pendant une absence (outil « Simuler une absence ») : elles iront dans le récapitulatif."""
     maintenant = datetime.now(timezone.utc)
     ecoutes = ecoutes_simulees(REGLAGES, random.Random(), maintenant)
     resultat = importer_ecoutes(depot(), joueur_id, ecoutes, REGLAGES, maintenant)
-    st.session_state["import_message"] = message_import(resultat, f"{len(ecoutes)} écoutes fictives simulées")
+    if pendant_la_visite:
+        st.session_state["import_message"] = message_import(resultat, f"{len(ecoutes)} écoutes fictives simulées")
+        apres_import_en_visite(joueur_id, maintenant)
     demander_synchro_xp()
+
+
+def simuler_une_absence(joueur_id: str) -> None:
+    """Outil d'aperçu : des écoutes fictives arrivent « pendant l'absence », puis le joueur « revient » : le
+    récapitulatif est recalculé comme à une nouvelle visite."""
+    simuler_ecoutes(joueur_id, pendant_la_visite=False)
+    fermer_recapitulatif()
+    st.session_state.pop("recap_evalue", None)
 
 
 def outils_apercu() -> None:
@@ -625,6 +653,11 @@ def outils_apercu() -> None:
             st.session_state["ecran"] = "compte"
             st.rerun()
         if joueur_id := st.session_state.get("joueur_id"):
+            st.caption("Retour après une absence : des écoutes fictives arrivent, puis le récapitulatif s'ouvre "
+                       "comme à une nouvelle visite.")
+            if st.button("🛠️ Simuler une absence"):
+                simuler_une_absence(joueur_id)
+                st.rerun()
             outils_parcours(joueur_id)
             outils_xp(joueur_id)
             outils_vinyles(joueur_id)
@@ -891,6 +924,8 @@ def annoncer_montee_de_niveau(ecran: str) -> None:
     etat = etat_du_joueur(joueur_id) if joueur_id else None
     if etat is None or FENETRE["ouverte"] or etat.niveau == niveau_deja_annonce(joueur_id):
         return
+    if "recap" in st.session_state:  # le récapitulatif d'absence passe avant
+        return
     try:
         deja = depot().niveau_annonce(joueur_id)
         st.session_state["niveau_annonce"] = (joueur_id, deja)
@@ -923,6 +958,145 @@ def fenetre_montee_niveau(avant: int, apres: int) -> None:
     if st.button("Fermer", type="primary", width="stretch", key="montee_fermer"):
         fermer_montee_niveau()
         st.rerun()
+
+
+MESSAGES_IMPORT = {
+    import_auto.SUSPENDU: "⏸ Import de vos écoutes suspendu : vos écoutes récentes ne sont pas comptées. "
+                          "Vous pouvez le reprendre dans l'écran Compte.",
+    import_auto.A_RELIER: "🔗 Spotify n'est plus relié : vos écoutes récentes ne sont pas importées. "
+                          "Reliez votre compte dans l'écran Compte.",
+}
+MESSAGE_IMPORT_IMPOSSIBLE = ("⚠️ Import de vos écoutes impossible pour l'instant : il sera retenté à votre "
+                             "prochaine visite. Les chiffres ci-dessous ne comptent pas vos écoutes les plus récentes.")
+
+
+def probleme_import() -> str | None:
+    """Message du récapitulatif quand l'import de cette visite n'a pas eu lieu (suspendu, à relier, panne)."""
+    etat = st.session_state.get("import_etat")
+    if etat is None or etat.etat in (import_auto.IMPORTE, import_auto.A_JOUR):
+        return None
+    return MESSAGES_IMPORT.get(etat.etat, MESSAGE_IMPORT_IMPOSSIBLE)
+
+
+def apres_import_en_visite(joueur_id: str, moment: datetime) -> None:
+    """Import fait pendant la visite, une fois le récapitulatif passé : déjà annoncé (message bref), il
+    n'ira pas dans le récapitulatif suivant."""
+    if st.session_state.get("recap_evalue") == joueur_id:
+        try:
+            depot().avancer_recapitulatif(joueur_id, moment)
+        except Exception:  # noqa: BLE001 — base injoignable : ces écoutes iront dans le prochain récapitulatif
+            pass
+
+
+def calculer_recapitulatif(joueur_id: str, debut: datetime, borne: datetime) -> recapitulatif.Recapitulatif:
+    """Un nombre fixe de lectures, quel que soit le nombre de cartes (catalogue et historique en cache)."""
+    return recapitulatif.calculer(
+        recapitulatif.Periode(debut, borne), joueur_id, depot().historique(joueur_id), entites_du_catalogue(),
+        collection_du_joueur(joueur_id)[1], depot().journal_xp(joueur_id), REGLAGES,
+        jeu.boosters_en_attente(depot(), joueur_id, borne, REGLAGES, debut), probleme_import(),
+    )
+
+
+def annoncer_recapitulatif(conf: dict | None) -> None:
+    """Une fois par visite (session), après l'import automatique : réserve le récapitulatif d'absence en base
+    (un seul onglet l'affiche), le calcule et l'ouvre s'il y a quelque chose à dire ; sinon le clôt aussitôt.
+    Jamais pendant le parcours d'arrivée. Tant qu'il n'est pas fermé, il est rouvert à chaque affichage."""
+    joueur_id = st.session_state.get("joueur_id")
+    if joueur_id is None or FENETRE["ouverte"]:
+        return
+    garde = st.session_state.get("recap")
+    if garde is not None:
+        if garde[0] == joueur_id:
+            fenetre_recapitulatif()
+        else:
+            st.session_state.pop("recap")  # joueur changé (aperçu) : l'ancien récapitulatif reviendra à sa visite
+        return
+    if st.session_state.get("recap_evalue") == joueur_id or (conf and "import_etat" not in st.session_state):
+        return  # déjà fait, ou import pas encore tenté : les chiffres seraient incomplets
+    if etape_du_joueur(joueur_id) != parcours.TERMINE:
+        return
+    st.session_state["recap_evalue"] = joueur_id
+    jeton = st.session_state.setdefault("recap_jeton", str(uuid.uuid4()))
+    maintenant = datetime.now(timezone.utc)
+    try:
+        debut = depot().prendre_recapitulatif(joueur_id, jeton, maintenant, maintenant, BAIL_RECAPITULATIF_S)
+        if debut is None:
+            return  # premier passage, ou récapitulatif ouvert dans un autre onglet
+        recap = calculer_recapitulatif(joueur_id, debut, maintenant)
+        genre = recapitulatif.fenetre(recap, REGLAGES["catalogue"]["import_intervalle_minutes"])
+        if genre is None:
+            depot().clore_recapitulatif(joueur_id, jeton)
+            return
+    except Exception:  # noqa: BLE001 — base injoignable : la réservation expire, il reviendra à la visite suivante
+        return
+    st.session_state["recap"] = (joueur_id, jeton, recap, genre)
+    fenetre_recapitulatif()
+
+
+def fermer_recapitulatif() -> None:
+    """Fenêtre fermée (bouton, croix ou toucher à côté) : le repère passe à la borne du récapitulatif.
+    Base injoignable : rien n'est noté, il reviendra."""
+    if garde := st.session_state.pop("recap", None):
+        try:
+            depot().clore_recapitulatif(garde[0], garde[1])
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def aller_depuis_le_recap(onglet: str | None) -> None:
+    """Bouton du récapitulatif : le ferme, puis ouvre la Collection (Boosters en haut), sur un onglet si donné."""
+    fermer_recapitulatif()
+    st.session_state["ecran"] = "collection"
+    if onglet:
+        st.session_state["onglet_collection"] = onglet
+
+
+def cases_du_recapitulatif(recap: recapitulatif.Recapitulatif) -> tuple[list[str], int, list[str], int]:
+    """Cases des cartes créées et des cartes qui ont progressé (les plus marquantes, `RECAP_CARTES_MAX` au
+    plus par section), et le nombre de cartes de chaque section qui ne sont pas montrées. Les créations pas
+    encore obtenues sont résumées : une carte masquée par type et rareté, avec « ×N »."""
+    joueur_id = st.session_state["joueur_id"]
+    exemplaires = collection_du_joueur(joueur_id)[0]
+    par_id = {c.id: c for c in catalogue()}
+    creees = [(lambda c=c: tuile_de_carte(par_id[c], exemplaires, nouvelle=True), 1)
+              for c in recap.creees_possedees if c in par_id]
+    creees += [(lambda g=g, i=i: carte_inconnue_html(recapitulatif.tuile_masquee(g, i, REGLAGES), REGLAGES, g.nombre),
+                g.nombre) for i, g in enumerate(recap.creees_masquees)]
+    montrees, _ = recapitulatif.plus_marquantes(creees, RECAP_CARTES_MAX)
+    cases_creees = [case_recap_html(rendu()) for rendu, _ in montrees]
+    progressees = [p for p in recap.progressees if p.carte_id in par_id]
+    montrees_p, reste_p = recapitulatif.plus_marquantes(progressees, RECAP_CARTES_MAX)
+    cases_p = [case_recap_html(tuile_de_carte(par_id[p.carte_id], exemplaires), legende_progression(p))
+               for p in montrees_p]
+    return cases_creees, recap.cartes_creees - sum(n for _, n in montrees), cases_p, reste_p
+
+
+@st.dialog("Pendant votre absence", on_dismiss=fermer_recapitulatif)
+def fenetre_recapitulatif() -> None:
+    """Ce qui s'est passé depuis la dernière visite et ce qui attend le joueur (`recapitulatif`). Le contenu
+    défile, les boutons restent dessous."""
+    garde = st.session_state.get("recap")
+    if garde is None:  # un bouton vient de le fermer (rappel avant ce réaffichage) : toute la page est refaite
+        st.rerun()
+    FENETRE["ouverte"] = True
+    _, _, recap, genre = garde
+    complete = genre == "complete"
+    cases_creees, reste_c, cases_p, reste_p = cases_du_recapitulatif(recap) if complete else ([], 0, [], 0)
+    st.markdown(recapitulatif_html(recap, cases_creees, cases_p, datetime.now(timezone.utc), complete, reste_c, reste_p),
+                unsafe_allow_html=True)
+    boutons = []
+    if recap.boosters is not None and recap.boosters.a_ouvrir:
+        boutons.append(("Ouvrir mes boosters", None, "recap_boosters"))
+    if reste_c:
+        boutons.append(("Voir toutes mes créations", collection.ONGLET_CREATIONS, "recap_creations"))
+    if reste_p:
+        boutons.append(("Voir toutes mes écoutes", collection.ONGLET_ECOUTES, "recap_ecoutes"))
+    # Rappels : ils ferment le récapitulatif avant le réaffichage, qui refait alors toute la page (garde ci-dessus).
+    for texte, onglet, cle in boutons:
+        st.button(texte, width="stretch", key=cle, type="primary" if cle == "recap_boosters" else "secondary",
+                  on_click=aller_depuis_le_recap, args=(onglet,))
+    st.button("Fermer", width="stretch", key="recap_fermer", type="secondary" if boutons else "primary",
+              on_click=fermer_recapitulatif)
 
 
 def champ_pseudo(joueur_id: str, valeur: str, cle: str, bouton: str) -> None:
@@ -1967,7 +2141,10 @@ elif ecran == "admin":  # n'est dans ONGLETS_DU_JOUEUR que pour qui y a accès
 else:
     onglet_compte(ARRIVEE)
 
-annoncer_montee_de_niveau(ecran)  # après l'écran : la fenêtre explicative du parcours passe avant
 ecrire_cookie_en_attente()
 if conf_spotify:
     import_automatique(conf_spotify)  # après l'affichage : la page n'attend pas Spotify
+# Fenêtres, une à la fois : explicative du parcours (dans l'écran), récapitulatif d'absence (après l'import,
+# pour des chiffres complets), puis « Gain de niveau ».
+annoncer_recapitulatif(conf_spotify)
+annoncer_montee_de_niveau(ecran)

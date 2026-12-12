@@ -4,7 +4,7 @@ Contient aussi le générateur d'écoutes simulées, avec des noms inventés, po
 """
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 MOTS_A = [
@@ -61,6 +61,8 @@ class EcouteHistorique:
 
     Le morceau renvoie au catalogue (son album et ses artistes y sont). Une même écoute importée
     deux fois (Spotify rend les 50 dernières à chaque import) est reconnue par (morceau, fin).
+    `importee_le` : moment où elle est entrée dans l'historique (récapitulatif d'absence, `recapitulatif`) ;
+    rempli par le dépôt, ignoré dans les comparaisons.
     """
 
     morceau_id: str
@@ -69,6 +71,7 @@ class EcouteHistorique:
     source: str
     confiance: str
     duree_estimee: bool = False
+    importee_le: datetime | None = field(default=None, compare=False)
 
     @property
     def fin(self) -> datetime:

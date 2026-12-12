@@ -1026,3 +1026,76 @@ grant execute on function totaux_creations(uuid, uuid, text, text, timestamptz, 
 -- 1 ensuite pour les nouveaux joueurs. Migration 20261225090000_niveau_annonce.sql.
 alter table joueurs add column if not exists niveau_annonce int check (niveau_annonce >= 1);
 alter table joueurs alter column niveau_annonce set default 1;
+
+-- Récapitulatif d'absence : « dernière visite » et réservation par l'onglet qui l'affiche.
+-- Migration 20261226090000_recapitulatif_absence.sql (même bloc).
+alter table joueurs add column if not exists recap_vu_jusqu_au timestamptz;
+alter table joueurs add column if not exists recap_jeton text;
+alter table joueurs add column if not exists recap_borne timestamptz;
+alter table joueurs add column if not exists recap_pris_le timestamptz;
+
+-- Réserve le récapitulatif pour l'onglet p_jeton. La ligne du joueur est verrouillée (for update) : deux
+-- onglets qui arrivent en même temps passent l'un après l'autre, le second trouve la réservation du premier.
+create or replace function prendre_recapitulatif(
+    p_joueur uuid, p_jeton text, p_borne timestamptz, p_maintenant timestamptz, p_bail_s int
+)
+returns timestamptz
+language plpgsql
+set search_path = public
+as $$
+declare
+    v joueurs%rowtype;
+begin
+    select * into v from joueurs where id = p_joueur for update;
+    if not found then
+        return null;
+    end if;
+    if v.recap_vu_jusqu_au is null then
+        -- Premier passage : le repère est posé, rien n'est montré.
+        update joueurs set recap_vu_jusqu_au = p_borne, recap_jeton = null, recap_borne = null, recap_pris_le = null
+            where id = p_joueur;
+        return null;
+    end if;
+    if v.recap_jeton is not null and v.recap_jeton <> p_jeton
+       and v.recap_pris_le > p_maintenant - make_interval(secs => p_bail_s) then
+        return null;  -- un autre onglet l'affiche
+    end if;
+    update joueurs
+        set recap_jeton = p_jeton, recap_borne = greatest(p_borne, v.recap_vu_jusqu_au), recap_pris_le = p_maintenant
+        where id = p_joueur;
+    return v.recap_vu_jusqu_au;
+end;
+$$;
+
+-- Le récapitulatif réservé par p_jeton a été vu. Faux si un autre onglet a repris la réservation.
+create or replace function clore_recapitulatif(p_joueur uuid, p_jeton text)
+returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+    update joueurs
+        set recap_vu_jusqu_au = greatest(recap_vu_jusqu_au, recap_borne),
+            recap_jeton = null, recap_borne = null, recap_pris_le = null
+        where id = p_joueur and recap_jeton = p_jeton;
+    return found;
+end;
+$$;
+
+-- Import fait pendant la visite : le repère avance, sauf si un récapitulatif est réservé (il garde sa période).
+create or replace function avancer_recapitulatif(p_joueur uuid, p_moment timestamptz)
+returns void
+language sql
+set search_path = public
+as $$
+    update joueurs set recap_vu_jusqu_au = greatest(recap_vu_jusqu_au, p_moment)
+        where id = p_joueur and recap_vu_jusqu_au is not null and recap_jeton is null;
+$$;
+
+revoke execute on function prendre_recapitulatif(uuid, text, timestamptz, timestamptz, int) from public, anon, authenticated;
+revoke execute on function clore_recapitulatif(uuid, text) from public, anon, authenticated;
+revoke execute on function avancer_recapitulatif(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function prendre_recapitulatif(uuid, text, timestamptz, timestamptz, int) to service_role;
+grant execute on function clore_recapitulatif(uuid, text) to service_role;
+grant execute on function avancer_recapitulatif(uuid, timestamptz) to service_role;
+-- Fin du bloc du récapitulatif d'absence.

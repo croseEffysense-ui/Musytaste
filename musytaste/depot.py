@@ -146,6 +146,8 @@ class DepotMemoire:
         self.administrateur: str | None = None
         self._etapes: dict[str, str] = {}          # joueur_id -> étape du parcours d'arrivée
         self._niveaux_annonces: dict[str, int] = {}  # joueur_id -> dernier niveau annoncé (absent : None)
+        # joueur_id -> récapitulatif d'absence : vu_jusqu_au, puis la réservation en cours (jeton, borne, pris_le)
+        self._recaps: dict[str, dict] = {}
         self._offerts: list[dict] = []             # boosters offerts : id, joueur_id, offert_le
         self._comptes_supprimes: list[datetime] = []  # rappels pour l'administrateur : dates seulement
         self._retirees: set[str] = set()           # cartes retirées du catalogue par une suppression de compte
@@ -314,13 +316,15 @@ class DepotMemoire:
         """`collection` et `obtentions` en une seule lecture."""
         return self.collection(joueur_id), self.obtentions(joueur_id)
 
-    def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique]) -> int:
-        """Ajoute les écoutes absentes de l'historique du joueur. Rend le nombre d'écoutes ajoutées."""
+    def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique], moment: datetime | None = None) -> int:
+        """Ajoute les écoutes absentes de l'historique du joueur, importées à `moment` (maintenant par défaut).
+        Rend le nombre d'écoutes ajoutées."""
+        moment = moment or datetime.now(timezone.utc)
         ajoutees = 0
         for ecoute in ecoutes:
             cle = (joueur_id, ecoute.morceau_id, ecoute.fin)
             if cle not in self._ecoutes:
-                self._ecoutes[cle] = ecoute
+                self._ecoutes[cle] = replace(ecoute, importee_le=moment)
                 ajoutees += 1
         return ajoutees
 
@@ -376,6 +380,42 @@ class DepotMemoire:
 
     def noter_niveau_annonce(self, joueur_id: str, niveau: int) -> None:
         self._niveaux_annonces[joueur_id] = niveau
+
+    def prendre_recapitulatif(
+        self, joueur_id: str, jeton: str, borne: datetime, maintenant: datetime, bail_s: int,
+    ) -> datetime | None:
+        """Réserve le récapitulatif d'absence pour cet onglet (`jeton`) et rend le début de sa période, ou None :
+        premier passage (le repère est posé à `borne`, rien n'est montré), ou récapitulatif tenu par un autre
+        onglet depuis moins de `bail_s` secondes. Même règle que la fonction SQL `prendre_recapitulatif`."""
+        with self._verrou:
+            ligne = self._recaps.setdefault(joueur_id, {"vu": None, "jeton": None, "borne": None, "pris_le": None})
+            if ligne["vu"] is None:
+                ligne.update(vu=borne, jeton=None, borne=None, pris_le=None)
+                return None
+            tenu = (ligne["jeton"] is not None and ligne["jeton"] != jeton
+                    and (maintenant - ligne["pris_le"]).total_seconds() < bail_s)
+            if tenu:
+                return None
+            ligne.update(jeton=jeton, borne=max(borne, ligne["vu"]), pris_le=maintenant)
+            return ligne["vu"]
+
+    def clore_recapitulatif(self, joueur_id: str, jeton: str) -> bool:
+        """Le récapitulatif réservé par `jeton` a été vu : le repère passe à sa borne. Faux si la réservation
+        n'est plus à cet onglet (un autre l'a reprise après expiration)."""
+        with self._verrou:
+            ligne = self._recaps.get(joueur_id)
+            if ligne is None or ligne["jeton"] != jeton:
+                return False
+            ligne.update(vu=max(ligne["vu"], ligne["borne"]), jeton=None, borne=None, pris_le=None)
+            return True
+
+    def avancer_recapitulatif(self, joueur_id: str, moment: datetime) -> None:
+        """Import fait pendant la visite, déjà annoncé : le repère avance jusqu'à `moment`, sauf si un
+        récapitulatif est réservé (il garde sa période ; rien ne se perd)."""
+        with self._verrou:
+            ligne = self._recaps.get(joueur_id)
+            if ligne is not None and ligne["vu"] is not None and ligne["jeton"] is None:
+                ligne["vu"] = max(ligne["vu"], moment)
 
     def fiche_joueur(self, joueur_id: str) -> tuple[str | None, int, int]:
         """(pseudo, XP totale, solde de Vinyles) en une seule lecture."""
@@ -601,7 +641,7 @@ class DepotMemoire:
         for cle in [c for c, (j, _) in self._sessions.items() if j == joueur_id]:
             del self._sessions[cle]
         for table in (self._jetons_spotify, self._import_auto, self._pseudos, self._xp, self._vinyles, self._etapes,
-                      self._niveaux_annonces):
+                      self._niveaux_annonces, self._recaps):
             table.pop(joueur_id, None)
         self._boosters = [b for b in self._boosters if b["joueur_id"] != joueur_id]
         self._offerts = [o for o in self._offerts if o["joueur_id"] != joueur_id]
@@ -867,8 +907,9 @@ class DepotSupabase:
             {ligne["carte_id"]: datetime.fromisoformat(ligne["premiere_obtention"]) for ligne in lignes},
         )
 
-    def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique]) -> int:
-        """Ajoute les écoutes absentes de l'historique (clé : joueur, morceau, fin). Rend le nombre ajouté."""
+    def enregistrer_ecoutes(self, joueur_id: str, ecoutes: list[EcouteHistorique], moment: datetime | None = None) -> int:
+        """Ajoute les écoutes absentes de l'historique (clé : joueur, morceau, fin), importées à `moment`
+        (colonne `importee_le` ; heure de la base par défaut). Rend le nombre ajouté."""
         if not ecoutes:
             return 0
         lignes = [
@@ -876,6 +917,7 @@ class DepotSupabase:
                 "joueur_id": joueur_id, "morceau_id": e.morceau_id, "debut": e.debut.isoformat(),
                 "fin": e.fin.isoformat(), "duree_ecoutee_s": e.duree_ecoutee_s, "duree_estimee": e.duree_estimee,
                 "source": e.source, "confiance": e.confiance,
+                **({"importee_le": moment.isoformat()} if moment else {}),
             }
             for e in ecoutes
         ]
@@ -901,13 +943,14 @@ class DepotSupabase:
 
     def _lire_historique(self, joueur_id: str) -> list[EcouteHistorique]:
         lignes = self._tout_lire(
-            "ecoutes", "morceau_id, debut, duree_ecoutee_s, source, confiance, duree_estimee",
+            "ecoutes", "morceau_id, debut, duree_ecoutee_s, source, confiance, duree_estimee, importee_le",
             ("debut", "morceau_id"), joueur_id=joueur_id,
         )
         return [
             EcouteHistorique(
                 l["morceau_id"], datetime.fromisoformat(l["debut"]), l["duree_ecoutee_s"], l["source"],
                 l["confiance"], l["duree_estimee"],
+                datetime.fromisoformat(l["importee_le"]) if l.get("importee_le") else None,
             )
             for l in lignes
         ]
@@ -977,6 +1020,24 @@ class DepotSupabase:
 
     def noter_niveau_annonce(self, joueur_id: str, niveau: int) -> None:
         self.db.table("joueurs").update({"niveau_annonce": niveau}).eq("id", joueur_id).execute()
+
+    def prendre_recapitulatif(
+        self, joueur_id: str, jeton: str, borne: datetime, maintenant: datetime, bail_s: int,
+    ) -> datetime | None:
+        """Fonction SQL `prendre_recapitulatif` (migration 20261226090000_recapitulatif_absence.sql) : la
+        réservation est atomique, deux onglets ne peuvent pas la prendre en même temps."""
+        reponse = self.db.rpc("prendre_recapitulatif", {
+            "p_joueur": joueur_id, "p_jeton": jeton, "p_borne": borne.isoformat(),
+            "p_maintenant": maintenant.isoformat(), "p_bail_s": bail_s,
+        }).execute()
+        return datetime.fromisoformat(reponse.data) if reponse.data else None
+
+    def clore_recapitulatif(self, joueur_id: str, jeton: str) -> bool:
+        reponse = self.db.rpc("clore_recapitulatif", {"p_joueur": joueur_id, "p_jeton": jeton}).execute()
+        return bool(reponse.data)
+
+    def avancer_recapitulatif(self, joueur_id: str, moment: datetime) -> None:
+        self.db.rpc("avancer_recapitulatif", {"p_joueur": joueur_id, "p_moment": moment.isoformat()}).execute()
 
     def fiche_joueur(self, joueur_id: str) -> tuple[str | None, int, int]:
         """(pseudo, XP totale, solde de Vinyles) en une seule requête sur la ligne du joueur."""

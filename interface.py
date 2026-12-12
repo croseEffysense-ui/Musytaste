@@ -27,6 +27,7 @@ from musytaste.maitrise import Maitrise, seuils
 from musytaste.progression import EtatNiveau, angle_xp, etat_niveau, seuils_des_niveaux
 from musytaste.statistiques import Compte, StatistiquesCollection
 from musytaste.montee_niveau import Annonce
+from musytaste.recapitulatif import BoostersPrets, CarteProgressee, Recapitulatif
 from musytaste.stats_joueur import Ligne
 from musytaste.vinyles import MouvementVinyles
 
@@ -443,6 +444,19 @@ STYLE = """<style>
 .mt-montee-stat { border-left: 3px solid __XP__; padding: 4px 0 4px 10px; margin: 6px 0; }
 .mt-montee-stat .mt-stat-valeur { display: block; text-align: right; font-size: 1.05rem; }
 .mt-montee-prochain { font-size: 0.8rem; opacity: 0.75; margin-top: 0.6rem; }
+/* Récapitulatif d'absence : même grille que « Ma collection », 4 colonnes quelle que soit la largeur de la
+   fenêtre ; seul le contenu défile, les boutons (hors de ce bloc) restent visibles. */
+.mt-recap-defile { max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.mt-zone .mt-grille.mt-collection.mt-recap { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; grid-auto-rows: auto; }
+.mt-recap-case { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mt-recap-case .mt-carte { flex: 1; }
+.mt-recap-gain { text-align: center; font-size: 0.72rem; font-weight: 800; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; min-height: 1.1em; }
+.mt-recap-titre { font-weight: 700; margin: 0.8rem 0 0.3rem; }
+.mt-recap-titre:first-child { margin-top: 0; }
+.mt-recap-note { font-size: 0.8rem; opacity: 0.75; margin: 0.3rem 0; }
+.mt-recap-alerte { border-left: 3px solid #e0a82a; padding: 4px 0 4px 10px; margin: 0 0 0.6rem; }
+.mt-gommette-groupe { left: 3px; transform: rotate(-8deg); background: #2b2f36; color: #fff; }
 __PALIERS__
 </style>"""
 STYLE = STYLE.replace("__GOMMETTE__", str(TAILLE_GOMMETTES)).replace("__RAPPORT_TYPE__", str(RAPPORT_GOMMETTE_TYPE))
@@ -639,18 +653,22 @@ def carte_html(
     )
 
 
-def carte_inconnue_html(inconnue: CarteInconnue, reglages: dict) -> str:
+def carte_inconnue_html(inconnue: CarteInconnue, reglages: dict, nombre: int = 1) -> str:
     """Carte inconnue, déjà masquée par `musytaste.collection` : contour et pastille du type à la couleur
     de sa rareté, fond rayé, cadenas, nom gris-blanc et jauge de pré-maîtrise en pourcentage du plafond,
     dans la couleur de Bronze. Ni phares, ni nombre de points, ni info-bulle. Le type et la rareté sont
-    les seules informations visibles : la gommette du type n'en dévoile pas d'autre."""
+    les seules informations visibles : la gommette du type n'en dévoile pas d'autre.
+    `nombre` : récapitulatif d'absence, plusieurs cartes du même type et de la même rareté résumées en une
+    seule (gommette « ×3 » en haut à gauche, le cadenas étant à droite)."""
     carte = inconnue.carte
+    groupe = (f'<span class="mt-gommette mt-gommette-groupe" title="{nombre} cartes">×{nombre}</span>'
+              if nombre > 1 else "")
     couleur = COULEURS[carte.rarete]
     lignes = "".join(lien_html(cat, nom, f"mt-lien-{cat}") for cat, nom in liens(carte))
     jauge = jauge_html(inconnue.progression, texte_pourcentage(inconnue.progression), palier_des_points(None, reglages))
     rayures = f"repeating-linear-gradient(135deg,{couleur}2e 0 6px,{couleur}0d 6px 12px)"
     return (
-        f'<div class="mt-carte mt-inconnue" style="border-color:{couleur};background:{rayures}">'
+        f'<div class="mt-carte mt-inconnue" style="border-color:{couleur};background:{rayures}">{groupe}'
         f'{pastille_type(carte)}<div class="mt-nom {classe_nom(None)}">{texte_html(carte.nom)}</div>{lignes}'
         f'{pied_html(carte, jauge)}<div class="mt-badge mt-cadenas">🔒</div></div>'
     )
@@ -1120,3 +1138,101 @@ def paliers_html(par_palier: dict[str, int]) -> str:
         f'<span class="mt-p-{p}"><strong>{PALIERS[p].split(" ", 1)[1]}</strong><b>{nombre(n)}</b></span>'
         for p, n in par_palier.items()
     ) + "</div>"
+
+
+# --- Récapitulatif d'absence (`musytaste.recapitulatif`) ---
+
+RECAP_CARTES_MAX = 8  # cartes montrées par section du récapitulatif (deux lignes sur téléphone) ; le reste : « Voir tout »
+NOMS_SOURCES_XP = {"palier_maitrise": "paliers de maîtrise", "nouvelle_carte": "nouvelles cartes"}
+
+
+def duree_restante(secondes: float) -> str:
+    """« 2 h 15 », « 45 min », « moins d'une minute »."""
+    minutes = max(0, int(secondes // 60))
+    if minutes < 1:
+        return "moins d'une minute"
+    heures, minutes = divmod(minutes, 60)
+    if not heures:
+        return f"{minutes} min"
+    return f"{heures} h {minutes:02d}" if minutes else f"{heures} h"
+
+
+def legende_progression(p: CarteProgressee) -> str:
+    """Sous une carte qui a progressé : « +12 % », « ⬆ Argent » (nom dans la couleur du palier), « ⬆ Or · +2
+    paliers », ou « ✓ Holo » au dernier palier. Jamais de nombre de points."""
+    nom = PALIERS[p.apres.palier].split(" ", 1)[1]
+    palier = f'<span class="mt-p-{p.apres.palier}"><strong>{html.escape(nom)}</strong></span>'
+    if p.paliers_gagnes:
+        return f"⬆ {palier}" + (f" · +{p.paliers_gagnes} paliers" if p.paliers_gagnes > 1 else "")
+    if p.gain_pct is None:
+        return f"✓ {palier}"
+    return f"+{p.gain_pct} %"
+
+
+def case_recap_html(carte: str, legende: str = "") -> str:
+    """Une case de la grille du récapitulatif : la carte (rendu de « Ma collection »), puis sa légende."""
+    return f'<div class="mt-recap-case">{carte}<div class="mt-recap-gain">{legende}</div></div>'
+
+
+def grille_recap_html(cases: list[str]) -> str:
+    return f'<div class="mt-zone"><div class="mt-grille mt-collection mt-recap">{"".join(cases)}</div></div>'
+
+
+def _pluriel(n: int, singulier: str, pluriel: str | None = None) -> str:
+    return f"{nombre(n)} {singulier if n == 1 else (pluriel or singulier + 's')}"
+
+
+def _autres(reste: int) -> str:
+    return f'<div class="mt-recap-note">… et {_pluriel(reste, "autre", "autres")} dans « Ma collection »</div>' if reste else ""
+
+
+def attente_html(boosters: BoostersPrets, maintenant: datetime) -> str:
+    """« Ce qui vous attend » : boosters horaires prêts et réserve, prochaine recharge, boosters offerts."""
+    lignes = []
+    if boosters.horaires:
+        lignes.append(f"{_pluriel(boosters.horaires, 'booster horaire prêt', 'boosters horaires prêts')} "
+                      f"(réserve : {nombre(boosters.reserve)})")
+    else:
+        lignes.append("Aucun booster horaire prêt")
+    if boosters.prochain is not None:
+        lignes.append(f"Prochaine recharge dans {duree_restante((boosters.prochain - maintenant).total_seconds())}")
+    if boosters.offerts:
+        lignes.append(_pluriel(boosters.offerts, "booster offert", "boosters offerts"))
+    return '<div class="mt-recap-titre">🎁 Ce qui vous attend</div>' + "".join(
+        f'<div class="mt-recap-note">{html.escape(l)}</div>' for l in lignes)
+
+
+def recapitulatif_html(
+    recap: Recapitulatif, cases_creees: list[str], cases_progressees: list[str], maintenant: datetime,
+    complete: bool = True, reste_creees: int = 0, reste_progressees: int = 0,
+) -> str:
+    """Corps de la fenêtre « Pendant votre absence ». `cases_*` : les cases déjà rendues (les plus marquantes,
+    `RECAP_CARTES_MAX` au plus). Fenêtre réduite (`complete` faux) : le message d'import et les boosters."""
+    blocs = []
+    if recap.probleme_import:
+        blocs.append(f'<div class="mt-recap-alerte">{html.escape(recap.probleme_import)}</div>')
+    if complete and recap.ecoutes_importees:
+        blocs.append(f'<div class="mt-recap-note">🎧 {_pluriel(recap.ecoutes_importees, "écoute importée", "écoutes importées")}</div>')
+    if complete and recap.cartes_creees:
+        possedees = len(recap.creees_possedees)
+        blocs.append(
+            f'<div class="mt-recap-titre">✨ {_pluriel(recap.cartes_creees, "carte créée", "cartes créées")} par vos écoutes</div>'
+            f'<div class="mt-recap-note">{nombre(possedees)} dans votre collection · '
+            f'{nombre(recap.cartes_creees - possedees)} à obtenir</div>{grille_recap_html(cases_creees)}{_autres(reste_creees)}'
+        )
+    if complete and recap.progressees:
+        changent = sum(1 for p in recap.progressees if p.paliers_gagnes)
+        detail = f' · {_pluriel(changent, "change", "changent")} de palier' if changent else ""
+        blocs.append(
+            f'<div class="mt-recap-titre">📈 {_pluriel(len(recap.progressees), "carte a progressé", "cartes ont progressé")}'
+            f'{detail}</div>{grille_recap_html(cases_progressees)}{_autres(reste_progressees)}'
+        )
+    if complete and recap.inconnues_qui_progressent:
+        blocs.append(f'<div class="mt-recap-note">🔒 {_pluriel(recap.inconnues_qui_progressent, "carte à obtenir progresse", "cartes à obtenir progressent")}</div>')
+    if complete and recap.xp_totale:
+        detail = " · ".join(f"{NOMS_SOURCES_XP.get(s, s)} : {nombre(m)}" for s, m in recap.xp.items() if m)
+        blocs.append(f'<div class="mt-recap-titre">⭐ +{nombre(recap.xp_totale)} XP</div>'
+                     f'<div class="mt-recap-note">{html.escape(detail)}</div>')
+    if recap.boosters is not None and (complete or recap.boosters.nouveaux):
+        blocs.append(attente_html(recap.boosters, maintenant))
+    return f'<div class="mt-recap-defile">{"".join(blocs)}</div>'

@@ -479,3 +479,13 @@ def test_migration_du_booster_d_ecoute():
     assert bloc.strip() in schema  # même bloc dans le schéma complet
     assert "joueur_id uuid not null references joueurs(id) on delete cascade" in bloc  # supprimé avec le compte
     assert "create or replace function enregistrer_ecoutes_et_boosters(" in code and "to service_role" in code
+
+
+def test_l_app_a_les_droits_sur_la_table_du_booster_d_ecoute():
+    """Sans ces droits, l'app (service_role) reçoit « permission denied » sur boosters_ecoute."""
+    droits = "grant select, insert on boosters_ecoute to service_role;"
+    migration = (RACINE / "supabase" / "migrations" / "20261227100000_droits_booster_ecoute.sql").read_text(encoding="utf-8")
+    schema = (RACINE / "supabase" / "schema.sql").read_text(encoding="utf-8")
+    assert droits in migration and droits in schema
+    code = re.sub(r"--.*", "", migration).strip()
+    assert code.startswith("begin;") and code.endswith("commit;")

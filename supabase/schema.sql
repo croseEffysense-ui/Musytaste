@@ -1116,6 +1116,8 @@ create table if not exists boosters_ecoute (
     primary key (joueur_id, numero)
 );
 alter table boosters_ecoute enable row level security;  -- seul le service (clé secrète) y accède
+revoke all on boosters_ecoute from public, anon, authenticated;
+grant select, insert on boosters_ecoute to service_role;
 
 -- Enregistre l'import d'un joueur : écoutes nouvelles, minutes vers le prochain booster et boosters gagnés.
 -- La ligne du joueur est verrouillée (for update) : deux imports au même moment passent l'un après l'autre.

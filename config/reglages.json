@@ -30,6 +30,7 @@
   "catalogue": {
     "ecoutes_importees_max": 50,
     "import_intervalle_minutes": 15,
+    "recapitulatif_absence_minutes": 15,
     "creation_cartes_active": true,
     "ecoutes_recentes_affichees": 5,
     "rarete_creation": {

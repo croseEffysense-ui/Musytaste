@@ -168,22 +168,28 @@ def ecoutes_simulees_continues(reglages: dict, rng: random.Random, maintenant: d
     maximum = reglages["anti_triche"]["morceau_max_par_heure"]
     confiance = confiance_de(SOURCE_SIMULATION, reglages)
     debuts: dict[str, list[datetime]] = {}
+    fins: dict[str, list[datetime]] = {}  # une écoute du même morceau finie à la même seconde serait un doublon
     for e in historique:
         debuts.setdefault(e.morceau_id, []).append(e.debut)
+        fins.setdefault(e.morceau_id, []).append(e.fin)
     univers = univers_fictif(reglages)
     rng.shuffle(univers)
 
+    def duree_de(morceau: MorceauSource) -> int:
+        duree = min(morceau.duree_ms // 1000, reste)
+        return reste if reste - duree < seuil else duree  # un reste trop court pour être valide : celle-ci le prend
+
     def libre(morceau: MorceauSource, debut: datetime) -> bool:
-        return sum(debut - timedelta(hours=1) < d <= debut for d in debuts.get(morceau.id, ())) < maximum
+        fin = debut + timedelta(seconds=duree_de(morceau))
+        return (sum(debut - timedelta(hours=1) < d <= debut for d in debuts.get(morceau.id, ())) < maximum
+                and all(abs((f - fin).total_seconds()) >= 2 for f in fins.get(morceau.id, ())))
 
     reste = int(minutes * 60)
     debut, ecoutes = maintenant - timedelta(seconds=reste), []
     while reste >= seuil:
         libres = [(m, a) for m, a in univers if libre(m, debut)] or univers
         morceau, album = min(libres, key=lambda paire: paire[0].id not in connus)  # un morceau connu d'abord
-        duree = min(morceau.duree_ms // 1000, reste)
-        if reste - duree < seuil:  # le reste serait trop court pour une écoute valide : cette écoute le prend
-            duree = reste
+        duree = duree_de(morceau)
         ecoutes.append(Ecoute(morceau, album, debut, duree, SOURCE_SIMULATION, confiance))
         debuts.setdefault(morceau.id, []).append(debut)
         univers.append(univers.pop(univers.index((morceau, album))))  # au bout de la file

@@ -1731,12 +1731,21 @@ def test_onglets_horaires_et_ecoute_avec_leur_nombre_de_boosters():
     assert nombre_du_titre(expander(app, "Boosters")) == 2
 
 
+def jauge_ecoute(app: AppTest) -> int:
+    """Minutes de la jauge « Prochain booster : X / 120 min » de l'onglet « Écoute »."""
+    textes = [p.proto.text for p in app.get("progress") if "Prochain booster" in p.proto.text]
+    return int(re.search(r": (\d+) / ", textes[0]).group(1))
+
+
 def test_onglet_ecoute_jauge_et_ouverture():
     app = remplir_catalogue()
-    simuler_minutes(app, 130)
+    app.segmented_control(key="onglets_boosters").set_value("ecoute").run()
+    depart = jauge_ecoute(app)  # les écoutes fictives du départ comptent déjà quelques minutes
+    par_booster = REGLAGES["progression"]["statistiques"]["recharge"]["ecoute"]["1"]
+    simuler_minutes(app, par_booster - depart + 10)
     app.segmented_control(key="onglets_boosters").set_value("ecoute").run()
     assert not app.exception
-    assert any("10 / 120 min" in p.proto.text for p in app.get("progress"))
+    assert jauge_ecoute(app) == 10
     paquet = booster(app)
     assert paquet["etat"] == "ferme" and paquet["theme"] == "ecoute"
     assert paquet["nombre"] == REGLAGES["progression"]["statistiques"]["cartes_par_booster"]["ecoute"]["1"]

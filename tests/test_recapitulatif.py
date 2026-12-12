@@ -15,7 +15,7 @@ from musytaste.depot import DepotMemoire, DepotSupabase
 from musytaste.ecoutes import EcouteHistorique
 from musytaste.progression import GainXP
 from musytaste.recapitulatif import (
-    BoostersPrets, Periode, calculer, carte_de_la_cle, fenetre, gain_affiche, plus_marquantes, tuile_masquee,
+    RETOUR, BoostersPrets, Periode, calculer, carte_de_la_cle, fenetre, gain_affiche, plus_marquantes, tuile_masquee,
 )
 from musytaste.maitrise import palier_de
 from musytaste.reglages import charger
@@ -197,6 +197,26 @@ def test_import_echoue_ou_suspendu():
     avec_activite = recap(ecoutes("a", 1, PENDANT), {}, probleme_import=message)
     assert fenetre(avec_activite, INTERVALLE) == "complete"
     assert message in recapitulatif_html(avec_activite, [], [], BORNE)
+
+
+ABSENCE = REGLAGES["catalogue"]["recapitulatif_absence_minutes"]
+
+
+def test_fenetre_du_retour_sans_rien_de_nouveau():
+    """Après au moins `recapitulatif_absence_minutes`, la fenêtre s'ouvre même sans rien de nouveau ; pas après
+    un simple rechargement."""
+    prets = BoostersPrets(1, 2, BORNE + timedelta(hours=2), nouveaux=False)
+    rien = recap(ecoutes("a", 3, AVANT), {ARTISTE: AVANT}, boosters=prets)
+    assert fenetre(rien, INTERVALLE, ABSENCE) == RETOUR
+    rechargement = calculer(Periode(BORNE - timedelta(minutes=ABSENCE - 1), BORNE), MOI, [], [], {}, [], REGLAGES,
+                            boosters=prets)
+    assert fenetre(rechargement, INTERVALLE, ABSENCE) is None
+    juste = calculer(Periode(BORNE - timedelta(minutes=ABSENCE), BORNE), MOI, [], [], {}, [], REGLAGES, boosters=prets)
+    assert fenetre(juste, INTERVALLE, ABSENCE) == RETOUR
+    page = recapitulatif_html(rien, [], [], BORNE, complete=False, retour=True)
+    assert "Rien de nouveau depuis votre dernière visite" in page and "1 booster horaire prêt" in page
+    # Quelque chose de neuf passe avant.
+    assert fenetre(recap(ecoutes("a", 1, PENDANT), {}), INTERVALLE, ABSENCE) == "complete"
 
 
 # --- Mémorisation en base : un seul onglet, rien ne se perd ---
@@ -391,3 +411,30 @@ def test_aucune_carte_inconnue_devoilee_dans_la_fenetre():
     for tuile in tuiles:
         nom = re.search(r'class="mt-nom[^"]*">(.*?)</div>', tuile).group(1)
         assert MASQUE in nom and "sim:" not in tuile
+
+
+def test_onglet_reste_ouvert_compte_comme_une_nouvelle_visite(monkeypatch):
+    """Navigateur du téléphone : revenir sur l'onglet après l'absence minimum rouvre le récapitulatif."""
+    from test_app import joueur_connecte
+
+    app = joueur_connecte(mode_apercu=True)
+    assert fenetre_ouverte(app) is None  # premier passage : le repère est posé
+    app.run()
+    assert fenetre_ouverte(app) is None  # action juste après : rien
+
+    # Le joueur revient après l'absence minimum : sa dernière action et sa dernière visite reculent d'autant.
+    recul = timedelta(minutes=ABSENCE + 1)
+    vrai = DepotMemoire.prendre_recapitulatif
+
+    def prendre(self, joueur_id, *args):
+        ligne = self._recaps.get(joueur_id)
+        if ligne and ligne["vu"] is not None:
+            ligne["vu"] -= recul
+        return vrai(self, joueur_id, *args)
+
+    monkeypatch.setattr(DepotMemoire, "prendre_recapitulatif", prendre)
+    app.session_state["derniere_action"] = datetime.now(timezone.utc) - recul
+    app.run()
+    assert not app.exception
+    corps = fenetre_ouverte(app)
+    assert corps is not None and "Rien de nouveau depuis votre dernière visite" in corps

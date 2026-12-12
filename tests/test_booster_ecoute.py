@@ -489,3 +489,18 @@ def test_l_app_a_les_droits_sur_la_table_du_booster_d_ecoute():
     assert droits in migration and droits in schema
     code = re.sub(r"--.*", "", migration).strip()
     assert code.startswith("begin;") and code.endswith("commit;")
+
+
+def test_ecoutes_fictives_continues_sans_doublon_ni_minute_perdue():
+    """Outil d'aperçu après d'autres écoutes du même morceau : aucune n'est prise pour un doublon ni écartée par
+    `morceau_max_par_heure`, toutes les minutes comptent."""
+    from musytaste.ecoutes import absentes_de_l_historique
+
+    deja = historiques(ecoutes_simulees_continues(REGLAGES, random.Random(10), MAINTENANT, 90))
+    connus = {e.morceau_id for e in deja}
+    for graine in range(30):
+        liste = historiques(ecoutes_simulees_continues(REGLAGES, random.Random(graine), MAINTENANT, 130, deja, connus))
+        assert len(absentes_de_l_historique(liste, deja)) == len(liste)
+        comptees = booster_ecoute.ecoutes_comptees(liste, deja, REGLAGES)
+        assert sum(e.duree_ecoutee_s for e in comptees) == 130 * 60
+        assert {e.morceau_id for e in liste} <= connus  # aucune carte à créer

@@ -241,6 +241,8 @@
     { "motif": "catalogue.ecoutes_importees_max", "libelle": "Écoutes importées par import", "min": 1, "max": 50,
       "aide": "Spotify en rend 50 au plus." },
     { "motif": "catalogue.import_intervalle_minutes", "libelle": "Minutes entre deux imports automatiques", "min": 1 },
+    { "motif": "catalogue.recapitulatif_absence_minutes", "libelle": "Absence avant la fenêtre « Pendant votre absence » (min)", "min": 1,
+      "aide": "Après au moins cette absence, la fenêtre s'ouvre au retour du joueur même sans rien de nouveau (« Rien de nouveau depuis votre dernière visite » et ses boosters). Compte aussi pour un onglet resté ouvert dans le navigateur." },
     { "motif": "catalogue.creation_cartes_active", "libelle": "Création de nouvelles cartes",
       "aide": "Désactivée : les écoutes ne créent plus de cartes. Celles des cartes existantes comptent toujours pour la maîtrise ; celles de morceaux nouveaux sont ignorées." },
     { "motif": "catalogue.ecoutes_recentes_affichees", "libelle": "Dernières écoutes montrées dans « Plateforme »", "min": 0, "max": 50 },

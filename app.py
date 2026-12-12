@@ -8,7 +8,7 @@ import hashlib
 import json
 import random
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import streamlit as st
@@ -1024,6 +1024,19 @@ def calculer_recapitulatif(joueur_id: str, debut: datetime, borne: datetime) -> 
     )
 
 
+def retour_dans_l_onglet() -> None:
+    """Onglet resté ouvert dans le navigateur (téléphone) : la première action après au moins
+    `recapitulatif_absence_minutes` sans rien faire compte comme une nouvelle visite. L'import est refait tout
+    de suite, puis le récapitulatif est réévalué, comme à une ouverture de l'app."""
+    maintenant = datetime.now(timezone.utc)
+    derniere = st.session_state.get("derniere_action")
+    st.session_state["derniere_action"] = maintenant
+    absence = timedelta(minutes=REGLAGES["catalogue"]["recapitulatif_absence_minutes"])
+    if derniere is not None and maintenant - derniere >= absence and "recap" not in st.session_state:
+        for cle in ("recap_evalue", "import_verifie_le", "import_etat"):
+            st.session_state.pop(cle, None)
+
+
 def annoncer_recapitulatif(conf: dict | None) -> None:
     """Une fois par visite (session), après l'import automatique : réserve le récapitulatif d'absence en base
     (un seul onglet l'affiche), le calcule et l'ouvre s'il y a quelque chose à dire ; sinon le clôt aussitôt.
@@ -1050,7 +1063,8 @@ def annoncer_recapitulatif(conf: dict | None) -> None:
         if debut is None:
             return  # premier passage, ou récapitulatif ouvert dans un autre onglet
         recap = calculer_recapitulatif(joueur_id, debut, maintenant)
-        genre = recapitulatif.fenetre(recap, REGLAGES["catalogue"]["import_intervalle_minutes"])
+        genre = recapitulatif.fenetre(recap, REGLAGES["catalogue"]["import_intervalle_minutes"],
+                                      REGLAGES["catalogue"]["recapitulatif_absence_minutes"])
         if genre is None:
             depot().clore_recapitulatif(joueur_id, jeton)
             return
@@ -1109,8 +1123,8 @@ def fenetre_recapitulatif() -> None:
     _, _, recap, genre = garde
     complete = genre == "complete"
     cases_creees, reste_c, cases_p, reste_p = cases_du_recapitulatif(recap) if complete else ([], 0, [], 0)
-    st.markdown(recapitulatif_html(recap, cases_creees, cases_p, datetime.now(timezone.utc), complete, reste_c, reste_p),
-                unsafe_allow_html=True)
+    st.markdown(recapitulatif_html(recap, cases_creees, cases_p, datetime.now(timezone.utc), complete, reste_c, reste_p,
+                                   retour=genre == recapitulatif.RETOUR), unsafe_allow_html=True)
     boutons = []
     if recap.boosters is not None and recap.boosters.a_ouvrir:
         boutons.append(("Ouvrir mes boosters", None, "recap_boosters"))
@@ -2258,6 +2272,7 @@ else:
     onglet_compte(ARRIVEE)
 
 ecrire_cookie_en_attente()
+retour_dans_l_onglet()
 if conf_spotify:
     import_automatique(conf_spotify)  # après l'affichage : la page n'attend pas Spotify
 # Fenêtres, une à la fois : explicative du parcours (dans l'écran), récapitulatif d'absence (après l'import,

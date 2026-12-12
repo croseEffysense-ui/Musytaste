@@ -215,13 +215,18 @@ def calculer(
     )
 
 
-def fenetre(recap: Recapitulatif, intervalle_import_minutes: float) -> str | None:
-    """Quelle fenêtre ouvrir : « complete », « reduite », ou None (aucune).
+RETOUR = "retour"  # fenêtre du retour sans rien de nouveau
+
+
+def fenetre(recap: Recapitulatif, intervalle_import_minutes: float, absence_minutes: float | None = None) -> str | None:
+    """Quelle fenêtre ouvrir : « complete », « reduite », « retour » ou None (aucune).
 
     - Activité pendant la période : fenêtre complète.
     - Sinon, import suspendu ou impossible, ou booster horaire devenu prêt pendant la période : fenêtre réduite.
       Le message d'import n'est donné que si la période dure au moins l'intervalle entre deux imports : un
       simple rechargement de la page ne le répète pas.
+    - Sinon, absence d'au moins `absence_minutes` : fenêtre du retour (« Rien de nouveau », boosters prêts),
+      pour que le joueur retrouve à chaque visite où il en est.
     - Sinon : aucune fenêtre."""
     if recap.activite:
         return "complete"
@@ -230,6 +235,8 @@ def fenetre(recap: Recapitulatif, intervalle_import_minutes: float) -> str | Non
         return "reduite"
     if recap.boosters is not None and recap.boosters.nouveaux and recap.boosters.a_ouvrir:
         return "reduite"
+    if absence_minutes is not None and duree_min >= absence_minutes:
+        return RETOUR
     return None
 
 

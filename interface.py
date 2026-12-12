@@ -1211,11 +1211,16 @@ def attente_html(boosters: BoostersPrets, maintenant: datetime) -> str:
 
 def recapitulatif_html(
     recap: Recapitulatif, cases_creees: list[str], cases_progressees: list[str], maintenant: datetime,
-    complete: bool = True, reste_creees: int = 0, reste_progressees: int = 0,
+    complete: bool = True, reste_creees: int = 0, reste_progressees: int = 0, retour: bool = False,
 ) -> str:
     """Corps de la fenêtre « Pendant votre absence ». `cases_*` : les cases déjà rendues (les plus marquantes,
-    `RECAP_CARTES_MAX` au plus). Fenêtre réduite (`complete` faux) : le message d'import et les boosters."""
+    `RECAP_CARTES_MAX` au plus). Fenêtre réduite (`complete` faux) : le message d'import et les boosters.
+    `retour` : rien de nouveau depuis la dernière visite ; le dit, puis montre ce qui attend le joueur."""
     blocs = []
+    if retour:
+        blocs.append('<div class="mt-recap-titre">🎧 Rien de nouveau depuis votre dernière visite</div>'
+                     '<div class="mt-recap-note">Écoutez de la musique : vos cartes gagnent des points de maîtrise '
+                     'et vos minutes d’écoute vous rapprochent du prochain booster.</div>')
     if recap.probleme_import:
         blocs.append(f'<div class="mt-recap-alerte">{html.escape(recap.probleme_import)}</div>')
     if complete and recap.ecoutes_importees:
@@ -1240,6 +1245,6 @@ def recapitulatif_html(
         detail = " · ".join(f"{NOMS_SOURCES_XP.get(s, s)} : {nombre(m)}" for s, m in recap.xp.items() if m)
         blocs.append(f'<div class="mt-recap-titre">⭐ +{nombre(recap.xp_totale)} XP</div>'
                      f'<div class="mt-recap-note">{html.escape(detail)}</div>')
-    if recap.boosters is not None and (complete or recap.boosters.nouveaux):
+    if recap.boosters is not None and (complete or retour or recap.boosters.nouveaux):
         blocs.append(attente_html(recap.boosters, maintenant))
     return f'<div class="mt-recap-defile">{"".join(blocs)}</div>'

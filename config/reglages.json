@@ -9,42 +9,104 @@
     "cout_fabrication": { "commune": 40, "peu_commune": 100, "rare": 400, "epique": 1600, "legendaire": 6400 }
   },
 
+  "temps": {
+    "fuseau_horaire": "Europe/Paris",
+    "nouveau_jour": "minuit, heure du fuseau"
+  },
+
+  "categories": {
+    "morceau": { "label": "Morceau", "raretes": ["commune", "peu_commune", "rare", "epique", "legendaire"] },
+    "artiste": { "label": "Artiste", "raretes": ["commune", "peu_commune", "rare", "epique", "legendaire"] },
+    "album": { "label": "Album", "raretes": ["commune", "peu_commune", "rare", "epique", "legendaire"] },
+    "genre": { "label": "Genre", "raretes": ["peu_commune"] },
+    "label": { "label": "Label", "raretes": ["rare"] },
+    "producteur": { "label": "Producteur", "raretes": ["rare"] },
+    "salle": { "label": "Salle de concert", "raretes": ["rare", "epique"] },
+    "festival": { "label": "Festival", "raretes": ["epique"] },
+    "moment": { "label": "Moment historique", "raretes": ["epique", "legendaire"] },
+    "objet": { "label": "Objet culte", "raretes": ["epique", "legendaire"] }
+  },
+
+  "catalogue": {
+    "ecoutes_importees_max": 50,
+    "import_intervalle_minutes": 15,
+    "recapitulatif_absence_minutes": 15,
+    "creation_cartes_active": true,
+    "ecoutes_recentes_affichees": 5,
+    "rarete_creation": {
+      "morceau": { "commune": 50, "peu_commune": 28, "rare": 14, "epique": 6, "legendaire": 2 },
+      "artiste": { "commune": 50, "peu_commune": 28, "rare": 14, "epique": 6, "legendaire": 2 },
+      "album": { "commune": 50, "peu_commune": 28, "rare": 14, "epique": 6, "legendaire": 2 }
+    }
+  },
+
+  "administration": {
+    "journal_cartes_par_page": 50,
+    "journal_export_max": 5000
+  },
+
+  "apercu": {
+    "ecoutes_simulees": 30,
+    "part_ecoutes_courtes_pct": 20,
+    "artistes_fictifs": 8,
+    "albums_fictifs": 12,
+    "morceaux_fictifs": 40
+  },
+
   "boosters": {
-    "quotidien": {
-      "cartes": 6,
-      "par_jour": 1,
-      "emplacements": [
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
-        { "taux": "standard" },
+    "mon_catalogue": {
+      "cartes_min": 5,
+      "stickers": 3,
+      "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
         { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
       ],
       "filet_legendaire_apres": 25
     },
+    "catalogue_commun": {
+      "stickers": 4,
+      "garanties": [
+        { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
+        { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
+      ],
+      "filet_legendaire_apres": 25
+    },
+    "demo": {
+      "cartes": 6,
+      "stickers": 4,
+      "garanties": [
+        { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } },
+        { "taux": { "rare": 80, "epique": 17, "legendaire": 3 } }
+      ]
+    },
     "ecoute": {
-      "cartes": 2,
-      "minutes_par_booster": 60,
-      "plein_rendement_par_jour": 4,
-      "minutes_par_booster_au_dela": 120,
-      "max_par_jour": 6,
-      "reserve_max_non_reclames": 2,
-      "emplacements": [
-        { "taux": "standard" },
+      "garanties": [
         { "taux": { "peu_commune": 78, "rare": 16, "epique": 5, "legendaire": 1 } }
       ]
     }
   },
 
+  "ouverture": {
+    "explication": "Cartes qui résistent (section 4.5) : chance (%) qu'une carte se retourne au tap n, si elle a résisté avant. Une colonne par tap, le même nombre pour chaque rareté ; la dernière vaut 100. Des 0 en tête imposent un minimum de taps.",
+    "taps_pour_retourner": {
+      "commune":     [ 90, 100, 100, 100],
+      "peu_commune": [ 70, 100, 100, 100],
+      "rare":        [ 40,  70, 100, 100],
+      "epique":      [  0,  50,  80, 100],
+      "legendaire":  [  0,   0,  50, 100]
+    }
+  },
+
   "tirage": {
     "reserves": { "ton_ecoute": 45, "affinite": 25, "ecoute_ami": 18, "decouverte": 12 },
-    "fenetre_ton_ecoute_jours": { "quotidien": 7, "ecoute": 0.0417 },
+    "fenetre_ton_ecoute_jours": { "quotidien": 7 },
     "fenetre_ecoute_ami_jours": 7,
     "ordre_repli": ["affinite", "decouverte"],
     "poids_carte_possedee": 0.3333,
     "poids_souhait_ami": 3,
     "poids_tendance_groupe": 2,
+    "usure": { "demi_vie_tirages": 50, "plancher": 0.25 },
+    "pitie": { "rarete_visee": "epique", "pas_pct": 0.5, "max_pct": 2 },
     "sans_ami_vers": "affinite",
     "regle": "ecoute_ami doit rester strictement superieur a decouverte"
   },
@@ -56,27 +118,41 @@
     "carte_recue_par_echange_donne_bonus": false
   },
 
-  "maitrise": {
-    "paliers": ["bronze", "argent", "or", "platine", "holo"],
-    "seuils": {
-      "artiste": [0, 10, 50, 150, 500],
-      "morceau": [0, 5, 20, 50, 100],
-      "album_label_genre_producteur": [0, 15, 60, 180, 500]
+  "vinyles": {
+    "bonus_booster": {
+      "explication": "Récompense directe en Vinyles, en plus des cartes (aucune carte n'est remplacée). probabilite_pct : chance qu'un booster en contienne une ; montants : Vinyles -> poids du tirage ; minimum : Vinyles donnés quand le tirage ne donne pas de bonus (au moins 1 : un booster rapporte toujours des Vinyles).",
+      "mon_catalogue": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 }, "minimum": 1 },
+      "catalogue_commun": { "probabilite_pct": 50, "montants": { "10": 70, "25": 25, "100": 5 }, "minimum": 1 },
+      "ecoute": { "probabilite_pct": 25, "montants": { "5": 80, "15": 18, "50": 2 }, "minimum": 1 }
     },
+    "simulation": {
+      "explication": "Hypothèses de la simulation des gains (tests/test_vinyles.py), pas des règles du jeu. Les profils sont ceux de progression.simulation ; leurs boosters d'écoute sont calculés à partir de leurs minutes d'écoute (statistiques du joueur).",
+      "tailles_catalogue": [3000, 800],
+      "jours": 150,
+      "graines": 30
+    }
+  },
+
+  "maitrise": {
+    "paliers": ["vierge", "bronze", "argent", "or", "platine", "holo"],
+    "seuils": {
+      "artiste": [0, 5, 10, 50, 150, 500],
+      "morceau": [0, 5, 10, 20, 50, 100],
+      "album_label_genre_producteur": [0, 5, 15, 60, 180, 500]
+    },
+    "points": { "artiste_par_ecoute": 1, "morceau_par_ecoute": 1, "album_par_morceau_distinct": 1 },
+    "morceau_part_ecoutee_min_pct": 50,
     "bonus_album_complet": 10,
-    "pre_maitrise_plafond": "or"
+    "pre_maitrise_plafond": "or",
+    "multiplicateur_rarete": { "commune": 1, "peu_commune": 1.25, "rare": 1.5, "epique": 2, "legendaire": 3 }
   },
 
   "echanges": {
-    "niveau_requis": 5,
     "amitie_min_heures": 48,
-    "par_jour": 3,
     "legendaires_par_semaine": 1,
     "meme_rarete": true,
     "dernier_exemplaire_echangeable": false,
-    "xp_par_echange": 30,
-    "liste_souhaits_max": 10,
-    "niveau_echanges_multiples": 25
+    "xp_par_echange": 30
   },
 
   "progression": {
@@ -86,9 +162,11 @@
     "niveau_max": 50,
     "xp": {
       "booster_quotidien": 50,
+      "tutoriel": 10,
       "booster_ecoute": 20,
+      "booster_ecoute_max_par_jour": 3,
       "nouvelle_carte": { "commune": 5, "peu_commune": 10, "rare": 25, "epique": 60, "legendaire": 150 },
-      "palier_maitrise": { "argent": 20, "or": 50, "platine": 100, "holo": 250 },
+      "palier_maitrise": { "bronze": 10, "argent": 20, "or": 50, "platine": 100, "holo": 250 },
       "mission_quotidienne": 40,
       "missions_par_jour": 3,
       "set_complete_min": 100,
@@ -96,37 +174,107 @@
       "serie_bonus_pct_par_jour": 10,
       "serie_bonus_pct_max": 50
     },
-    "paliers": [
-      { "niveau": 1, "debloque": ["booster_quotidien", "collection", "maitrise", "amis"] },
-      { "niveau": 2, "debloque": ["booster_ecoute"] },
-      { "niveau": 3, "debloque": ["sets_decouverte", "liste_souhaits"] },
-      { "niveau": 5, "debloque": ["echanges"] },
-      { "niveau": 6, "debloque": ["mission_1_par_jour"] },
-      { "niveau": 8, "debloque": ["missions_3_par_jour", "mission_sociale"] },
-      { "niveau": 10, "debloque": ["fabrication_commune", "fabrication_peu_commune"] },
-      { "niveau": 12, "debloque": ["sets_personnels"] },
-      { "niveau": 15, "debloque": ["theme_emplacement_quotidien"] },
-      { "niveau": 18, "debloque": ["fabrication_rare"] },
-      { "niveau": 20, "debloque": ["vitrine", "classements_saison"] },
-      { "niveau": 25, "debloque": ["echanges_multiples"] },
-      { "niveau": 30, "debloque": ["sets_saisonniers", "missions_hebdomadaires"] },
-      { "niveau": 35, "debloque": ["fabrication_epique"] },
-      { "niveau": 40, "debloque": ["reserve_moments_historiques"] },
-      { "niveau": 50, "debloque": ["prestige_holo_prisme"] }
-    ],
-    "saison_semaines": 10
+    "deblocages": {
+      "collection": 1, "maitrise": 1, "amis": 1,
+      "booster_quotidien": 2, "booster_ecoute": 2,
+      "sets_decouverte": 3, "liste_souhaits": 3,
+      "echanges": 5,
+      "mission_1_par_jour": 6,
+      "missions_3_par_jour": 8, "mission_sociale": 8,
+      "fabrication_commune": 10, "fabrication_peu_commune": 10,
+      "sets_personnels": 12,
+      "theme_emplacement_quotidien": 15,
+      "fabrication_rare": 18,
+      "vitrine": 20, "classements_saison": 20,
+      "echanges_multiples": 25,
+      "sets_saisonniers": 30, "missions_hebdomadaires": 30,
+      "fabrication_epique": 35,
+      "reserve_moments_historiques": 40,
+      "prestige_holo_prisme": 50
+    },
+    "statistiques": {
+      "explication": "Statistiques du joueur (section 6.6) : pour chacune, niveau → valeur ; la valeur tient jusqu'au palier suivant. Le palier « 1 » est obligatoire. Une valeur ne baisse jamais avec le niveau, sauf un temps de recharge, qui ne remonte jamais.",
+      "cartes_par_booster": {
+        "explication": "Hors démo (boosters.demo.cartes). Un booster de N cartes a N − (nombre de garanties) emplacements au taux standard, puis ses garanties (boosters.<type>.garanties) en dernier.",
+        "mon_catalogue": { "1": 5, "10": 6, "25": 7 },
+        "catalogue_commun": { "1": 8, "10": 9, "25": 10 },
+        "ecoute": { "1": 2, "25": 3 }
+      },
+      "recharge": {
+        "explication": "Boosters horaires : heures entre deux boosters, un diviseur de 24 (créneaux alignés sur minuit du fuseau du jeu). Booster d'écoute : minutes d'écoute valide par booster.",
+        "boosters_du_jour": { "1": 24 },
+        "ecoute": { "1": 120, "15": 100, "35": 90 }
+      },
+      "reserve": {
+        "explication": "Boosters gardés au maximum sans être ouverts. Boosters horaires : le joueur peut ouvrir l'un des N derniers créneaux qu'il n'a pas encore ouverts.",
+        "boosters_du_jour": { "1": 1, "10": 2, "30": 3 },
+        "ecoute": { "1": 2, "20": 3, "40": 4 }
+      },
+      "boosters_par_jour": {
+        "explication": "Boosters d'écoute gagnés au plus par jour de jeu (minuit, fuseau du jeu). Au-delà, les minutes remplissent la jauge jusqu'à une tranche complète, puis sont perdues jusqu'à minuit.",
+        "ecoute": { "1": 3, "15": 4, "35": 5 }
+      },
+      "echanges_par_jour": { "1": 3, "20": 4, "40": 5 },
+      "liste_souhaits_max": { "1": 10, "10": 15, "25": 20, "40": 25 },
+      "cartes_creees_par_jour": { "1": 50, "10": 75, "25": 100, "40": 150 },
+      "chance_obtenir_creation_pct": { "1": 5, "10": 10, "25": 15, "40": 20 }
+    },
+    "saison_semaines": 10,
+    "simulation": {
+      "explication": "Hypothèses du test de progression (tests/test_progression.py), pas des règles du jeu. Chaque profil écoute un nombre fixe de minutes par jour ; ses boosters d'écoute en découlent (statistiques du joueur). Les sources pas encore codées (missions, échanges) sont modélisées avec leurs montants de la section 6.1 ; sets et série de jours ne sont pas modélisés.",
+      "taille_catalogue": 3000,
+      "jours_max": 1500,
+      "cartes_par_jour_rapport_max": 1.6,
+      "profils": {
+        "regulier": {
+          "explication": "4 h d'écoute par jour (2 boosters d'écoute au niveau 1), 2 missions, 2 échanges",
+          "minutes_ecoute_par_jour": 240, "missions_par_jour": 2, "echanges_par_jour": 2,
+          "paliers_par_jour": { "argent": 0.5, "or": 0.2, "platine": 0.05, "holo": 0.01 }
+        },
+        "gros_auditeur": {
+          "explication": "Écoute 1,5 fois plus (6 h par jour, 3 boosters d'écoute au niveau 1) et fait toutes ses missions et échanges",
+          "minutes_ecoute_par_jour": 360, "missions_par_jour": 3, "echanges_par_jour": 3,
+          "paliers_par_jour": { "argent": 0.75, "or": 0.3, "platine": 0.08, "holo": 0.015 }
+        },
+        "leger": {
+          "explication": "2 h d'écoute par jour (1 booster d'écoute), 1 mission",
+          "minutes_ecoute_par_jour": 120, "missions_par_jour": 1, "echanges_par_jour": 0,
+          "paliers_par_jour": { "argent": 0.2, "or": 0.08, "platine": 0.02, "holo": 0.004 }
+        }
+      }
+    }
+  },
+
+  "parcours": {
+    "explication": "Parcours d'arrivée (section 6.5) : jeu de démo fictif du visiteur, cartes d'exemple de « À obtenir » quand il est vide, carte annotée de la fenêtre explicative. L'XP de tutoriel est dans progression.xp, le niveau du booster horaire dans progression.deblocages.",
+    "demo": {
+      "graine": 2026,
+      "artistes": 10,
+      "cartes_par_rarete": { "commune": 20, "peu_commune": 12, "rare": 8, "epique": 4, "legendaire": 2 }
+    },
+    "exemples_progression_pct": [70, 40, 20],
+    "carte_exemple": { "categorie": "morceau", "rarete": "rare", "palier": "argent", "part_vers_suivant_pct": 60 }
+  },
+
+  "joueurs": {
+    "pseudo": {
+      "longueur_min": 3,
+      "longueur_max": 20,
+      "caracteres_autorises": "0-9A-Za-zÀ-ÖØ-öø-ÿ_.-",
+      "description_caracteres": "lettres (accents compris), chiffres et _ - .",
+      "par_defaut": "Joueur"
+    }
   },
 
   "anti_triche": {
     "ecoute_valide_secondes": 30,
     "morceau_max_par_heure": 3,
-    "heures_avant_rendement_decroissant": 4,
     "alerte_heures_par_jour": 12,
     "volume_zero_exclu": true,
     "confiance": {
-      "haute": { "sources": ["android", "spotify_api"], "boosters_plein_rendement": 4, "maitrise_max_par_carte_jour": 20 },
-      "moyenne": { "sources": ["lastfm", "autre_service"], "boosters_plein_rendement": 3, "maitrise_max_par_carte_jour": 12 },
-      "historique": { "sources": ["export_rgpd"], "boosters_plein_rendement": 0, "maitrise_max_par_carte_jour": 0 }
+      "haute": { "sources": ["android", "spotify_api", "simulation"], "compte_pour_booster_ecoute": true, "maitrise_max_par_carte_jour": 20 },
+      "moyenne": { "sources": ["lastfm", "autre_service"], "compte_pour_booster_ecoute": true, "maitrise_max_par_carte_jour": 12 },
+      "historique": { "sources": ["export_rgpd"], "compte_pour_booster_ecoute": false, "maitrise_max_par_carte_jour": 0 }
     },
     "delai_reliaison_compte_jours": 30
   }

@@ -310,7 +310,7 @@ def test_table_des_taps_dans_les_reglages_du_jeu():
     app.session_state["joueur_id"] = "joueur-admin"
     app.run()
     aller(app, "admin")
-    app.selectbox(key="admin_section").set_value("Ouverture des boosters").run()
+    section(app, "Ouverture des boosters")
     assert not app.exception
     assert any("Légendaire : 3–4 taps, 3,5 en moyenne" in c.value for c in app.caption)
     assert any(b.label == "＋ Tap" for b in app.button) and any(b.label == "− Dernier tap" for b in app.button)
@@ -1265,7 +1265,9 @@ def ecran_admin() -> AppTest:
 
 
 def section(app: AppTest, titre: str) -> AppTest:
-    app.selectbox(key="admin_section").set_value(titre).run()
+    """Ouvre l'onglet `titre` de « Réglages du jeu » (onglets à état, clé `admin_section`)."""
+    app.session_state["admin_section"] = titre
+    app.run()
     assert not app.exception
     return app
 
@@ -1290,14 +1292,15 @@ def test_ecran_admin_inaccessible_en_forcant_la_navigation():
     app.session_state["ecran"] = "admin"
     app.run()
     assert not any(h.value == "Réglages du jeu" for h in app.header)
-    assert not any(s.key == "admin_section" for s in app.selectbox)
+    assert not app.tabs
 
 
 def test_ecran_admin_toutes_les_sections_sans_erreur():
     app = ecran_admin()
     assert any(t.value == "Administrateur" for t in app.title)
     assert any(h.value == "Réglages du jeu" for h in app.header)
-    for titre in app.selectbox(key="admin_section").options:
+    assert [h.value for h in app.header] == ["Joueurs", "Catalogue", "Réglages du jeu"]
+    for titre in [t.label for t in app.tabs]:
         section(app, titre)
         assert app.number_input or app.toggle or app.selectbox, titre
 
@@ -1610,11 +1613,11 @@ def test_l_administrateur_voit_les_joueurs_et_en_supprime_un():
     aller(app, "compte")
     assert next(b for b in app.button if b.key == "suppression_ouvrir").disabled
     aller(app, "admin")
-    assert nombre_du_titre(expander(app, "Joueurs")) == 2
+    assert nombre_du_titre(expander(app, "Liste des joueurs")) == 2
     app.selectbox(key="admin_joueur_a_supprimer").set_value(autre.session_state["joueur_id"]).run()
     confirmer_suppression(app, pseudo_autre, "Supprimer définitivement ce joueur")
     assert any("supprimé" in s.value for s in app.success)
-    assert nombre_du_titre(expander(app, "Joueurs")) == 1
+    assert nombre_du_titre(expander(app, "Liste des joueurs")) == 1
     assert any("1 compte supprimé" in w.value for w in app.warning)  # rappel : le retirer chez Spotify
     next(b for b in app.button if b.label == "C'est fait").click().run()
     assert not any("compte supprimé" in w.value for w in app.warning)
@@ -1657,7 +1660,7 @@ def test_tableau_des_joueurs_avec_boosters_connexion_et_cartes_creees():
     app.secrets["ADMIN_JOUEUR_ID"] = app.session_state["joueur_id"]
     app.run()
     aller(app, "admin")
-    tableau = expander(app, "Joueurs").dataframe[0].value
+    tableau = expander(app, "Liste des joueurs").dataframe[0].value
     assert list(tableau.columns) == ["Pseudo", "Nom Spotify", "Niveau", "Cartes", "Créées", "Boosters ouverts",
                                      "Dernière connexion", "Inscrit le"]
     ligne = tableau.iloc[0]

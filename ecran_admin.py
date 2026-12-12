@@ -317,10 +317,8 @@ def afficher(
     if not admin.est_admin(joueur_id, admin_id):  # deuxième vérification : l'écran ne suffit pas à y entrer
         st.error("Réservé à l'administrateur.")
         return
-    if message := st.session_state.pop("admin_message", None):
-        st.success(message)
-    inviter_un_joueur()
-    boosters_offerts(depot, joueur_id, admin_id, defauts["temps"]["fuseau_horaire"])
+    # Message de succès (« admin_message ») : affiché en haut de l'onglet Administrateur (app.py).
+    # « Inviter un joueur » et « Offrir un booster à tous » sont dans la section Joueurs (app.py).
     if memoire:
         st.warning("Base non configurée : les réglages modifiés seront perdus au redémarrage de l'app.")
     if alerte:
@@ -342,27 +340,32 @@ def afficher(
                    "« Tout remettre par défaut » les efface.")
 
     titres = admin.sections(liste)
-    # Libellés fixes : un compteur dans le menu changerait ses options à chaque saisie.
-    section = st.selectbox("Section", [t for t, _ in titres], key="admin_section")
-    if aide := dict(titres)[section]:
-        st.caption(aide)
     modifiees = {t: sum(1 for c in liste if c.section == t and (c.chemin in actuelles or c.chemin in brouillon))
                  for t, _ in titres}
     if resume := " · ".join(f"{t} ({n})" for t, n in modifiees.items() if n):
         st.caption(f"Sections modifiées : {resume}")
-    du_groupe = None
-    for champ in (c for c in liste if c.section == section):
-        if champ.groupe and champ.groupe != du_groupe:
-            st.markdown(f"##### {champ.groupe}")
-        du_groupe = champ.groupe
-        _champ(champ, actuelles.get(champ.chemin, champ.defaut), brouillon, reglages)
+    # Un onglet par section. Libellés fixes : un compteur dans un libellé changerait l'onglet à chaque saisie.
+    # `on_change="rerun"` : seul l'onglet ouvert affiche ses champs (mêmes widgets qu'avec l'ancien menu).
+    onglets = st.tabs([t for t, _ in titres], key="admin_section", on_change="rerun")
+    for (section, aide), onglet in zip(titres, onglets):
+        if not onglet.open:
+            continue
+        with onglet:
+            if aide:
+                st.caption(aide)
+            du_groupe = None
+            for champ in (c for c in liste if c.section == section):
+                if champ.groupe and champ.groupe != du_groupe:
+                    st.markdown(f"##### {champ.groupe}")
+                du_groupe = champ.groupe
+                _champ(champ, actuelles.get(champ.chemin, champ.defaut), brouillon, reglages)
 
-    if st.button("↺ Remettre la section par défaut", key="admin_defaut_section", width="stretch"):
-        for c in liste:
-            if c.section == section and (c.chemin in actuelles or c.chemin in brouillon):
-                brouillon[c.chemin] = DEFAUT
-        st.session_state[VERSION] += 1
-        st.rerun()
+            if st.button("↺ Remettre la section par défaut", key="admin_defaut_section", width="stretch"):
+                for c in liste:
+                    if c.section == section and (c.chemin in actuelles or c.chemin in brouillon):
+                        brouillon[c.chemin] = DEFAUT
+                st.session_state[VERSION] += 1
+                st.rerun()
 
     st.divider()
     en_attente = admin.modifications(defauts, actuelles, brouillon)

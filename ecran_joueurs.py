@@ -36,7 +36,9 @@ MIGRATION_DON = "supabase/migrations/20261221090000_booster_offert_a_un_joueur.s
 MIGRATION_SUIVI = "supabase/migrations/20261222090000_suivi_des_joueurs.sql"
 
 
-def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
+def afficher(base, admin_connecte: str, admin_id: str, reglages: dict, apres_la_liste=None) -> None:
+    """Section « Joueurs » : liste des joueurs, puis `apres_la_liste` (« Offrir un booster à tous »), puis journal d'XP."""
+    apres_la_liste = apres_la_liste or (lambda: None)
     fuseau = ZoneInfo(reglages["temps"]["fuseau_horaire"])
     if message := st.session_state.pop(MESSAGE, None):
         st.success(message)
@@ -44,12 +46,14 @@ def afficher(base, admin_connecte: str, admin_id: str, reglages: dict) -> None:
         joueurs = base.liste_joueurs()
     except Exception as erreur:  # noqa: BLE001 — base injoignable : affiché ici, sans bloquer l'onglet
         st.error(f"Liste des joueurs illisible ({erreur}). Migration à appliquer : `{MIGRATION_SUIVI}`.")
+        apres_la_liste()
         return
-    with st.expander(f"Joueurs ({len(joueurs)})", expanded=False, key="joueurs_admin"):
+    with st.expander(f"Liste des joueurs ({len(joueurs)})", expanded=False, key="joueurs_admin"):
         rappels(base, admin_connecte, fuseau)
         tableau(joueurs, reglages, fuseau)
         offrir_un_booster(base, admin_connecte, admin_id, joueurs)
         supprimer_un_joueur(base, admin_connecte, admin_id, [j for j in joueurs if j.id != admin_connecte])
+    apres_la_liste()
     journal_xp(base, joueurs, fuseau)
 
 

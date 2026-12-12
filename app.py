@@ -1428,23 +1428,36 @@ def onglet_amis() -> None:
 
 
 def onglet_administration() -> None:
-    """Onglet Administrateur : état de la base, outils de test, toutes les cartes et réglages du jeu.
-    Les deux derniers sont réservés à l'administrateur (vérifié aussi par la logique et la base)."""
+    """Onglet Administrateur : état de la base, outils de test, puis trois sections réservées à l'administrateur
+    (vérifié aussi par la logique et la base) : Joueurs, Catalogue et Réglages du jeu."""
     st.title("Administrateur")
     indicateur_base()
     if outils_de_test():
         outils_apercu()
     if not est_admin():
         return
-    cartes_du_jeu = catalogue()
-    possedees = collection_du_joueur(st.session_state["joueur_id"])[0] if cartes_du_jeu else {}
-    if touchee := toutes_les_cartes(cartes_du_jeu, possedees, collection.TOUS, collection.TOUTES):
-        ouvrir_fiche(touchee, possedees)
-    ecran_joueurs.afficher(depot_administre(), st.session_state["joueur_id"], admin_id(), REGLAGES)
+    if message := st.session_state.pop("admin_message", None):  # booster offert à tous, réglages enregistrés
+        st.success(message)
+
+    st.header("Joueurs")
+    ecran_joueurs.afficher(
+        depot_administre(), st.session_state["joueur_id"], admin_id(), REGLAGES,
+        apres_la_liste=lambda: ecran_admin.boosters_offerts(
+            depot_administre(), st.session_state["joueur_id"], admin_id(), charger_defauts()["temps"]["fuseau_horaire"]
+        ),
+    )
+    ecran_admin.inviter_un_joueur()
+
+    st.header("Catalogue")
     ecran_creations.afficher(
         depot_administre(), st.session_state["joueur_id"], admin_id(), REGLAGES, charger_defauts(),
         reglages_du_jeu.clear, cle_chiffrement_absente=config_spotify() is not None and coffre_spotify() is None,
     )
+    cartes_du_jeu = catalogue()
+    possedees = collection_du_joueur(st.session_state["joueur_id"])[0] if cartes_du_jeu else {}
+    if touchee := toutes_les_cartes(cartes_du_jeu, possedees, collection.TOUS, collection.TOUTES):
+        ouvrir_fiche(touchee, possedees)
+
     ecran_admin_du_jeu()
 
 
